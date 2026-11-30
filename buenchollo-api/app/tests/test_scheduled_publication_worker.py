@@ -193,7 +193,9 @@ async def test_cancela_y_avisa_si_precio_supera_diez_por_ciento():
     await worker.process_due(datetime.now(timezone.utc))
 
     assert scheduled.status == ScheduledDealStatus.CANCELLED_PRICE
-    assert scheduled.deal.status == "scheduled"
+    # La ficha vuelve a borrador: si no, se queda «programada» para siempre.
+    assert scheduled.deal.status == "draft"
+    assert scheduled.deal.scheduled_for is None
     assert bot.posts == []
     assert "ha subido de 100.00€ a 111.00€" in bot.admin_messages[0][0]
 
@@ -207,7 +209,9 @@ async def test_cancela_y_avisa_si_no_hay_stock():
     await worker.process_due(datetime.now(timezone.utc))
 
     assert scheduled.status == ScheduledDealStatus.CANCELLED_STOCK
-    assert scheduled.deal.status == "scheduled"
+    # La ficha vuelve a borrador: si no, se queda «programada» para siempre.
+    assert scheduled.deal.status == "draft"
+    assert scheduled.deal.scheduled_for is None
     assert bot.posts == []
     assert "sin stock" in bot.admin_messages[0][0]
 

@@ -4,6 +4,11 @@ import { Edit3, Send, Trash2 } from "lucide-react";
 import type { DealDetailData } from "@/services/api/deals";
 import { formatPrice, formatRelativeTime } from "@/lib/format";
 import { REASON_LABEL } from "@/features/admin/lib/price-check";
+import { DEAL_STATUS_OPTIONS } from "@/lib/constants";
+
+const STATUS_LABEL: Record<string, string> = Object.fromEntries(
+  DEAL_STATUS_OPTIONS.map((o) => [o.value, o.label]),
+);
 
 interface Props {
   readonly deals: DealDetailData[];
@@ -69,7 +74,7 @@ export function AdminDealsTable({ deals, onEdit, onTelegram, onRemove }: Props) 
                 </td>
                 <td className="p-3">
                   <span className={`font-mono text-[10px] uppercase px-2 py-1 ${stCls}`}>
-                    {d.status}
+                    {STATUS_LABEL[d.status] ?? d.status}
                   </span>
                   {d.status === "expired" && d.offer_end_reason && (
                     <div className="mt-1 font-mono text-[10px] text-muted-foreground">

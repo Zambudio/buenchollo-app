@@ -199,13 +199,37 @@ class DealRepository:
         result = await self.session.execute(query)
         return list(result.scalars().all())
 
-    async def get_all_admin(self, status: str | None = None, limit: int = 200) -> list[Deal]:
-        query = self._base_deal_query()
+    @staticmethod
+    def _admin_search(query, q: str | None):
+        """Filtro de texto del listado admin: título o marca, sin distinguir mayúsculas."""
+        term = (q or "").strip()
+        if not term:
+            return query
+        return query.where(
+            Deal.title.icontains(term, autoescape=True)
+            | Deal.brand.icontains(term, autoescape=True)
+        )
+
+    async def get_all_admin(
+        self,
+        status: str | None = None,
+        limit: int = 200,
+        offset: int = 0,
+        q: str | None = None,
+    ) -> list[Deal]:
+        query = self._admin_search(self._base_deal_query(), q)
         if status and status != "all":
             query = query.where(Deal.status == status)
-        query = query.order_by(Deal.created_at.desc()).limit(limit)
+        query = query.order_by(Deal.created_at.desc(), Deal.id.desc()).offset(offset).limit(limit)
         result = await self.session.execute(query)
         return list(result.scalars().all())
+
+    async def count_admin_by_status(self, q: str | None = None) -> dict[str, int]:
+        """Recuento por estado (con el mismo filtro de texto) para las pestañas del admin."""
+        query = self._admin_search(select(Deal.status, func.count()).select_from(Deal), q)
+        rows = (await self.session.execute(query.group_by(Deal.status))).all()
+        counts = {status: int(n) for status, n in rows}
+        return {"all": sum(counts.values()), **counts}
 
     async def create(self, deal: Deal) -> Deal:
         self.session.add(deal)

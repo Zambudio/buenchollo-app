@@ -125,6 +125,7 @@ class ScheduledPublicationWorker:
         if product is None or not product.in_stock or product.current_price is None:
             scheduled.status = ScheduledDealStatus.CANCELLED_STOCK
             scheduled.cancellation_reason = "Amazon no informa una oferta disponible con stock"
+            self._park_deal(scheduled)
             await self.repo.update(scheduled)
             self._notify_admin(
                 f"⚠️ Oferta cancelada automáticamente: {scheduled.title} está sin stock."
@@ -141,6 +142,7 @@ class ScheduledPublicationWorker:
             scheduled.cancellation_reason = (
                 f"Precio subio de {old_price:.2f} EUR a {current_price:.2f} EUR"
             )
+            self._park_deal(scheduled)
             await self.repo.update(scheduled)
             self._notify_admin(
                 f"⚠️ Oferta cancelada automáticamente: {scheduled.title} "
@@ -194,6 +196,17 @@ class ScheduledPublicationWorker:
         scheduled.status = ScheduledDealStatus.PUBLISHED
         scheduled.cancellation_reason = None
         await self.repo.update(scheduled)
+
+    @staticmethod
+    def _park_deal(scheduled: ScheduledDeal) -> None:
+        """Programación cancelada: su ficha web nunca llegó a publicarse, así que
+        vuelve a borrador (como al cancelar a mano en ScheduleService). Si se
+        quedase en «scheduled» con la hora ya pasada, no la activa nadie y
+        aparece para siempre como programada en el admin."""
+        deal = scheduled.deal
+        if deal is not None and deal.status == "scheduled":
+            deal.status = "draft"
+            deal.scheduled_for = None
 
     async def _send_telegram_only(self, scheduled: ScheduledDeal) -> None:
         destination = scheduled.telegram_channel_id or self.main_channel_id
