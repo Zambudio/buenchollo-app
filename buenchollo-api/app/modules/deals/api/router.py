@@ -276,11 +276,23 @@ async def get_deal_by_slug(
 @router.get("/admin/all", response_model=list[DealAdminResponse])
 async def get_all_admin_deals(
     status: str | None = None,
+    q: str | None = Query(None, max_length=120),
     limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     repo: DealRepository = Depends(get_deal_repository),
     _auth=Depends(require_admin)
 ):
-    return await repo.get_all_admin(status=status, limit=limit)
+    return await repo.get_all_admin(status=status, limit=limit, offset=offset, q=q)
+
+
+@router.get("/admin/counts", response_model=dict[str, int])
+async def get_admin_deal_counts(
+    q: str | None = Query(None, max_length=120),
+    repo: DealRepository = Depends(get_deal_repository),
+    _auth=Depends(require_admin)
+):
+    """Chollos por estado (`all` = total), para las pestañas del listado admin."""
+    return await repo.count_admin_by_status(q=q)
 
 
 @router.get("/admin/{deal_id}", response_model=DealAdminResponse)

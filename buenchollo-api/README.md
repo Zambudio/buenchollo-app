@@ -151,7 +151,8 @@ Todos los routers de negocio cuelgan de **`/v1/`**. Sólo `/health` y
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| `GET` | `/v1/deals/admin/all` | Chollos más recientes (`limit`, por defecto 200; incluye el borrador `telegram_text`) |
+| `GET` | `/v1/deals/admin/all` | Chollos más recientes (`status`, `q` por título o marca, `limit` por defecto 200, `offset`; incluye el borrador `telegram_text`) |
+| `GET` | `/v1/deals/admin/counts` | Recuento por estado (`all` = total), con el mismo filtro `q` |
 | `GET` | `/v1/deals/admin/{id}` | Un chollo por id, aunque no esté en el listado |
 | `POST` | `/v1/deals/admin` | Crear |
 | `PUT` | `/v1/deals/admin/{id}` | Actualizar (detecta duplicados ASIN) |

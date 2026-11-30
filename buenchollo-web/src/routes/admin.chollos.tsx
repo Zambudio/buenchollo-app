@@ -26,7 +26,6 @@ import {
 } from "@/services/api/affiliates";
 import { calculateDiscount, toDatetimeLocal } from "@/lib/format";
 import { errorMessage } from "@/lib/errors";
-import { DEAL_STATUS_OPTIONS } from "@/lib/constants";
 import { dealFormSchema } from "@/lib/validation/deals";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
@@ -58,6 +57,7 @@ import { AmazonAutofillPanel } from "@/features/admin/components/AmazonAutofillP
 import { DealFormPanel } from "@/features/admin/components/DealFormPanel";
 import { DealTelegramDraftSection } from "@/features/admin/components/DealTelegramDraftSection";
 import { AdminDealsTable } from "@/features/admin/components/AdminDealsTable";
+import { AdminDealsFilters } from "@/features/admin/components/AdminDealsFilters";
 import { DuplicateDealDialog } from "@/features/admin/components/DuplicateDealDialog";
 import { ScheduledDealsCalendar } from "@/features/admin/components/ScheduledDealsCalendar";
 import {
@@ -75,8 +75,22 @@ export const Route = createFileRoute("/admin/chollos")({
 
 function AdminDeals() {
   const { user } = useAuth();
-  const { deals, statusFilter, setStatusFilter, stores, cats, subcats, load, remove } =
-    useAdminDeals();
+  const {
+    deals,
+    statusFilter,
+    setStatusFilter,
+    search,
+    setSearch,
+    counts,
+    hasMore,
+    loading,
+    loadMore,
+    stores,
+    cats,
+    subcats,
+    load,
+    remove,
+  } = useAdminDeals();
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<DealDetailData | null>(null);
   const [form, setForm] = useState<DealForm>(emptyForm);
@@ -625,18 +639,6 @@ function AdminDeals() {
       <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
         <h2 className="font-mono text-sm uppercase text-cyan-glow">Gestión de chollos</h2>
         <div className="flex items-center gap-2">
-          <select
-            aria-label="Filtrar por estado"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="bg-surface-900 border border-surface-700 px-3 py-2 font-mono text-xs uppercase outline-none focus:border-cyan-glow"
-          >
-            {DEAL_STATUS_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
           <button
             onClick={startNew}
             className="bg-cyan-glow text-surface-900 font-mono text-xs font-bold px-4 py-2 flex items-center gap-2 hover:bg-foreground"
@@ -729,12 +731,33 @@ function AdminDeals() {
         />
       )}
 
+      <AdminDealsFilters
+        search={search}
+        onSearch={setSearch}
+        status={statusFilter}
+        onStatus={setStatusFilter}
+        counts={counts}
+        shown={deals.length}
+        loading={loading}
+      />
       <AdminDealsTable
         deals={deals}
         onEdit={startEdit}
         onTelegram={openTelegramPanelFromDeal}
         onRemove={remove}
       />
+      {hasMore && (
+        <div className="mt-3 flex justify-center">
+          <button
+            type="button"
+            onClick={loadMore}
+            disabled={loading}
+            className="border border-surface-700 px-4 py-2 font-mono text-xs uppercase hover:border-cyan-glow hover:text-cyan-glow disabled:opacity-50"
+          >
+            {loading ? "Cargando…" : "Cargar más"}
+          </button>
+        </div>
+      )}
 
       <DuplicateDealDialog
         open={!!duplicateConflict}

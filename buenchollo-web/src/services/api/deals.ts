@@ -258,12 +258,25 @@ export const dealsService = {
 
   // --- ADMIN ENDPOINTS ---
 
-  /** Obtiene todos los chollos para el panel de admin */
-  getAdminAll: (status?: string, limit = 200): Promise<DealDetailData[]> => {
+  /** Listado del panel de admin (más recientes primero), filtrable y paginado. */
+  getAdminAll: (
+    status?: string,
+    limit = 200,
+    { q, offset = 0 }: { q?: string; offset?: number } = {},
+  ): Promise<DealDetailData[]> => {
     const qs = new URLSearchParams();
     if (status && status !== "all") qs.append("status", status);
+    if (q?.trim()) qs.append("q", q.trim());
     qs.append("limit", limit.toString());
+    if (offset > 0) qs.append("offset", offset.toString());
     return apiClient.get<DealDetailData[]>(`/deals/admin/all?${qs.toString()}`);
+  },
+
+  /** Chollos por estado (`all` = total) con el mismo filtro de texto, para las pestañas del admin. */
+  getAdminCounts: (q?: string): Promise<Record<string, number>> => {
+    const qs = new URLSearchParams();
+    if (q?.trim()) qs.append("q", q.trim());
+    return apiClient.get<Record<string, number>>(`/deals/admin/counts?${qs.toString()}`);
   },
 
   /** Un chollo por id, aunque no esté en el listado admin (que solo trae los más recientes). */

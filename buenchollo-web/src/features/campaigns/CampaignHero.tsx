@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useRouter } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { formatCampaignDate, lastDayOf, type Campaign, type CampaignStatus } from "@/lib/campaigns";
@@ -21,6 +21,9 @@ export function CampaignHero({
   cta?: ReactNode;
 }) {
   const { edition, phase, target } = status;
+  // Al llegar a cero, se vuelve a cargar la página (el loader fija la hora):
+  // la portada pasa a los tops y la landing a «Edición terminada» sin recargar.
+  const router = useRouter();
   const live = phase === "live";
   const Heading = headingLevel;
   const eyebrow = live
@@ -56,6 +59,7 @@ export function CampaignHero({
           <CampaignCountdown
             target={target}
             fallback={formatCampaignDate(live ? lastDayOf(edition) : edition.start)}
+            onEnd={() => void router.invalidate()}
           />
         </div>
       )}

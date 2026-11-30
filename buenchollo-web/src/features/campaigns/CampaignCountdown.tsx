@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { countdownTo, formatCountdown, type Countdown } from "@/lib/campaigns";
 
 const UNITS: { key: keyof Countdown; label: string }[] = [
@@ -14,9 +14,18 @@ const pad = (n: number) => String(n).padStart(2, "0");
  * Cuenta atrás en «tubos de neón» que avanza cada segundo. En el servidor (y
  * en el primer render del cliente) pinta guiones con la misma caja, para no
  * mover el diseño ni provocar un desajuste de hidratación; `fallback` es el
- * texto accesible hasta que hay hora del cliente.
+ * texto accesible hasta que hay hora del cliente. `onEnd` se llama una vez
+ * cuando llega a cero con la página abierta (p. ej. para cambiar de fase).
  */
-export function CampaignCountdown({ target, fallback }: { target: Date; fallback: string }) {
+export function CampaignCountdown({
+  target,
+  fallback,
+  onEnd,
+}: {
+  target: Date;
+  fallback: string;
+  onEnd?: () => void;
+}) {
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
     setNow(new Date());
@@ -24,6 +33,13 @@ export function CampaignCountdown({ target, fallback }: { target: Date; fallback
     return () => window.clearInterval(timer);
   }, []);
   const left = now ? countdownTo(target, now) : null;
+  const ended = now !== null && now.getTime() >= target.getTime();
+  const endedFired = useRef(false);
+  useEffect(() => {
+    if (!ended || endedFired.current) return;
+    endedFired.current = true;
+    onEnd?.();
+  }, [ended, onEnd]);
   return (
     <div
       className="neon-countdown"
