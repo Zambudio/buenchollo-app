@@ -1440,6 +1440,175 @@
   }
 }
 
+/* Hero editorial de portada: la imagen lleva la atmósfera y el HTML conserva
+   el mensaje nítido, accesible y adaptable a cualquier recorte. */
+.home-hero {
+  --hero-ink: #eafcff;
+  --hero-cyan: #3ce8ff;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  min-height: clamp(20rem, 34vw, 26.5rem);
+  margin-bottom: 1.5rem;
+  border: 1px solid #2edcf055;
+  border-radius: 24px;
+  background: #04152b;
+  box-shadow:
+    0 24px 60px #03122536,
+    inset 0 0 0 1px #ffffff0a;
+}
+.home-hero-art,
+.home-hero-shade {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.home-hero-art {
+  z-index: -2;
+  object-fit: cover;
+  object-position: center;
+}
+.home-hero-shade {
+  z-index: -1;
+  background:
+    linear-gradient(90deg, #020b19f7 0%, #04152be8 27%, #04152b8f 45%, transparent 68%),
+    linear-gradient(0deg, #020a16b8 0%, transparent 42%);
+}
+.home-hero-copy {
+  width: min(52%, 38rem);
+  padding: clamp(1.5rem, 4vw, 3.75rem);
+  color: var(--hero-ink);
+  text-wrap: balance;
+}
+.home-hero-kicker {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid #3ce8ff66;
+  border-radius: 999px;
+  color: var(--hero-cyan);
+  background: #061c36b8;
+  font: 700 0.7rem/1 var(--font-mono);
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  box-shadow: 0 0 24px #22d3ee22;
+}
+.home-hero h2 {
+  max-width: 13ch;
+  margin: 0.85rem 0 0.75rem;
+  color: #fff;
+  font-size: clamp(2rem, 4.1vw, 3.65rem);
+  font-weight: 780;
+  letter-spacing: -0.055em;
+  line-height: 0.98;
+  text-shadow: 0 3px 24px #000b1f;
+}
+.home-hero h2 span {
+  color: var(--hero-cyan);
+  text-shadow: 0 0 28px #20dfff55;
+}
+.home-hero p {
+  max-width: 33rem;
+  color: #d5e8f4;
+  font-size: clamp(0.94rem, 1.4vw, 1.08rem);
+  line-height: 1.55;
+  text-shadow: 0 2px 12px #020915;
+}
+.home-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem 1rem;
+  margin-top: 1.25rem;
+}
+.home-hero-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  min-height: 46px;
+  padding: 0.72rem 1.15rem;
+  border-radius: 11px;
+  color: #02121d;
+  background: var(--hero-cyan);
+  font-weight: 800;
+  box-shadow: 0 0 0 1px #d9fbff99 inset, 0 10px 28px #13cde844;
+  transition:
+    transform 160ms ease,
+    background 160ms ease,
+    box-shadow 160ms ease;
+}
+.home-hero-cta:hover {
+  transform: translateY(-2px);
+  background: #78f2ff;
+  box-shadow: 0 0 0 1px #fff inset, 0 14px 34px #13cde866;
+}
+.home-hero-proof {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: #d6e8f2;
+  font: 650 0.78rem/1.2 var(--font-mono);
+}
+.home-hero-proof svg {
+  color: var(--hero-cyan);
+}
+.home-hero :is(a, button):focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 4px;
+}
+
+@media (max-width: 767px) {
+  .home-hero {
+    align-items: flex-end;
+    min-height: 34rem;
+    border-radius: 20px;
+  }
+  .home-hero-art {
+    object-position: 63% center;
+  }
+  .home-hero-shade {
+    background:
+      linear-gradient(0deg, #020a16fd 0%, #031226f2 34%, #03122680 58%, transparent 78%),
+      linear-gradient(90deg, #0312269e 0%, transparent 70%);
+  }
+  .home-hero-copy {
+    width: 100%;
+    padding: 1.35rem;
+  }
+  .home-hero h2 {
+    max-width: 16ch;
+    font-size: clamp(2rem, 10.5vw, 3rem);
+  }
+  .home-hero p {
+    max-width: 30rem;
+    font-size: 0.92rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .home-hero {
+    min-height: 32rem;
+  }
+  .home-hero-actions,
+  .home-hero-cta {
+    width: 100%;
+  }
+  .home-hero-proof {
+    justify-content: center;
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-hero-cta {
+    transition: none;
+  }
+}
+
 /* Rótulo de neón de campaña (portada y cabecera de /black-friday).
    Un rótulo de escaparate de noche sobre pared de ladrillo: siempre oscuro,
    también en el tema claro. Tubos magenta para la marca del evento y cian
