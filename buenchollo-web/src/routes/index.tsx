@@ -10,8 +10,7 @@ import { HOME_H1, homeSeo } from "@/lib/seo/home";
 import { withFallback } from "@/lib/fallback";
 import { HomeSidebar } from "@/features/home/HomeSidebar";
 import { blogService } from "@/services/api/blog";
-import { TopBanner } from "@/features/home/TopBanner";
-import { loadBannerTops } from "@/features/home/bannerTops";
+import { HomeHero } from "@/features/home/HomeHero";
 import { CampaignHero } from "@/features/campaigns/CampaignHero";
 import { BLACK_FRIDAY, campaignStatus } from "@/lib/campaigns";
 import { visitBaseline } from "@/lib/lastVisit";
@@ -45,13 +44,12 @@ export const Route = createFileRoute("/")({
   validateSearch: parseHomeSearch,
   loaderDeps: ({ search }) => ({ page: search.page ?? 1 }),
   loader: async ({ deps }) => {
-    const [page, tops, posts, weeklyTop] = await Promise.all([
+    const [page, posts, weeklyTop] = await Promise.all([
       withFallback(
         dealsService.getPage({ sort: "recent", page: deps.page, page_size: PAGE_SIZE }),
         { items: [], total_pages: 1, page: 1, page_size: PAGE_SIZE, total: 0 },
         "Error cargando chollos de portada",
       ),
-      withFallback(loadBannerTops(), [], "Error cargando tops de portada"),
       withFallback(
         blogService.getPosts({ page_size: 3 }).then((result) => result.items),
         [],
@@ -60,7 +58,7 @@ export const Route = createFileRoute("/")({
       withFallback(dealsService.getWeeklyTop(10), [], "Error cargando el top de la semana"),
     ]);
     // La hora se fija en el loader para que servidor y cliente elijan el mismo hero.
-    return { ...page, posts, tops, weeklyTop, now: Date.now() };
+    return { ...page, posts, weeklyTop, now: Date.now() };
   },
   head: ({ loaderData }) =>
     pageHead(homeSeo({ page: loaderData?.page ?? 1, deals: loaderData?.items ?? [] })),
@@ -118,11 +116,11 @@ function HomePage() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
         {/* Sin texto visible de cabecera (decisión de diseño); el H1 se mantiene para SEO y lectores de pantalla. */}
         <h1 className="sr-only">{HOME_H1}</h1>
-        {/* Durante una campaña estacional el hero la anuncia; fuera de ella, los tops. */}
+        {/* Durante una campaña estacional el hero la anuncia; fuera de ella, la marca. */}
         {campaign.promoted ? (
           <CampaignHero campaign={BLACK_FRIDAY} status={campaign} />
         ) : (
-          <TopBanner tops={data.tops} />
+          <HomeHero />
         )}
         <div className="home-content-layout">
           <div className="home-feed-column">
