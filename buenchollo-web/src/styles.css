@@ -1450,7 +1450,7 @@
   overflow: hidden;
   display: flex;
   align-items: center;
-  min-height: clamp(20rem, 34vw, 26.5rem);
+  min-height: clamp(18rem, 27vw, 21.5rem);
   margin-bottom: 1.5rem;
   border: 1px solid #2edcf055;
   border-radius: 24px;
@@ -1479,7 +1479,7 @@
 }
 .home-hero-copy {
   width: min(52%, 38rem);
-  padding: clamp(1.5rem, 4vw, 3.75rem);
+  padding: clamp(1.4rem, 2.8vw, 2.4rem);
   color: var(--hero-ink);
   text-wrap: balance;
 }
@@ -1497,10 +1497,10 @@
   box-shadow: 0 0 24px #22d3ee22;
 }
 .home-hero h2 {
-  max-width: 13ch;
+  max-width: 14ch;
   margin: 0.85rem 0 0.75rem;
   color: #fff;
-  font-size: clamp(2rem, 4.1vw, 3.65rem);
+  font-size: clamp(1.9rem, 3.4vw, 3rem);
   font-weight: 780;
   letter-spacing: -0.055em;
   line-height: 0.98;
@@ -1564,7 +1564,7 @@
 @media (max-width: 767px) {
   .home-hero {
     align-items: flex-end;
-    min-height: 34rem;
+    min-height: 29rem;
     border-radius: 20px;
   }
   .home-hero-art {
@@ -1591,7 +1591,7 @@
 
 @media (max-width: 420px) {
   .home-hero {
-    min-height: 32rem;
+    min-height: 27.5rem;
   }
   .home-hero-actions,
   .home-hero-cta {

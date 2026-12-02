@@ -17,8 +17,8 @@ export function HomeHero() {
       <div className="home-hero-copy">
         <span className="home-hero-kicker">Selección BuenCholloTech</span>
         <h2 id="home-hero-heading">
-          La tecnología que quieres,
-          <span> a precio de chollo.</span>
+          La tecnología que quieres.
+          <span> Al precio más bajo.</span>
         </h2>
         <p>
           Ofertas verificadas, precios revisados y cero morralla. Solo tecnología que merece la

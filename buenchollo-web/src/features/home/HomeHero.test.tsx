@@ -15,7 +15,7 @@ describe("HomeHero", () => {
     const { container } = render(<HomeHero />);
 
     expect(
-      screen.getByRole("heading", { name: /La tecnología que quieres, a precio de chollo/i }),
+      screen.getByRole("heading", { name: /La tecnología que quieres. Al precio más bajo./i }),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Ver los chollos/i })).toHaveAttribute(
       "href",
