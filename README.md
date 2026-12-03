@@ -240,8 +240,8 @@ El proyecto cuenta con **22 ADRs formalizados** que documentan el contexto y la 
 
 ## 🧪 Estrategia de Testing & Calidad
 
-> 📊 **1 440 tests automatizados**, verificados el 2026-11-18: 871 Pytest
-> (812 unitarios + 59 de integración), 532 Vitest y 37 E2E Playwright.
+> 📊 **1 903 tests automatizados**, recontados el 2026-12-03: 1 282 Pytest
+> (1 216 unitarios + 66 de integración), 584 Vitest y 37 E2E Playwright.
 
 ```bash
 # 🐍 Ejecución de Suite Backend (Unitarios + Seguridad)

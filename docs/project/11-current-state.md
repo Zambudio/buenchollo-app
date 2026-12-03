@@ -92,7 +92,7 @@ Los valores reales viven fuera de Git; `.env.example` de cada paquete es la plan
 
 ## 🧪 Calidad
 
-Cifras vigentes en [`06-testing-and-quality.md`](06-testing-and-quality.md): backend 812 unitarios + 59 de integración (cobertura 83 %), frontend 532 tests Vitest y 12 specs E2E (37 tests). El CI (`.github/workflows/ci.yml`) es la autoridad sobre qué se ejecuta y exige `pip-audit`, `npm run audit:prod`, gitleaks, TypeScript, ESLint y Prettier.
+Cifras vigentes en [`06-testing-and-quality.md`](06-testing-and-quality.md): backend 1 216 unitarios + 66 de integración (cobertura 83 % medida el 2026-11-18), frontend 584 tests Vitest y 12 specs E2E (37 tests). El CI (`.github/workflows/ci.yml`) es la autoridad sobre qué se ejecuta y exige `pip-audit`, `npm run audit:prod`, gitleaks, TypeScript, ESLint y Prettier.
 
 ## 🗄️ Datos y migraciones
 
