@@ -49,6 +49,8 @@ export interface DealSearchParams {
   sort?: "recent" | "popular" | "discount" | "price_asc";
   limit?: number;
   offset?: number;
+  /** Con `search`: incluye también las fichas «Sin oferta», detrás de las vigentes. */
+  include_expired?: boolean;
 }
 
 function appendDealFilters(queryParams: URLSearchParams, params?: DealSearchParams) {
@@ -61,6 +63,7 @@ function appendDealFilters(queryParams: URLSearchParams, params?: DealSearchPara
   if (params?.min_discount != null)
     queryParams.append("min_discount", params.min_discount.toString());
   if (params?.sort) queryParams.append("sort", params.sort);
+  if (params?.include_expired) queryParams.append("include_expired", "true");
   if (params?.limit != null) queryParams.append("limit", params.limit.toString());
   if (params?.offset != null && params.offset > 0)
     queryParams.append("offset", params.offset.toString());
@@ -161,6 +164,8 @@ export interface DealDetailData extends DealCardData {
   import_snapshot?: Record<string, unknown> | null;
   /** Solo en endpoints admin: borrador del post de Telegram. */
   telegram_text?: string | null;
+  /** Solo en endpoints admin: borrador aparcado por el sistema (motivo). */
+  parked_reason?: string | null;
 }
 
 /** Payload aceptado por POST /deals/admin. Coincide con el schema DealCreate del backend. */

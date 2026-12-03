@@ -401,3 +401,69 @@ async def test_no_apunta_si_el_listing_se_purga():
         [ListingCheck(listing, _deal(), _obs(None, found=False, in_stock=False))], CONFIG, NOW
     )
     assert repo.purged == ["listing-1"] and repo.recorded == []
+
+
+# --- borradores aparcados por el sistema (programación cancelada) ---
+
+
+def _parked(**overrides):
+    base = dict(
+        status="draft", parked_reason="price_increase", offer_price=Decimal("100"),
+        current_price=Decimal("100"), expires_at=None, coupon_code=None, scheduled_for=None,
+        published_at=NOW - timedelta(days=3), images=[],
+    )
+    base.update(overrides)
+    return _deal(**base)
+
+
+@pytest.mark.asyncio
+async def test_borrador_aparcado_vuelve_a_su_precio_y_se_activa():
+    deal = _parked(expires_at=NOW - timedelta(days=2), coupon_code="BF")
+    applied = await _handler().apply([ListingCheck(_listing(), deal, _obs("99"))], CONFIG, NOW)
+    assert [(c.transition, c.reason) for c in applied] == [("draft_activated", "deal_again")]
+    assert applied[0].old_price == Decimal("100")
+    assert deal.status == "active" and deal.parked_reason is None and deal.offer_end_reason is None
+    assert deal.offer_price == Decimal("99") and deal.current_price == Decimal("99")
+    assert deal.published_at == NOW and deal.last_price_check_at == NOW
+    # La fecha de fin y el cupón de la oferta programada ya pasaron.
+    assert deal.expires_at is None and deal.coupon_code is None
+
+
+@pytest.mark.asyncio
+async def test_borrador_aparcado_disponible_sin_oferta_pasa_a_sin_oferta():
+    deal = _parked()
+    applied = await _handler().apply([ListingCheck(_listing(), deal, _obs("177.50"))], CONFIG, NOW)
+    assert [(c.transition, c.reason) for c in applied] == [("draft_no_offer", "price_increase")]
+    assert deal.status == "expired" and deal.offer_end_reason == "price_increase"
+    assert deal.parked_reason is None and deal.published_at == NOW
+    # Conserva el precio programado: es la referencia para reactivarlo.
+    assert deal.offer_price == Decimal("100") and deal.current_price == Decimal("177.50")
+
+
+@pytest.mark.asyncio
+async def test_borrador_aparcado_sin_stock_sigue_en_borrador_con_el_precio_al_dia():
+    deal = _parked(parked_reason="out_of_stock")
+    applied = await _handler().apply([ListingCheck(_listing(), deal, _obs("90", in_stock=False))], CONFIG, NOW)
+    assert applied == []
+    assert deal.status == "draft" and deal.parked_reason == "out_of_stock"
+    assert deal.last_price_check_at == NOW
+
+
+@pytest.mark.asyncio
+async def test_borradores_manuales_o_incompletos_nunca_se_publican_solos():
+    manual = _parked(parked_reason=None)
+    incomplete = _parked(id="deal-2", category_id=None)
+    checks = [
+        ListingCheck(_listing(), manual, _obs("99")),
+        ListingCheck(_listing(id="listing-2"), incomplete, _obs("99")),
+    ]
+    assert await _handler().apply(checks, CONFIG, NOW) == []
+    assert manual.status == "draft" and incomplete.status == "draft"
+
+
+@pytest.mark.asyncio
+async def test_el_sin_oferta_que_viene_de_un_borrador_se_reactiva_al_dia_siguiente():
+    deal = _parked()
+    await _handler().apply([ListingCheck(_listing(), deal, _obs("150"))], CONFIG, NOW)
+    applied = await _handler().apply([ListingCheck(_listing(), deal, _obs("100"))], CONFIG, NOW + timedelta(days=1))
+    assert [c.transition for c in applied] == ["reactivated"] and deal.status == "active"

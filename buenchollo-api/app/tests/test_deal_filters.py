@@ -126,7 +126,48 @@ async def test_deals_page_returns_total_and_clamps_an_out_of_range_page():
         min_price=None,
         max_price=None,
         min_discount=None,
+        include_expired=False,
         sort="popular",
         limit=12,
         offset=24,
     )
+
+
+def _sql(session) -> str:
+    statement = session.execute.await_args.args[0]
+    return str(statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+
+
+def _fake_session():
+    result = Mock()
+    result.scalars.return_value.all.return_value = []
+    session = Mock()
+    session.execute = AsyncMock(return_value=result)
+    return session
+
+
+@pytest.mark.asyncio
+async def test_busqueda_por_texto_incluye_fichas_sin_oferta_detras_de_las_vigentes():
+    """Regresión: «HUAWEI FreeClip 2 …» (Sin oferta) no salía en el buscador."""
+    session = _fake_session()
+    await DealRepository(session).search_active(search="FreeClip 2", include_expired=True)
+    sql = _sql(session)
+    assert "deals.status IN ('active', 'expired')" in sql
+    assert "ORDER BY deals.status != 'active' ASC, deals.published_at DESC" in sql
+
+
+@pytest.mark.asyncio
+async def test_sin_texto_o_con_descuento_minimo_solo_ofertas_vigentes():
+    for kwargs in ({"include_expired": True}, {"search": "x", "include_expired": True, "min_discount": 10}):
+        session = _fake_session()
+        await DealRepository(session).search_active(**kwargs)
+        sql = _sql(session)
+        assert "deals.status = 'active'" in sql
+        assert "'expired'" not in sql
+
+
+@pytest.mark.asyncio
+async def test_listados_por_defecto_no_incluyen_sin_oferta():
+    session = _fake_session()
+    await DealRepository(session).search_active(search="FreeClip 2")
+    assert "deals.status = 'active'" in _sql(session)

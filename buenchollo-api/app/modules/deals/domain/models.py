@@ -68,6 +68,11 @@ class Deal(Base):
     last_price_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     admin_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     admin_notified_price: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
+    # Borrador aparcado por el sistema (programación cancelada por precio o
+    # stock): la revisión diaria lo vuelve a consultar y lo publica como «Sin
+    # oferta» o «Activo». Vocabulario de offer_end_reason. None = no aparcado
+    # (los borradores manuales nunca se publican solos).
+    parked_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     # Importación desde redes de afiliación (Awin / Tradedoubler). Procedencia y
     # antigüedad del dato, y qué significa el precio "antes" y con qué evidencia:

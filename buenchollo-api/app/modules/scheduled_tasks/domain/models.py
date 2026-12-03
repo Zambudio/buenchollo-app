@@ -93,7 +93,8 @@ class ScheduledTaskRunItem(Base):
     discount_percentage: Mapped[int | None] = mapped_column(Integer, nullable=True)
     new_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     reason: Mapped[str] = mapped_column(String(32), nullable=False)
-    # 'offer_ended' | 'reactivated' | 'purged' (filas antiguas: borrados = 'offer_ended')
+    # 'offer_ended' | 'reactivated' | 'price_dropped' | 'purged' | 'draft_activated' |
+    # 'draft_no_offer' (filas antiguas: borrados = 'offer_ended')
     transition: Mapped[str] = mapped_column(
         String(16), default="offer_ended", server_default="offer_ended", nullable=False
     )

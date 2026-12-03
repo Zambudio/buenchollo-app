@@ -160,3 +160,9 @@ def _is_deal_again(state: OfferState, obs: Observation, cfg: RulesConfig) -> boo
     if not within_tolerance:
         return False
     return discounted if state.offer_end_reason == "no_longer_deal" else True
+
+
+# Públicas para las reglas de los borradores aparcados (`parked_drafts`): un
+# borrador aparcado se evalúa como una oferta terminada con ese motivo.
+end_reason = _end_reason
+is_deal_again = _is_deal_again

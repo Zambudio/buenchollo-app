@@ -13,6 +13,13 @@ cualquier canal, o, si
 nunca se publicó allí, su alta en la web): reenviar algo de hace pocos días es
 repetir contenido. Las alertas de usuario no dependen de esa antigüedad. Un
 fallo de Telegram nunca deshace lo aplicado.
+
+Borradores aparcados que vuelven a estar en oferta (`draft_activated`): el
+chollo nunca salió en Telegram (su programación se canceló), así que la regla
+de antigüedad solo se aplica si ya tenía una publicación registrada. La copia
+para revisar es su borrador de Telegram (el de la programación) con el precio
+corregido o, si no lo hay, una nueva. Se envía con la revisión diaria de
+madrugada: por la mañana está en el canal Admin, lista para publicar a mano.
 """
 
 import logging
@@ -31,13 +38,14 @@ logger = logging.getLogger(__name__)
 
 ADMIN_COOLDOWN = timedelta(days=7)
 REPOST_MIN_AGE = timedelta(days=10)
-_NOTIFIABLE = ("reactivated", "price_dropped")
+DRAFT_ACTIVATED = "draft_activated"
+_NOTIFIABLE = ("reactivated", "price_dropped", DRAFT_ACTIVATED)
 
 
 @dataclass(frozen=True)
 class OfferEvent:
     deal_id: str
-    kind: str  # reactivated | price_dropped
+    kind: str  # reactivated | price_dropped | draft_activated
     old_price: Decimal | None  # precio de la oferta anterior
 
 
@@ -80,7 +88,17 @@ def _published_line(last: LastPublication, now: datetime) -> str:
 
 
 def build_admin_message(deal, event: OfferEvent, site_url: str, last: LastPublication, now: datetime) -> str:
-    if event.kind == "price_dropped":
+    if event.kind == DRAFT_ACTIVATED:
+        lines = ["🆕 Borrador aparcado: vuelve a estar en oferta", deal.title]
+        price = f"💶 Ahora {_eur(deal.current_price)}"
+        if event.old_price is not None:
+            price += f" · precio programado: {_eur(event.old_price)}"
+        lines.append(price)
+        lines.append("📝 Su programación se canceló sola (precio o stock). Ya está activo en la web; "
+                     "en Telegram y demás canales no se ha publicado.")
+        if last.on_telegram:
+            lines.append(_published_line(last, now))
+    elif event.kind == "price_dropped":
         lines = ["📉 Ha bajado de precio", deal.title]
         price = f"💶 Ahora {_eur(deal.current_price)}"
         if event.old_price is not None:
@@ -136,7 +154,9 @@ class ReactivationNotifier:
             publication = await self._latest_publication(deal)
             last = (LastPublication(publication.sent_at, on_telegram=True) if publication is not None
                     else LastPublication(deal.created_at, on_telegram=False))
-            if not is_old_enough(last, now):
+            # Un borrador nunca publicado en Telegram no repite contenido.
+            skip_age = event.kind == DRAFT_ACTIVATED and not last.on_telegram
+            if not skip_age and not is_old_enough(last, now):
                 logger.info("Cambio de oferta de %s publicado hace menos de %d días: no se avisa",
                             deal.slug, REPOST_MIN_AGE.days)
                 continue
@@ -201,6 +221,18 @@ class ReactivationNotifier:
             )
             if text is not None:
                 return text, publication.image_url or deal.image_url
+        if draft := (getattr(deal, "telegram_text", None) or "").strip():
+            # Borrador de Telegram guardado (p. ej. el de una programación cancelada).
+            text = reprice_publication_text(
+                draft,
+                price=Decimal(str(deal.current_price)),
+                previous_price=Decimal(str(deal.previous_price)) if deal.previous_price is not None else None,
+                discount_pct=deal.discount_percentage,
+                expires_at=deal.expires_at,
+                now=now,
+            )
+            if text is not None:
+                return text, deal.image_url
         text = self.generator.generate_text(
             title=deal.title,
             current_price=float(deal.current_price),

@@ -9,7 +9,9 @@ _Reason = Literal[
     "price_increase", "no_longer_deal", "out_of_stock", "not_found",
     "deal_again", "price_drop", "listing_purged", "product_purged",
 ]
-_Transition = Literal["offer_ended", "reactivated", "price_dropped", "purged"]
+_Transition = Literal[
+    "offer_ended", "reactivated", "price_dropped", "purged", "draft_activated", "draft_no_offer",
+]
 
 # Rangos admitidos para las claves conocidas de la config de price_check.
 _CONFIG_RANGES = {

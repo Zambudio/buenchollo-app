@@ -57,6 +57,27 @@ permanente y multitienda, con la sección de chollos y Telegram como capa rápid
    solo identificadores con formato ASIN (uno inválido hace que Amazon rechace el lote).
 7. **Alta de un producto conocido:** panel, propuesta aprobada o chollo programado
    reactivan el deal `expired` existente en vez de crear otro o borrarlo.
+8. *Ampliado el 2026-12-03:* **borradores aparcados.** Cuando el worker de
+   programaciones cancela una publicación (precio > +10 % o sin stock/oferta), el chollo
+   vuelve a `draft` con `deals.parked_reason` (`price_increase` / `out_of_stock`;
+   migración `20261203120000`, con backfill de los cancelados anteriores). `get_checkable`
+   los incluye cuando el listing no tiene oferta pública y `price_check` los publica con las
+   reglas de `catalog/domain/parked_drafts.py` (las mismas de reactivación, tomando el
+   motivo de aparcado como motivo de fin): vuelve a cumplirlas → `active`
+   (`draft_activated`), disponible sin cumplirlas → `expired` (`draft_no_offer`,
+   conserva `offer_price` como referencia), sin stock o sin precio → sigue en borrador
+   con el precio al día. Solo con la ficha completa (título, slug, enlace, categoría,
+   ASIN e imagen). Una fecha de fin o un cupón ya vencidos se limpian al publicar. Un
+   cambio de estado manual quita `parked_reason`: lo decidido a mano no se publica solo.
+   `draft_activated` avisa al canal Admin (nunca al oficial) en la misma ejecución de
+   madrugada, con su borrador de Telegram con el precio corregido; la regla de 10 días
+   solo se aplica si ya tenía una publicación registrada en Telegram.
+9. *Ampliado el 2026-12-03:* **las fichas «Sin oferta» se encuentran.** `GET /v1/deals`
+   y `/v1/deals/page` aceptan `include_expired` (solo con `search` y sin
+   `min_discount`): devuelven también los `expired`, siempre detrás de los activos y con
+   `status` y `last_price_check_at` en la tarjeta. `/explorar?q=` lo usa y las muestra en
+   una sección propia «Sin oferta ahora»; la ficha muestra el último precio comprobado
+   como «Precio actual · sin oferta» con su fecha (Amazon: solo si tiene ≤ 24 h).
 
 ## Consecuencias
 
