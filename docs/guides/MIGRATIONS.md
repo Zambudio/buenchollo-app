@@ -118,9 +118,12 @@ correr con esquema obsoleto.
   (ejemplo: `20261122120000`, que vacía el aviso de afiliación genérico; un
   `downgrade` que rellenase todos los vacíos metería el aviso donde nunca
   estuvo).
-- **Cabeza actual**: `alembic heads` en `buenchollo-api/` (a 2026-11-25,
-  `20261124150000`, `deals.first_published_at`, ya en `main`). La cadena es lineal: cada
-  migración nueva revisa la cabeza anterior.
+- **Cabeza actual**: `alembic heads` en `buenchollo-api/` (a 2026-12-03,
+  `20261203120000`, `deals.parked_reason`, en `main` y `develop`). La cadena es
+  lineal: cada migración nueva revisa la cabeza anterior. Las últimas, de la más
+  nueva a la más antigua: `20261203120000` → `20261127120000` (`facebook_posts`)
+  → `20261126120000` (`whatsapp_posts`) → `20261124150000`
+  (`deals.first_published_at`) → `20261124130000` (Instagram).
 - **Tablas legacy sin modelo** (`user_roles`, `import_logs`) viven en el
   set `_LEGACY_TABLES_NOT_MODELED` de `alembic/env.py`. Si en el futuro se
   modelan en SQLAlchemy, eliminar la entrada y declararlas en `base.py`.

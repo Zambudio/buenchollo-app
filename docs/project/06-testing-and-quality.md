@@ -1,7 +1,7 @@
 # 🧪 06 · Testing y calidad
 
-> **TL;DR** · **1 440 tests automatizados** (backend 812 unitarios + 59 de integración,
-> frontend 532 Vitest, 37 E2E). Pirámide unit/integration/E2E. Coverage estratégico
+> **TL;DR** · **1 903 tests automatizados** (backend 1 216 unitarios + 66 de integración,
+> frontend 584 Vitest, 37 E2E; recuento del 2026-12-03). Pirámide unit/integration/E2E. Coverage estratégico
 > 100/80/0 con threshold automático en `src/lib/**`. Gates en 3 niveles
 > (pre-commit, pre-push, CI).
 >
@@ -17,13 +17,13 @@
                     │  🎭 E2E (37 tests)       │   12 specs Playwright + chromium
                     └──────────────────────────┘
               ┌──────────────────────────────────┐
-              │  🔗 Integración backend (59)     │   pytest -m integration · Postgres real en CI
+              │  🔗 Integración backend (66)     │   pytest -m integration · Postgres real en CI
               └──────────────────────────────────┘
        ┌────────────────────────────────────────────────┐
-       │  ⚛️ Unit + RTL (1 344 = 812 pytest + 532 vitest) │   corren en CI en cada push
+       │  ⚛️ Unit + RTL (1 800 = 1 216 pytest + 584 vitest) │   corren en CI en cada push
        └────────────────────────────────────────────────┘
 
-  Total: 1 440 tests (verificado 2026-11-18 · Python 3.11 + Node 20)
+  Total: 1 903 tests (recuento 2026-12-03: pytest --collect-only y vitest run)
 ```
 
 | Cobertura | Valor |
@@ -42,7 +42,7 @@ Las cifras son una fotografía fechada: la autoridad es `.github/workflows/ci.ym
 
 ```bash
 pytest                              # toda la suite (necesita Postgres real para integración)
-pytest -q -m "not integration"      # 812 tests, rápido, sin BD
+pytest -q -m "not integration"      # 1 216 tests, rápido, sin BD
 pytest app/tests/test_deal_service.py -v   # un fichero concreto
 pytest -k "duplicate"               # tests cuyo nombre incluye "duplicate"
 ```
@@ -51,7 +51,7 @@ pytest -k "duplicate"               # tests cuyo nombre incluye "duplicate"
 
 ```bash
 npm run test                        # vitest watch (desarrollo)
-npm run test:run                    # 532 tests one-shot (73 ficheros)
+npm run test:run                    # 584 tests one-shot (81 ficheros)
 npm run test:coverage               # + reporte HTML en coverage/
 npm run test:e2e                    # 37 tests Playwright en 12 specs (levanta dev server)
 npm run test:e2e:ui                 # modo UI interactivo
