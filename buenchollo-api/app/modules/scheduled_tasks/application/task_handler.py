@@ -5,7 +5,11 @@ from typing import Literal, Protocol
 
 from app.modules.products.domain.entities import ProductPreview
 
-Transition = Literal["offer_ended", "reactivated", "price_dropped", "purged"]
+Transition = Literal[
+    "offer_ended", "reactivated", "price_dropped", "purged",
+    # Borradores aparcados por el sistema que la revisión publica en la web.
+    "draft_activated", "draft_no_offer",
+]
 
 
 @dataclass

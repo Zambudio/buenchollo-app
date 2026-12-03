@@ -113,6 +113,31 @@ async def test_get_checkable_listing_solo_con_draft_devuelve_none(session):
     assert pairs[draft.listing_id] is None
 
 
+async def test_get_checkable_incluye_el_borrador_aparcado_por_el_sistema(session):
+    """Regresión: los borradores de programaciones canceladas por precio o stock
+    no se revisaban nunca."""
+    repo = CatalogRepository(session)
+    parked = _deal("B0REPOA014", status="draft")
+    parked.parked_reason = "price_increase"
+    await _add_linked(session, repo, parked)
+    manual = await _add_linked(session, repo, _deal("B0REPOA015", status="draft"))
+
+    pairs = dict((listing.id, deal) for listing, deal in await repo.get_checkable())
+    assert pairs[parked.listing_id].id == parked.id
+    assert pairs[manual.listing_id] is None
+
+
+async def test_get_checkable_prefiere_la_oferta_publica_al_borrador_aparcado(session):
+    repo = CatalogRepository(session)
+    public = await _add_linked(session, repo, _deal("B0REPOA016", status="expired"))
+    parked = _deal("B0REPOA016", status="draft")
+    parked.parked_reason = "out_of_stock"
+    await _add_linked(session, repo, parked)
+
+    pairs = dict((listing.id, deal) for listing, deal in await repo.get_checkable())
+    assert pairs[public.listing_id].id == public.id
+
+
 async def test_purge_listing_con_otra_tienda_repunta_y_no_borra(session):
     repo = CatalogRepository(session)
     deal = await _add_linked(session, repo, _deal("B0REPOA005"))
@@ -251,3 +276,25 @@ async def test_record_prices_ignora_precios_nulos_o_cero(session):
     deal = await _add_linked(session, repo, _deal("B0REPOH003", price=10.0))
     await repo.record_prices([_obs(deal, None, days=1), _obs(deal, 0, days=1)])
     assert len(await _history(session, deal.listing_id)) == 1
+
+
+async def test_busqueda_por_texto_encuentra_las_fichas_sin_oferta_detras_de_las_vigentes(session):
+    """Regresión: «HUAWEI FreeClip 2 …» (Sin oferta) no aparecía al buscarlo."""
+    from app.modules.deals.infrastructure.repository import DealRepository
+
+    token = uuid.uuid4().hex[:8]
+    now = datetime.now(timezone.utc)
+    expired = _deal("B0REPOA017", status="expired", published_at=now)
+    expired.title = f"FreeClip {token} sin oferta"
+    active = _deal("B0REPOA018", status="active", published_at=now - timedelta(days=3))
+    active.title = f"FreeClip {token} en oferta"
+    draft = _deal("B0REPOA019", status="draft")
+    draft.title = f"FreeClip {token} borrador"
+    session.add_all([expired, active, draft])
+    await session.flush()
+
+    deals = DealRepository(session)
+    found = await deals.search_active(search=token, include_expired=True)
+    assert [d.id for d in found] == [active.id, expired.id]
+    assert await deals.count_active(search=token, include_expired=True) == 2
+    assert [d.id for d in await deals.search_active(search=token)] == [active.id]

@@ -107,9 +107,17 @@ describe("DealCard", () => {
     expect(screen.getByText(/-33%/)).toBeInTheDocument();
   });
 
-  it("muestra el badge CADUCADO cuando el chollo está expirado", () => {
+  it("identifica la ficha «Sin oferta» y no presenta su precio como oferta", () => {
     renderWithProviders(<DealCard deal={buildDeal({ status: "expired" })} />);
-    expect(screen.getByText(/caducado/i)).toBeInTheDocument();
+    expect(screen.getByText("SIN OFERTA")).toBeInTheDocument();
+    expect(screen.getByText(/sin oferta · precio actual/i)).toBeInTheDocument();
+    // Ni precio «antes» tachado ni descuento: no es una oferta vigente.
+    expect(screen.queryByText(/-33%/)).not.toBeInTheDocument();
+    expect(screen.queryByText("299,99 €")).not.toBeInTheDocument();
+    expect(screen.queryByText(/ir a la oferta/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /ver precio actual de monitor 27 pulgadas 4k en amazon/i }),
+    ).toBeInTheDocument();
   });
 
   it("muestra 'SIN_IMAGEN' cuando no hay imagen ni galería", () => {

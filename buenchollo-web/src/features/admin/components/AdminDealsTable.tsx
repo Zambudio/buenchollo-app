@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { Edit3, Send, Trash2 } from "lucide-react";
 import type { DealDetailData } from "@/services/api/deals";
 import { formatPrice, formatRelativeTime } from "@/lib/format";
-import { REASON_LABEL } from "@/features/admin/lib/price-check";
+import { formatShortDateTime, statusDetail } from "@/features/admin/lib/deal-status";
 import { DEAL_STATUS_OPTIONS } from "@/lib/constants";
 
 const STATUS_LABEL: Record<string, string> = Object.fromEntries(
@@ -69,58 +69,60 @@ export function AdminDealsTable({ deals, onEdit, onTelegram, onRemove }: Props) 
                 <td className="p-3 text-muted-foreground font-mono text-xs">
                   {d.store?.name ?? "—"}
                 </td>
-                <td className="p-3 text-right font-mono text-cyan-glow">
+                <td className="p-3 text-right whitespace-nowrap font-mono text-cyan-glow">
                   {formatPrice(d.current_price)}
                 </td>
-                <td className="p-3">
-                  <span className={`font-mono text-[10px] uppercase px-2 py-1 ${stCls}`}>
+                <td className="p-3 align-middle">
+                  <span
+                    className={`inline-block whitespace-nowrap font-mono text-[10px] uppercase px-2 py-0.5 ${stCls}`}
+                  >
                     {STATUS_LABEL[d.status] ?? d.status}
                   </span>
-                  {d.status === "expired" && d.offer_end_reason && (
-                    <div className="mt-1 font-mono text-[10px] text-muted-foreground">
-                      {REASON_LABEL[d.offer_end_reason] ?? d.offer_end_reason}
-                    </div>
-                  )}
-                  {d.last_price_check_at && (
-                    <div className="mt-1 font-mono text-[10px] text-muted-foreground">
-                      Precio {formatRelativeTime(d.last_price_check_at)}
+                  {statusDetail(d) && (
+                    <div
+                      className="mt-1 whitespace-nowrap font-mono text-[10px] text-muted-foreground"
+                      title={statusDetail(d) ?? undefined}
+                    >
+                      {statusDetail(d)}
                     </div>
                   )}
                 </td>
-                <td className="p-3 text-muted-foreground font-mono text-xs">
+                <td className="p-3 whitespace-nowrap text-muted-foreground font-mono text-xs">
                   {d.status === "scheduled" && d.scheduled_for ? (
-                    <>📅 {new Date(d.scheduled_for).toLocaleString("es-ES")}</>
+                    <>📅 {formatShortDateTime(d.scheduled_for)}</>
                   ) : d.expires_at ? (
-                    <>⏱ {new Date(d.expires_at).toLocaleString("es-ES")}</>
+                    <>⏱ {formatShortDateTime(d.expires_at)}</>
                   ) : (
                     formatRelativeTime(d.created_at ?? d.published_at ?? "")
                   )}
                 </td>
-                <td className="p-3 flex gap-1">
-                  <button
-                    type="button"
-                    onClick={() => onEdit(d)}
-                    className="p-1.5 hover:text-cyan-glow"
-                    title="Editar"
-                  >
-                    <Edit3 className="size-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onTelegram(d)}
-                    className="p-1.5 hover:text-cyan-glow"
-                    title="Publicar en Telegram"
-                  >
-                    <Send className="size-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onRemove(d.id)}
-                    className="p-1.5 hover:text-alert-red"
-                    title="Eliminar"
-                  >
-                    <Trash2 className="size-4" />
-                  </button>
+                <td className="p-3">
+                  <div className="flex gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onEdit(d)}
+                      className="p-1.5 hover:text-cyan-glow"
+                      title="Editar"
+                    >
+                      <Edit3 className="size-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onTelegram(d)}
+                      className="p-1.5 hover:text-cyan-glow"
+                      title="Publicar en Telegram"
+                    >
+                      <Send className="size-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRemove(d.id)}
+                      className="p-1.5 hover:text-alert-red"
+                      title="Eliminar"
+                    >
+                      <Trash2 className="size-4" />
+                    </button>
+                  </div>
                 </td>
               </tr>
             );

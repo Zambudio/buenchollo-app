@@ -35,7 +35,8 @@ class CatalogRepository:
     async def get_checkable(self) -> list[tuple[ProductListing, Deal | None]]:
         """Listings que la revisión diaria puede consultar (Amazon con ASIN), cada
         uno con su deal principal: el publicado más recientemente entre los
-        `active`/`expired` (None si solo tiene borradores o programados)."""
+        `active`/`expired`; si no hay, su borrador aparcado por el sistema
+        (`parked_reason`); None si solo tiene borradores manuales o programados."""
         listings = list(
             (
                 await self.session.execute(
@@ -63,6 +64,26 @@ class CatalogRepository:
         primary: dict[str, Deal] = {}
         for deal in deals:
             primary.setdefault(deal.listing_id, deal)
+        # Sin oferta pública: su borrador aparcado por el sistema (programación
+        # cancelada por precio o stock), si lo tiene, para que la revisión lo
+        # publique cuando vuelva. Los borradores manuales (sin parked_reason)
+        # nunca se consultan. La ficha completa se valida en el handler.
+        without_primary = [listing.id for listing in listings if listing.id not in primary]
+        if without_primary:
+            parked = (
+                await self.session.execute(
+                    select(Deal)
+                    .options(selectinload(Deal.category), selectinload(Deal.subcategory), selectinload(Deal.store))
+                    .where(
+                        Deal.listing_id.in_(without_primary),
+                        Deal.status == "draft",
+                        Deal.parked_reason.is_not(None),
+                    )
+                    .order_by(Deal.created_at.desc(), Deal.id)
+                )
+            ).scalars()
+            for deal in parked:
+                primary.setdefault(deal.listing_id, deal)
         return [(listing, primary.get(listing.id)) for listing in listings]
 
     async def link_new_deal(self, deal: Deal) -> None:

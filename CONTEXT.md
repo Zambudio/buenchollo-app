@@ -8,6 +8,22 @@ Glosario canónico del producto. Define los términos funcionales; los detalles 
 Oferta tecnológica curada que puede publicarse en la web y difundirse a otros canales.
 _Evitar_: Anuncio, producto, post.
 
+**Publicación (web)**:
+Que la ficha pública de un chollo exista y se pueda abrir y encontrar en el buscador. Un chollo está publicado si está en oferta o sin oferta; los borradores y los programados no lo están. Es independiente de su difusión en Telegram y redes.
+_Evitar_: Activo, cuando se hable de publicación.
+
+**Estado comercial**:
+Si la tienda tiene ahora mismo el producto en oferta según las reglas de oferta: **En oferta** (`active`) o **Sin oferta** (`expired`). Lo decide la revisión diaria de precios; no despublica la ficha.
+_Evitar_: Caducado, borrado.
+
+**Sin oferta**:
+Chollo publicado que hoy no cumple las reglas de oferta (subió de precio, sin stock, ya no rebajado o fecha de fin pasada). Su ficha muestra el último precio comprobado como precio actual, nunca como precio de oferta; sale en la búsqueda por texto, separado de las ofertas, y no en los listados de ofertas. Vuelve a estar en oferta sola si cumple de nuevo las reglas.
+_Evitar_: Caducado, expirado.
+
+**Borrador aparcado**:
+Borrador que dejó el sistema al cancelar automáticamente una publicación programada por precio elevado o falta de stock u oferta. La revisión diaria lo sigue comprobando y lo publica como «Sin oferta» o «En oferta» cuando el producto vuelve a estar disponible; en el segundo caso avisa al canal Admin para que se revise y difunda a mano. Un borrador creado o cambiado a mano nunca se publica solo.
+_Evitar_: Borrador, a secas, cuando se hable de este caso.
+
 **Publicación programada**:
 Publicación futura de un chollo, con fecha, canal de Telegram y contenido editable antes de ejecutarse.
 _Evitar_: Tarea programada, cron, anuncio programado.

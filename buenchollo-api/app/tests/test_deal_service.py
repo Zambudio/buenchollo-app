@@ -133,6 +133,19 @@ async def test_update_deal_aplica_cambios_y_dispara_matcher():
 
 
 @pytest.mark.asyncio
+async def test_cambiar_el_estado_a_mano_desmarca_el_borrador_aparcado():
+    service, repo, _ = _build_service()
+    parked = _stub_deal(status="draft", parked_reason="price_increase")
+    repo.get_by_id = AsyncMock(return_value=parked)
+
+    await service.update_deal("id-x", {"title": "Otro título", "status": "draft"})
+    assert parked.parked_reason == "price_increase"  # editar no lo desmarca
+
+    await service.update_deal("id-x", {"status": "scheduled"})
+    assert parked.parked_reason is None
+
+
+@pytest.mark.asyncio
 async def test_update_deal_devuelve_none_si_no_existe():
     service, repo, matcher = _build_service()
     repo.get_by_id = AsyncMock(return_value=None)

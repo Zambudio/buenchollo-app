@@ -278,3 +278,49 @@ async def test_fallo_leyendo_la_publicacion_usa_el_alta_en_la_web():
 
     assert await notifier.notify([EVENT], NOW) == 1
     assert "nunca en Telegram" in bot.send_admin_notification.call_args.args[0]
+
+
+# --- borradores aparcados que vuelven a estar en oferta (draft_activated) ---
+
+DRAFT_EVENT = OfferEvent("deal-1", "draft_activated", Decimal("299.90"))
+
+
+def test_notifiable_events_incluye_borradores_activados():
+    run = SimpleNamespace(items=[
+        SimpleNamespace(deal_id_snapshot="d1", transition="draft_activated", old_price=Decimal("10")),
+        SimpleNamespace(deal_id_snapshot="d2", transition="draft_no_offer", old_price=Decimal("10")),
+    ])
+    assert notifiable_events(run) == [OfferEvent("d1", "draft_activated", Decimal("10"))]
+
+
+@pytest.mark.asyncio
+async def test_borrador_activado_recien_creado_avisa_al_admin_con_su_copia_de_telegram():
+    """Regresión: un borrador aparcado que vuelve a estar en oferta avisa por la
+    mañana aunque se diera de alta hace pocos días (nunca salió en Telegram), y
+    la copia para revisar es su borrador de Telegram con el precio corregido."""
+    draft_text = TelegramPostGenerator(ai_service=object()).generate_text(
+        title="Monitor LG", current_price=299.90, previous_price=449, discount_pct=33,
+        description="Texto de la programación", affiliate_url="https://amzn.to/abc",
+    )
+    deal = _deal(created_at=NOW - timedelta(days=2), telegram_text=draft_text)
+    notifier, bot, matcher = _notifier(deal, publication=None)
+
+    assert await notifier.notify([DRAFT_EVENT], NOW) == 1
+
+    notice = bot.send_admin_notification.call_args.args[0]
+    assert notice.startswith("🆕 Borrador aparcado: vuelve a estar en oferta")
+    assert "precio programado: 299,90 €" in notice
+    assert "no se ha publicado" in notice
+    post = bot.send_preformatted.call_args_list[0].kwargs
+    assert post["chat_id"] == "-100admin"
+    assert "Texto de la programación" in post["text"]
+    assert "💶 Precio: 289,90 € (antes 449,00 €)" in post["text"]
+    matcher.notify_matching_alerts.assert_awaited_once_with(deal)
+
+
+@pytest.mark.asyncio
+async def test_borrador_activado_ya_publicado_en_telegram_hace_poco_respeta_la_antiguedad():
+    publication = SimpleNamespace(text="x", image_url=None, sent_at=NOW - timedelta(days=3))
+    notifier, bot, _ = _notifier(_deal(), publication=publication)
+    assert await notifier.notify([DRAFT_EVENT], NOW) == 0
+    bot.send_admin_notification.assert_not_called()

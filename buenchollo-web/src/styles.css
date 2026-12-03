@@ -479,6 +479,15 @@
   font-size: 0.82rem;
   color: var(--color-muted-foreground);
 }
+/* Ficha «Sin oferta» en la búsqueda: precio comprobado, sin el color de oferta. */
+.deal-card .card-price.is-nooffer {
+  color: var(--color-muted-foreground);
+  font-weight: 700;
+}
+.deal-card .deal-card-nooffer {
+  flex-basis: 100%;
+  letter-spacing: 0.04em;
+}
 /* Descuento muy visible: verde intenso sobre fondo verde suave, en ambos temas. */
 .deal-discount {
   align-self: center;
@@ -1053,6 +1062,11 @@
     font-size: 2.25rem;
     font-weight: 700;
   }
+  /* Ficha «Sin oferta»: precio comprobado, sin el color de oferta. */
+  .product-price-current .product-price {
+    color: var(--color-foreground);
+    font-size: 1.875rem;
+  }
   .card-price {
     font-size: 1.875rem;
   }
@@ -1166,6 +1180,7 @@
       order: 1;
     }
     .product-price-block,
+    .product-price-current,
     .product-price-freshness {
       order: 2;
     }
@@ -1535,7 +1550,9 @@
   color: #02121d;
   background: var(--hero-cyan);
   font-weight: 800;
-  box-shadow: 0 0 0 1px #d9fbff99 inset, 0 10px 28px #13cde844;
+  box-shadow:
+    0 0 0 1px #d9fbff99 inset,
+    0 10px 28px #13cde844;
   transition:
     transform 160ms ease,
     background 160ms ease,
@@ -1544,7 +1561,9 @@
 .home-hero-cta:hover {
   transform: translateY(-2px);
   background: #78f2ff;
-  box-shadow: 0 0 0 1px #fff inset, 0 14px 34px #13cde866;
+  box-shadow:
+    0 0 0 1px #fff inset,
+    0 14px 34px #13cde866;
 }
 .home-hero-proof {
   display: inline-flex;

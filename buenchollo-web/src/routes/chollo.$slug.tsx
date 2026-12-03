@@ -20,7 +20,10 @@ import {
 } from "@/components/ui/carousel";
 import { useAuth } from "@/hooks/useAuth";
 import { formatPrice, formatRelativeTime, calculateDiscount, TIME_ZONE } from "@/lib/format";
-import { OfferStatusNotice } from "@/features/deals/components/OfferStatusNotice";
+import {
+  ExpiredCurrentPrice,
+  OfferStatusNotice,
+} from "@/features/deals/components/OfferStatusNotice";
 import { errorMessage } from "@/lib/errors";
 import {
   Heart,
@@ -616,8 +619,15 @@ function DealDetail() {
                 </p>
               )}
 
-              {/* Sin oferta: el precio actual (si es reciente) lo da el aviso de arriba;
-                  aquí no se muestra el precio de la oferta tachado como si siguiera vigente. */}
+              {/* Sin oferta: el último precio comprobado, rotulado como actual; nunca
+                  el precio de la oferta tachado como si siguiera vigente. */}
+              {isExpired && (
+                <ExpiredCurrentPrice
+                  currentPrice={deal.current_price}
+                  lastPriceCheckAt={deal.last_price_check_at}
+                  storeName={deal.store?.name}
+                />
+              )}
               {!isExpired && (
                 <>
                   <div className="product-price-block flex items-end gap-3 mb-3">

@@ -5,6 +5,8 @@ export const TRANSITION_LABEL: Record<string, string> = {
   reactivated: "Reactivada",
   price_dropped: "Bajada de precio",
   purged: "Eliminada",
+  draft_activated: "Borrador publicado en oferta",
+  draft_no_offer: "Borrador publicado sin oferta",
 };
 
 export const REASON_LABEL: Record<string, string> = {
@@ -29,6 +31,8 @@ const SUMMARY: [string, string, string][] = [
   ["reactivated", "reactivada", "reactivadas"],
   ["price_dropped", "bajada de precio", "bajadas de precio"],
   ["purged", "eliminada", "eliminadas"],
+  ["draft_activated", "borrador en oferta", "borradores en oferta"],
+  ["draft_no_offer", "borrador sin oferta", "borradores sin oferta"],
 ];
 
 export function summarizeTransitions(items: { transition: string }[]): string {

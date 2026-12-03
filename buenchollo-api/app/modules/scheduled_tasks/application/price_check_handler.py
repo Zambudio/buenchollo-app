@@ -3,7 +3,10 @@
 Ya no borra chollos: por cada listing de Amazon consulta precio y stock,
 actualiza el listing y su deal principal, apunta el precio en el histórico
 (`price_history`) y aplica las reglas de
-`catalog.domain.offer_rules` (terminar / reactivar oferta). Solo elimina una
+`catalog.domain.offer_rules` (terminar / reactivar oferta). Los borradores que
+aparcó el sistema al cancelar una programación (`parked_reason`) se publican
+como «Sin oferta» o «Activo» cuando el producto vuelve a estar disponible
+(`catalog.domain.parked_drafts`). Solo elimina una
 tienda del producto tras `purge_after_days` sin disponibilidad confirmada; si
 el producto se queda sin tiendas, el repositorio elimina producto y deals.
 
@@ -23,6 +26,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from starlette.concurrency import run_in_threadpool
 
+from app.modules.catalog.domain import parked_drafts
 from app.modules.catalog.domain.models import AVAILABLE
 from app.modules.catalog.domain.price_history import SOURCE_PRICE_CHECK, PriceObservation
 from app.modules.catalog.domain.offer_rules import (
@@ -218,7 +222,9 @@ class PriceCheckHandler:
         since = None if availability == AVAILABLE else (check.listing.unavailable_since or now)
         purge = since is not None and since <= now - timedelta(days=purge_after_days_from(config))
         transition = reason = None
-        if check.deal is not None and not purge:
+        if check.deal is not None and not purge and check.deal.status == "draft":
+            transition, reason = self._parked_transition(check.deal, obs, config)
+        elif check.deal is not None and not purge:
             decision, reason = decide(self._state(check.deal), obs, rules_config_from(config), now=now)
             if decision == "end":
                 transition = "offer_ended"
@@ -227,6 +233,28 @@ class PriceCheckHandler:
             elif decision == "drop":
                 transition = "price_dropped"
         return _Outcome(transition, reason, availability, since, purge)
+
+    @staticmethod
+    def _parked_transition(deal, obs: Observation, config: dict) -> tuple[str | None, str | None]:
+        """Borrador aparcado: solo si lo aparcó el sistema y la ficha está
+        completa; se publica activo (`draft_activated`) o sin oferta
+        (`draft_no_offer`). Sin stock o sin precio sigue en borrador."""
+        if not parked_drafts.is_eligible(deal):
+            if deal.status == "draft" and getattr(deal, "parked_reason", None):
+                logger.info(
+                    "Borrador aparcado %s sin datos completos (%s): no se publica",
+                    deal.slug, ", ".join(parked_drafts.missing_fields(deal)),
+                )
+            return None, None
+        offer_price = _money(deal.offer_price if deal.offer_price is not None else deal.current_price)
+        decision, reason = parked_drafts.decide_parked(
+            deal.parked_reason, offer_price, _money(deal.previous_price), obs, rules_config_from(config)
+        )
+        if decision == "activate":
+            return "draft_activated", reason
+        if decision == "no_offer":
+            return "draft_no_offer", reason
+        return None, None
 
     @staticmethod
     def _state(deal) -> OfferState:
@@ -275,11 +303,36 @@ class PriceCheckHandler:
             # Sigue en oferta; offer_price no cambia (la bajada se mide contra el
             # precio del último aviso, que guarda el notificador).
             pass
+        elif outcome.transition in ("draft_activated", "draft_no_offer"):
+            PriceCheckHandler._publish_parked(check, outcome, now)
         else:
             deal.status = "active"
             deal.offer_end_reason = None
             deal.published_at = now
             deal.offer_price = check.observation.price
+
+    @staticmethod
+    def _publish_parked(check: ListingCheck, outcome: _Outcome, now: datetime) -> None:
+        """Publica en la web el borrador aparcado. «Sin oferta» conserva su
+        `offer_price` (el precio programado): es la referencia con la que la
+        revisión diaria lo reactivará. Una fecha de fin o un cupón de la oferta
+        programada que ya pasó no se arrastran (con la fecha vencida no se
+        reactivaría nunca)."""
+        deal = check.deal
+        deal.parked_reason = None
+        deal.scheduled_for = None
+        deal.published_at = now
+        expires_at = getattr(deal, "expires_at", None)
+        if expires_at is not None and expires_at <= now:
+            deal.expires_at = None
+            deal.coupon_code = None
+        if outcome.transition == "draft_activated":
+            deal.status = "active"
+            deal.offer_end_reason = None
+            deal.offer_price = check.observation.price
+        else:
+            deal.status = "expired"
+            deal.offer_end_reason = outcome.reason
 
     @staticmethod
     def _candidate(check: ListingCheck, transition: str, reason: str) -> Candidate:

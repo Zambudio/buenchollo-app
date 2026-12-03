@@ -117,8 +117,15 @@ class DealRepository:
         min_price: float | None = None,
         max_price: float | None = None,
         min_discount: int | None = None,
+        include_expired: bool = False,
     ):
-        query = query.where(Deal.status == "active")
+        """`include_expired` (búsqueda por texto): también las fichas «Sin
+        oferta», que siguen publicadas. Nunca con descuento mínimo: un chollo
+        sin oferta no tiene descuento vigente."""
+        if include_expired and search and min_discount is None:
+            query = query.where(Deal.status.in_(("active", "expired")))
+        else:
+            query = query.where(Deal.status == "active")
         if category_id:
             query = query.where(Deal.category_id == category_id)
         if subcategory_id:
@@ -144,6 +151,7 @@ class DealRepository:
         min_price: float | None = None,
         max_price: float | None = None,
         min_discount: int | None = None,
+        include_expired: bool = False,
     ) -> int:
         query = self._apply_active_filters(
             select(func.count(Deal.id)),
@@ -154,6 +162,7 @@ class DealRepository:
             min_price=min_price,
             max_price=max_price,
             min_discount=min_discount,
+            include_expired=include_expired,
         )
         result = await self.session.execute(query)
         return int(result.scalar_one())
@@ -170,6 +179,7 @@ class DealRepository:
         sort: str = "recent",
         limit: int = 20,
         offset: int = 0,
+        include_expired: bool = False,
     ) -> list[Deal]:
         query = self._apply_active_filters(
             self._base_deal_query(),
@@ -180,6 +190,7 @@ class DealRepository:
             min_price=min_price,
             max_price=max_price,
             min_discount=min_discount,
+            include_expired=include_expired,
         )
 
         # Cada orden incluye desempates estables. Sin ellos, PostgreSQL puede
@@ -195,6 +206,9 @@ class DealRepository:
             ),
             "price_asc": (Deal.current_price.asc(), Deal.published_at.desc(), Deal.id.desc()),
         }[sort]
+        if include_expired:
+            # Las ofertas vigentes siempre delante de las fichas «Sin oferta».
+            order_by = ((Deal.status != "active").asc(), *order_by)
         query = query.order_by(*order_by).offset(offset).limit(limit)
         result = await self.session.execute(query)
         return list(result.scalars().all())
