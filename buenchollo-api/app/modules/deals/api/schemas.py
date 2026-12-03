@@ -50,6 +50,10 @@ class DealCardResponse(BaseModel):
     created_at: datetime | None = None
     source: str = "manual"
     author: AuthorBasic | None = Field(default=None, validation_alias="public_author")
+    # «Sin oferta» (`expired`) en la búsqueda: la tarjeta lo identifica y
+    # muestra el precio comprobado, no como oferta.
+    status: str = "active"
+    last_price_check_at: datetime | None = None
 
     store: StoreBasic | None = None
     category: CategoryBasic | None = None
@@ -104,6 +108,8 @@ class DealAdminResponse(DealDetailResponse):
     se expone en el endpoint público."""
 
     telegram_text: str | None = None
+    # Borrador aparcado por el sistema (la revisión diaria lo publicará).
+    parked_reason: str | None = None
 
 
 class DealSitemapEntry(BaseModel):

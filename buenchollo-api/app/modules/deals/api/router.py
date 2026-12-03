@@ -112,9 +112,13 @@ async def search_deals(
     sort: Literal["recent", "popular", "discount", "price_asc"] = "recent",
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    include_expired: bool = False,
     repo: DealRepository = Depends(get_deal_repository)
 ):
+    """`include_expired` con `search`: incluye las fichas «Sin oferta» (detrás
+    de las ofertas vigentes y con `status` para identificarlas)."""
     return await repo.search_active(
+        include_expired=include_expired,
         category_id=category_id,
         subcategory_id=subcategory_id,
         store_id=store_id,
@@ -140,10 +144,14 @@ async def get_deals_page(
     sort: Literal["recent", "popular", "discount", "price_asc"] = "popular",
     page: int = Query(1, ge=1),
     page_size: int = Query(30, ge=1, le=48),
+    include_expired: bool = False,
     repo: DealRepository = Depends(get_deal_repository),
 ):
-    """Pagina estable de chollos filtrados, con total para el paginador."""
+    """Pagina estable de chollos filtrados, con total para el paginador.
+    `include_expired` con `search`: también las fichas «Sin oferta», siempre
+    detrás de las ofertas vigentes."""
     filters = {
+        "include_expired": include_expired,
         "category_id": category_id,
         "subcategory_id": subcategory_id,
         "store_id": store_id,

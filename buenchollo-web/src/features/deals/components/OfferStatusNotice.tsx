@@ -87,3 +87,53 @@ export function OfferStatusNotice({
     </div>
   );
 }
+
+interface ExpiredCurrentPriceProps {
+  currentPrice: number;
+  lastPriceCheckAt: string | null | undefined;
+  storeName?: string | null;
+  /** Inyectable para tests; por defecto, el momento del render. */
+  now?: Date;
+}
+
+/**
+ * Precio de la tarjeta principal de una ficha «Sin oferta»: el último precio
+ * comprobado por la revisión diaria, con su fecha, rotulado como precio actual
+ * (no de oferta: sin precio tachado ni descuento). Un precio de Amazon de más
+ * de 24 h no se muestra como actual.
+ */
+export function ExpiredCurrentPrice({
+  currentPrice,
+  lastPriceCheckAt,
+  storeName,
+  now = new Date(),
+}: ExpiredCurrentPriceProps) {
+  const hours = lastPriceCheckAt ? hoursSince(lastPriceCheckAt, now) : null;
+  const fresh = hours !== null && hours <= FRESH_HOURS;
+  const isAmazon = (storeName ?? "").toLowerCase().startsWith("amazon");
+  const store = storeName || "la tienda";
+
+  if (hours === null || (!fresh && isAmazon) || !(currentPrice > 0)) {
+    return (
+      <p className="product-price-current mb-3 font-mono text-xs text-muted-foreground">
+        Sin oferta ahora · consulta el precio actual en {store}
+      </p>
+    );
+  }
+
+  return (
+    <div className="product-price-current mb-3" aria-label="Precio actual, sin oferta">
+      <span className="block font-mono text-[11px] uppercase tracking-wide text-muted-foreground">
+        Precio actual · sin oferta
+      </span>
+      <span className="product-price font-mono tabular-nums leading-none">
+        {formatPrice(currentPrice)}
+      </span>
+      <p className="mt-1 font-mono text-xs text-muted-foreground">
+        {fresh
+          ? `Comprobado ${checkedAgo(hours)} en ${store}`
+          : `Comprobado ${checkedAgo(hours)} en ${store}: puede haber cambiado`}
+      </p>
+    </div>
+  );
+}

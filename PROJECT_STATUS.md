@@ -1,7 +1,14 @@
 # PROJECT_STATUS — BuenCholloTech
-*Actualización de producción: 2026-11-26 — `main` con Facebook automático en la página «Buenchollo Tech» (ADR-025), Canal de WhatsApp automático (ADR-024), Instagram (ADR-022) e iconos de las cuatro redes en la web.*
+*Actualización de producción: 2026-12-03 — fichas «Sin oferta» encontrables y borradores aparcados revisados a diario (ADR-017 § 8-9). Anterior, 2026-11-26 — `main` con Facebook automático en la página «Buenchollo Tech» (ADR-025), Canal de WhatsApp automático (ADR-024), Instagram (ADR-022) e iconos de las cuatro redes en la web.*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
+
+## 2026-12-03 · «Sin oferta» encontrable y borradores aparcados revisados a diario
+
+- **Búsqueda**: `/explorar?q=` encuentra también las fichas «Sin oferta» (`include_expired`), en una sección aparte «Sin oferta ahora» detrás de las ofertas; la tarjeta dice «SIN OFERTA · precio actual», sin precio tachado ni descuento, y el botón «Ver en la tienda». Antes el HUAWEI FreeClip 2 (sin oferta) no aparecía al buscarlo.
+- **Ficha sin oferta**: la tarjeta principal muestra «Precio actual · sin oferta», el precio y «Comprobado hace N h en Amazon» (Amazon solo con ≤ 24 h).
+- **Admin**: la columna «Estado» ya no se parte en varias líneas (insignia y detalle en una línea; fecha compacta).
+- **Borradores aparcados** ([ADR-017](docs/adr/ADR-017-catalogo-permanente.md) § 8): `deals.parked_reason` (migración `20261203120000`, backfill de 60 borradores y del ASUS TUF 750W que seguía en `scheduled`). `price_check` los publica como «Sin oferta» o «Activo» y avisa al canal Admin de los que vuelven a estar en oferta; nunca al canal oficial.
 
 ## 2026-11-26 · Facebook automático e iconos de redes en la web
 

@@ -113,6 +113,8 @@ async def test_telegram_only_publishes_without_activating_incomplete_web_deal():
 
     assert scheduled.status == ScheduledDealStatus.PUBLISHED
     assert scheduled.deal.status == "draft"
+    # Borrador de una programación solo-Telegram: no lo aparca el sistema.
+    assert getattr(scheduled.deal, "parked_reason", None) is None
     assert len(bot.posts) == 1
     assert [copy["chat_id"] for copy in bot.whatsapp_copies] == ["123-admin"]
 
@@ -196,6 +198,8 @@ async def test_cancela_y_avisa_si_precio_supera_diez_por_ciento():
     # La ficha vuelve a borrador: si no, se queda «programada» para siempre.
     assert scheduled.deal.status == "draft"
     assert scheduled.deal.scheduled_for is None
+    # Aparcado por el sistema: la revisión diaria lo volverá a consultar.
+    assert scheduled.deal.parked_reason == "price_increase"
     assert bot.posts == []
     assert "ha subido de 100.00€ a 111.00€" in bot.admin_messages[0][0]
 
@@ -212,6 +216,7 @@ async def test_cancela_y_avisa_si_no_hay_stock():
     # La ficha vuelve a borrador: si no, se queda «programada» para siempre.
     assert scheduled.deal.status == "draft"
     assert scheduled.deal.scheduled_for is None
+    assert scheduled.deal.parked_reason == "out_of_stock"
     assert bot.posts == []
     assert "sin stock" in bot.admin_messages[0][0]
 

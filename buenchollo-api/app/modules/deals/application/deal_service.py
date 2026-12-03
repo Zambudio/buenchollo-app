@@ -136,6 +136,7 @@ class DealService:
                 setattr(deal, field, value)
         deal.status = deal_data.get("status") or "active"
         deal.offer_end_reason = None
+        deal.parked_reason = None
         deal.offer_price = deal.current_price
         if deal.status == "active":
             deal.published_at = datetime.now(timezone.utc)
@@ -164,8 +165,14 @@ class DealService:
             merged = {column: getattr(deal, column) for column in _GUARD_FIELDS}
             merged.update({k: v for k, v in update_data.items() if k in _GUARD_FIELDS})
             await self.publication_guard.ensure_publishable(merged)
+        previous_status = deal.status
         for field, value in update_data.items():
             setattr(deal, field, value)
+        if deal.status != previous_status:
+            # Un cambio de estado manual desmarca el borrador aparcado por el
+            # sistema: lo decidido a mano no lo publica la revisión diaria.
+            # (Editar otros campos del borrador lo mantiene aparcado.)
+            deal.parked_reason = None
         if "affiliate_url" in update_data or "external_id" in update_data:
             deal.canonical_url = self._canonical_url_for(deal.affiliate_url, deal.external_id)
         await self.repo.update(deal)

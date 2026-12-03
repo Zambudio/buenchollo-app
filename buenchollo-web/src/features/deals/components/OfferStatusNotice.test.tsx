@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { OfferStatusNotice } from "./OfferStatusNotice";
+import { ExpiredCurrentPrice, OfferStatusNotice } from "./OfferStatusNotice";
 
 const NOW = new Date("2026-11-05T12:00:00Z");
 const hoursAgo = (h: number) => new Date(NOW.getTime() - h * 3_600_000).toISOString();
@@ -104,5 +104,47 @@ describe("OfferStatusNotice", () => {
       />,
     );
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("ExpiredCurrentPrice (tarjeta principal de la ficha sin oferta)", () => {
+  it("regresión: muestra el precio comprobado y cuándo, rotulado como precio actual sin oferta", () => {
+    render(
+      <ExpiredCurrentPrice
+        currentPrice={177.5}
+        lastPriceCheckAt={hoursAgo(5)}
+        storeName="Amazon"
+        now={NOW}
+      />,
+    );
+    expect(screen.getByText("Precio actual · sin oferta")).toBeInTheDocument();
+    expect(screen.getByText("177,50 €")).toBeInTheDocument();
+    expect(screen.getByText("Comprobado hace 5 h en Amazon")).toBeInTheDocument();
+  });
+
+  it("un precio de Amazon de más de 24 h no se presenta como actual", () => {
+    render(
+      <ExpiredCurrentPrice
+        currentPrice={50}
+        lastPriceCheckAt={hoursAgo(30)}
+        storeName="Amazon"
+        now={NOW}
+      />,
+    );
+    expect(screen.queryByText(/50,00/)).not.toBeInTheDocument();
+    expect(screen.getByText(/consulta el precio actual en Amazon/)).toBeInTheDocument();
+  });
+
+  it("otra tienda con precio antiguo: lo muestra avisando de que puede haber cambiado", () => {
+    render(
+      <ExpiredCurrentPrice
+        currentPrice={49.9}
+        lastPriceCheckAt={hoursAgo(72)}
+        storeName="Coolmod"
+        now={NOW}
+      />,
+    );
+    expect(screen.getByText("49,90 €")).toBeInTheDocument();
+    expect(screen.getByText(/hace 3 días en Coolmod: puede haber cambiado/)).toBeInTheDocument();
   });
 });

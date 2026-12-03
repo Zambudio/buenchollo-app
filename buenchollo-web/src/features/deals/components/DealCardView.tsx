@@ -31,6 +31,8 @@ export interface DealCardData {
   published_at: string;
   created_at?: string | null;
   status?: string;
+  /** Última comprobación del precio en la tienda (fichas «Sin oferta»). */
+  last_price_check_at?: string | null;
   expires_at?: string | null;
   scheduled_for?: string | null;
   store?: { id: string; name: string; slug: string } | null;
@@ -122,7 +124,11 @@ export function DealCardView({
           setImgIdx(0);
         }}
         className="deal-card-media relative bg-white overflow-hidden block group"
-        aria-label={`Ver oferta: ${deal.title} por ${deal.current_price} euros`}
+        aria-label={
+          isExpired
+            ? `Ver ficha: ${deal.title} (sin oferta ahora)`
+            : `Ver oferta: ${deal.title} por ${deal.current_price} euros`
+        }
       >
         {gallery.length > 0 ? (
           <>
@@ -141,7 +147,7 @@ export function DealCardView({
             {isExpired && (
               <div className="absolute inset-0 bg-surface-900/60 flex items-center justify-center z-10">
                 <span className="bg-alert-red text-white font-mono font-bold text-[10px] px-2 py-1 -rotate-6 border border-white/40">
-                  CADUCADO
+                  SIN OFERTA
                 </span>
               </div>
             )}
@@ -182,10 +188,17 @@ export function DealCardView({
 
         <div className="deal-card-priceline">
           <span className="deal-price">
-            <span className="price-now product-price card-price font-mono tabular-nums leading-none">
+            {isExpired && (
+              <span className="deal-card-nooffer font-mono text-[10px] uppercase text-alert-red">
+                Sin oferta · precio actual
+              </span>
+            )}
+            <span
+              className={`price-now product-price card-price font-mono tabular-nums leading-none ${isExpired ? "is-nooffer" : ""}`}
+            >
               {preview && !(deal.current_price > 0) ? "— €" : formatPrice(deal.current_price)}
             </span>
-            {deal.previous_price && deal.previous_price > deal.current_price && (
+            {!isExpired && deal.previous_price && deal.previous_price > deal.current_price && (
               <span className="price-old previous-price font-mono tabular-nums">
                 <del>{formatPrice(deal.previous_price)}</del>
               </span>
@@ -230,10 +243,10 @@ export function DealCardView({
             rel="noopener noreferrer nofollow sponsored"
             onClick={preview ? undefined : onCtaClick}
             aria-disabled={preview || !deal.affiliate_url}
-            aria-label={`Ver oferta de ${deal.title} en ${deal.store?.name ?? "la tienda"}`}
+            aria-label={`${isExpired ? "Ver precio actual" : "Ver oferta"} de ${deal.title} en ${deal.store?.name ?? "la tienda"}`}
             className="deal-cta btn-cta inline-flex items-center gap-1.5 shrink-0 transition-colors"
           >
-            Ir a la oferta <ExternalLink className="size-4" />
+            {isExpired ? "Ver en la tienda" : "Ir a la oferta"} <ExternalLink className="size-4" />
           </a>
         </div>
       </div>

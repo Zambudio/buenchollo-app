@@ -2,7 +2,9 @@ import { logError } from "@/lib/logger";
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { Layout } from "@/components/layout/Layout";
-import { DealCard, type DealCardData } from "@/features/deals/components/DealCard";
+import { type DealCardData } from "@/features/deals/components/DealCard";
+import { DealResults } from "@/features/deals/components/DealResults";
+import { includesNoOffer } from "@/features/deals/lib/search";
 import { DealPagination } from "@/features/deals/components/DealPagination";
 import { useAuth } from "@/hooks/useAuth";
 import { z } from "zod";
@@ -119,6 +121,9 @@ function ExplorePage() {
         max_price: params.max,
         min_discount: params.disc,
         sort: sortOf(params.sort),
+        // Buscar por texto encuentra también las fichas «Sin oferta» (siguen
+        // publicadas); el servidor las devuelve detrás de las vigentes.
+        include_expired: includesNoOffer(params),
         page: requestedPage,
         page_size: PAGE_SIZE,
       })
@@ -354,11 +359,7 @@ function ExplorePage() {
               </div>
             ) : (
               <>
-                <div className={`deal-feed-grid transition-opacity ${loading ? "opacity-60" : ""}`}>
-                  {deals.map((d) => (
-                    <DealCard key={d.id} deal={d} isFavorite={favIds.has(d.id)} />
-                  ))}
-                </div>
+                <DealResults deals={deals} favIds={favIds} loading={loading} />
                 <div className="mt-8 border-t border-surface-700 pt-6">
                   <DealPagination
                     currentPage={currentPage}
