@@ -9,6 +9,7 @@
 - **Ficha sin oferta**: la tarjeta principal muestra «Precio actual · sin oferta», el precio y «Comprobado hace N h en Amazon» (Amazon solo con ≤ 24 h).
 - **Admin**: la columna «Estado» ya no se parte en varias líneas (insignia y detalle en una línea; fecha compacta).
 - **Borradores aparcados** ([ADR-017](docs/adr/ADR-017-catalogo-permanente.md) § 8): `deals.parked_reason` (migración `20261203120000`, backfill de 60 borradores y del ASUS TUF 750W que seguía en `scheduled`). `price_check` los publica como «Sin oferta» o «Activo» y avisa al canal Admin de los que vuelven a estar en oferta; nunca al canal oficial.
+- **Desplegado** (PRs #132 y #133, merge `736e52c`): backup previo `bct-prod-20261203T074426Z.dump`, Alembic `20261203120000` aplicado al reiniciar API y scheduler, `/health` y `/health/ready` en 200. Verificado en producción: la búsqueda «HUAWEI FreeClip 2 Auriculares Bluetooth» encuentra la ficha sin oferta, la ficha muestra «Precio actual · sin oferta 177,50 €», la tabla del admin queda compacta y hay 61 borradores aparcados. Vista previa de `price_check` (sin aplicar): la ejecución de la madrugada publicará 43 como «Sin oferta» y 1 como «Activo» (JBL Xtreme 5) con aviso al canal Admin.
 
 ## 2026-11-26 · Facebook automático e iconos de redes en la web
 
