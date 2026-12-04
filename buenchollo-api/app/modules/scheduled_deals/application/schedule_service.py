@@ -83,8 +83,11 @@ class ScheduleService:
 
     async def _reusable(self, deal_id: str, asin: str | None):
         """Chollo y programación previa que se reaprovechan. Nunca dos
-        programaciones pendientes del mismo chollo."""
-        deal = await self.deal_service.repo.get_by_id(deal_id)
+        programaciones pendientes del mismo chollo: la fila del chollo queda
+        bloqueada hasta el commit, así que una petición simultánea espera y
+        luego ve la programación pendiente (DealAlreadyScheduled) en vez de
+        crear otra o sobrescribir esta."""
+        deal = await self.deal_service.repo.get_by_id(deal_id, for_update=True)
         if deal is None:
             raise DealNotFound(deal_id)
         if asin and deal.external_id and deal.external_id != asin:

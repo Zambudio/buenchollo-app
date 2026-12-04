@@ -269,3 +269,39 @@ async def test_editar_la_reprogramacion_de_un_publicado_no_cambia_su_estado_web(
 
     changes = deal_service.update_deal.await_args.args[1]
     assert changes == {"current_price": 18}
+
+
+@pytest.mark.asyncio
+async def test_reaprovechar_bloquea_la_fila_del_chollo_antes_de_mirar_su_programacion():
+    """Sin el bloqueo, dos peticiones a la vez veían «sin programación
+    pendiente» y creaban dos o sobrescribían la otra."""
+    service, repo, deal_service = _reuse_service("draft")
+
+    await service.create(_schedule_data(), "user-id")
+
+    deal_service.repo.get_by_id.assert_awaited_once_with("deal-id", for_update=True)
+    repo.get_by_deal_id.assert_awaited_once_with("deal-id")
+
+
+@pytest.mark.asyncio
+async def test_repositorio_convierte_la_fila_duplicada_en_programacion_duplicada():
+    from sqlalchemy.exc import IntegrityError
+
+    from app.modules.scheduled_deals.domain.exceptions import DealAlreadyScheduled
+
+    orig = Exception('duplicate key value violates unique constraint "scheduled_deals_deal_id_key"')
+    session = SimpleNamespace(add=lambda value: None, flush=AsyncMock(side_effect=IntegrityError("INSERT", {}, orig)))
+
+    with pytest.raises(DealAlreadyScheduled):
+        await ScheduledDealRepository(session).create(SimpleNamespace())
+
+
+@pytest.mark.asyncio
+async def test_repositorio_no_oculta_otras_violaciones_de_integridad():
+    from sqlalchemy.exc import IntegrityError
+
+    orig = Exception('insert or update violates foreign key constraint "scheduled_deals_category_id_fkey"')
+    session = SimpleNamespace(add=lambda value: None, flush=AsyncMock(side_effect=IntegrityError("INSERT", {}, orig)))
+
+    with pytest.raises(IntegrityError):
+        await ScheduledDealRepository(session).create(SimpleNamespace())

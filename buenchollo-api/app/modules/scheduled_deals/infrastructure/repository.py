@@ -1,11 +1,25 @@
 from datetime import datetime
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.deals.domain.models import Deal
+from app.modules.scheduled_deals.domain.exceptions import DealAlreadyScheduled
 from app.modules.scheduled_deals.domain.models import ScheduledDeal, ScheduledDealStatus
+
+# UniqueConstraint("deal_id") sin nombre explícito: Postgres lo llama así.
+DEAL_UNIQUE_CONSTRAINT = "scheduled_deals_deal_id_key"
+
+
+def _is_deal_conflict(exc: IntegrityError) -> bool:
+    orig = exc.orig
+    names = {
+        getattr(orig, "constraint_name", None),
+        getattr(getattr(orig, "__cause__", None), "constraint_name", None),
+    }
+    return DEAL_UNIQUE_CONSTRAINT in names or DEAL_UNIQUE_CONSTRAINT in str(orig)
 
 
 class ScheduledDealRepository:
@@ -73,8 +87,15 @@ class ScheduledDealRepository:
         return result.scalars().first()
 
     async def create(self, scheduled: ScheduledDeal) -> ScheduledDeal:
+        """Un chollo solo tiene una fila de programación: si otra petición la
+        ha creado a la vez, es una programación duplicada, no un error 500."""
         self.session.add(scheduled)
-        await self.session.flush()
+        try:
+            await self.session.flush()
+        except IntegrityError as exc:
+            if not _is_deal_conflict(exc):
+                raise
+            raise DealAlreadyScheduled() from exc
         return scheduled
 
     async def update(self, scheduled: ScheduledDeal) -> ScheduledDeal:

@@ -7,6 +7,7 @@
 
 - **Recorte de la imagen** (panel de publicación): el marco empieza en la imagen entera y se encoge arrastrando sus 4 lados y 4 esquinas, o se mueve arrastrando desde dentro (proporción libre, ratón y táctil con pointer events, sin librería nueva). Geometría pura en `features/telegram/crop-frame.ts`; el recorte sigue saliendo igual hacia la plantilla común.
 - **Autorrelleno con un ASIN que ya tiene chollo** (`POST /v1/products/preview-from-url`): si está **programado**, el aviso da fecha y hora y abre esa programación (nunca se programa otra: `DealAlreadyScheduled`); si está **publicado**, dice «publicado hace N días» y ofrece «Programar de nuevo» (repite la búsqueda con `reuse_existing`; el chollo sigue en la web con los datos nuevos y la programación solo lo relanza a las redes, renovando su fecha al publicarse; cancelarla no lo despublica); **borrador** o **«Sin oferta»** no avisan y se reaprovechan. La programación recibe `deal_id` y actualiza ese registro (y reutiliza su fila de `scheduled_deals`) en vez de crear otro. Sin migración.
+- **Concurrencia** (revisión de Codex): reaprovechar un chollo bloquea su fila (`SELECT ... FOR UPDATE`) antes de mirar su programación, así que dos «Programar» simultáneos no crean dos ni se sobrescriben: el segundo recibe `DealAlreadyScheduled`. Un choque con la única `scheduled_deals_deal_id_key` también se traduce a ese 409. Test de integración con dos conexiones reales (`test_schedule_concurrency_integration.py`).
 
 ## 2026-12-03 · «Sin oferta» encontrable y borradores aparcados revisados a diario
 
