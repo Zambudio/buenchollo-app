@@ -31,6 +31,9 @@ class ScheduledDealCreate(BaseModel):
     source: str = Field(default="manual", max_length=16)
     show_keepa_chart: bool = False
     web_ready: bool = True
+    # Chollo existente que se reaprovecha (borrador, «Sin oferta» o publicado
+    # que se vuelve a programar) en vez de crear otro registro.
+    deal_id: str | None = None
 
     @field_validator("asin", mode="before")
     @classmethod

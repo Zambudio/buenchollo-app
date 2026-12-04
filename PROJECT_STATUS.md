@@ -3,6 +3,11 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-04 · Recorte con marco y aviso de duplicado al autorrellenar (en `develop`)
+
+- **Recorte de la imagen** (panel de publicación): el marco empieza en la imagen entera y se encoge arrastrando sus 4 lados y 4 esquinas, o se mueve arrastrando desde dentro (proporción libre, ratón y táctil con pointer events, sin librería nueva). Geometría pura en `features/telegram/crop-frame.ts`; el recorte sigue saliendo igual hacia la plantilla común.
+- **Autorrelleno con un ASIN que ya tiene chollo** (`POST /v1/products/preview-from-url`): si está **programado**, el aviso da fecha y hora y abre esa programación (nunca se programa otra: `DealAlreadyScheduled`); si está **publicado**, dice «publicado hace N días» y ofrece «Programar de nuevo» (repite la búsqueda con `reuse_existing`; el chollo sigue en la web con los datos nuevos y la programación solo lo relanza a las redes, renovando su fecha al publicarse; cancelarla no lo despublica); **borrador** o **«Sin oferta»** no avisan y se reaprovechan. La programación recibe `deal_id` y actualiza ese registro (y reutiliza su fila de `scheduled_deals`) en vez de crear otro. Sin migración.
+
 ## 2026-12-03 · «Sin oferta» encontrable y borradores aparcados revisados a diario
 
 - **Búsqueda**: `/explorar?q=` encuentra también las fichas «Sin oferta» (`include_expired`), en una sección aparte «Sin oferta ahora» detrás de las ofertas; la tarjeta dice «SIN OFERTA · precio actual», sin precio tachado ni descuento, y el botón «Ver en la tienda». Antes el HUAWEI FreeClip 2 (sin oferta) no aparecía al buscarlo.

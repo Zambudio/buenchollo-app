@@ -8,6 +8,8 @@ class ProductPreviewFromUrlRequest(BaseModel):
 
     url: str = Field(..., min_length=1, examples=["https://www.amazon.es/dp/B08TEST123"])
     provider: str | None = Field(default=None, description="Proveedor de IA: 'omniroute', 'openai' o 'auto'")
+    # «Programar de nuevo» un chollo ya publicado (sin él, el duplicado corta).
+    reuse_existing: bool = False
 
     @field_validator("url")
     @classmethod
@@ -43,6 +45,9 @@ class ProductPreviewResponse(BaseModel):
     telegram_text: str
     images: list[str] = []
     expires_at: str | None = None
+    # Chollo existente (borrador, «Sin oferta» o publicado que se reprograma)
+    # que la programación debe reaprovechar en vez de crear otro.
+    existing_deal_id: str | None = None
 
     @field_validator("current_price", "original_price", mode="before")
     @classmethod
