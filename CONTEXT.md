@@ -25,7 +25,7 @@ Borrador que dejó el sistema al cancelar automáticamente una publicación prog
 _Evitar_: Borrador, a secas, cuando se hable de este caso.
 
 **Publicación programada**:
-Publicación futura de un chollo, con fecha, canal de Telegram y contenido editable antes de ejecutarse.
+Publicación futura de un chollo, con fecha, canal de Telegram y contenido editable antes de ejecutarse. Un chollo tiene como mucho una pendiente. Si el chollo ya está publicado, programarlo de nuevo no lo saca de la web: solo lo relanza a las redes y renueva su fecha de publicación.
 _Evitar_: Tarea programada, cron, anuncio programado.
 
 **Tarea programada**:
