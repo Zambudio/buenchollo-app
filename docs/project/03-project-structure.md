@@ -137,10 +137,15 @@ src/
 │   ├── publicar.tsx               ➕ Proponer un chollo (2 pasos)
 │   ├── mis-chollos.tsx            📋 Propuestas del usuario y su estado
 │   ├── blog.tsx / blog_.$slug.tsx 📰 Blog público
-│   └── telegram.tsx               📈 Entrada atribuida desde Telegram
+│   ├── black-friday.tsx           🛍️ Landing de campaña (lib/campaigns.ts)
+│   └── telegram.tsx · whatsapp.tsx · instagram.tsx · facebook.tsx
+│                                  📈 Entradas atribuidas por canal (utm_source)
 │
 ├── 🎨 features/                   Dominios funcionales
 │   ├── deals/components/          DealCard · Comments · ShareBox
+│   ├── home/                      HomeHero (hero de portada) · HomeSidebar · SiteFaq
+│   ├── campaigns/                 CampaignHero (rótulo de neón de campaña)
+│   ├── catalog/                   TopProducts · votos de producto
 │   ├── admin/hooks/               useAdminStats
 │   ├── analytics/                 Tracking público + dashboard admin
 │   ├── blog/                      Editor Tiptap + render público
@@ -152,6 +157,8 @@ src/
 │
 ├── 🧩 components/
 │   ├── layout/                    Chrome compartido
+│   │                              SocialLinks: iconos de Facebook, Instagram,
+│   │                              Telegram y WhatsApp (barra y pie)
 │   └── ui/                        Primitivos shadcn (no modificar)
 │
 ├── 📡 services/api/               Único cliente HTTP

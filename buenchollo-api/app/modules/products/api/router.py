@@ -1,13 +1,14 @@
 """HTTP routes for product preview operations."""
 
 from fastapi import APIRouter, Depends, Request
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import Settings, get_settings
 from app.core.rate_limit import limiter
 from app.core.security import require_admin
 from app.modules.deals.api.router import get_deal_repository
-from app.modules.deals.domain.exceptions import DuplicateDealError
+from app.core.database import get_db
 from app.modules.deals.infrastructure.repository import DealRepository
 from app.modules.products.api.schemas import (
     ProductEnrichRequest,
@@ -15,6 +16,7 @@ from app.modules.products.api.schemas import (
     ProductPreviewFromUrlRequest,
     ProductPreviewResponse,
 )
+from app.modules.products.application.existing_deal import resolve_existing_deal
 from app.modules.products.application.preview_product_from_url import (
     EnrichProductUseCase,
     PreviewProductFromUrlUseCase,
@@ -25,6 +27,7 @@ from app.modules.products.infrastructure.amazon_client import (
 )
 from app.modules.products.infrastructure.openai_client import OpenAIAssistant
 from app.modules.products.infrastructure.supabase_client import SupabaseCategoryClient
+from app.modules.scheduled_deals.infrastructure.repository import ScheduledDealRepository
 
 router = APIRouter(prefix="/products", tags=["products"])
 
@@ -42,6 +45,11 @@ def get_category_client(settings: Settings = Depends(get_settings)) -> SupabaseC
 def get_ai_assistant(settings: Settings = Depends(get_settings)) -> OpenAIAssistant:
     """Build the OpenAI assistant dependency."""
     return OpenAIAssistant(settings)
+
+
+def get_scheduled_deal_repository(db: AsyncSession = Depends(get_db)) -> ScheduledDealRepository:
+    """Programaciones: un ASIN con publicación pendiente no se vuelve a programar."""
+    return ScheduledDealRepository(db)
 
 
 def get_preview_use_case(
@@ -66,25 +74,32 @@ async def preview_from_url(
     payload: ProductPreviewFromUrlRequest,
     use_case: PreviewProductFromUrlUseCase = Depends(get_preview_use_case),
     deal_repo: DealRepository = Depends(get_deal_repository),
+    schedule_repo: ScheduledDealRepository = Depends(get_scheduled_deal_repository),
 ) -> ProductPreviewResponse:
     """Generate a normalized product preview from an Amazon URL or ASIN.
 
     Antes de invocar el caso de uso (que hace fetch a Amazon y llama a
     OpenAI) comprobamos si el ASIN ya tiene un chollo asociado, para no
     gastar en IA generando una preview que el admin no podrá guardar.
+    Borradores y «Sin oferta» no cortan: la respuesta trae `existing_deal_id`
+    para reaprovechar ese registro; un chollo publicado solo con
+    `reuse_existing` (botón «Programar de nuevo»).
 
     Excepciones del caso de uso (`ProductNotFoundError`,
     `ProductProviderUnavailableError`) heredan de `DomainError` y son
     traducidas a HTTP por el handler global en `main.py`.
     """
     asin = await run_in_threadpool(extract_asin_from_url, payload.url)
+    existing_deal_id = None
     if asin:
-        existing = await deal_repo.find_by_external_id(asin)
-        if existing is not None:
-            raise DuplicateDealError(existing.id, existing.slug, existing.title)
+        existing_deal_id = await resolve_existing_deal(
+            asin, deal_repo, schedule_repo, reuse_published=payload.reuse_existing
+        )
 
     product = await run_in_threadpool(use_case.execute, payload.url, payload.provider)
-    return ProductPreviewResponse.model_validate(product)
+    response = ProductPreviewResponse.model_validate(product)
+    response.existing_deal_id = existing_deal_id
+    return response
 
 
 def get_enrich_use_case(

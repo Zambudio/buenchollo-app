@@ -1,7 +1,13 @@
 # PROJECT_STATUS — BuenCholloTech
-*Actualización de producción: 2026-12-03 — fichas «Sin oferta» encontrables y borradores aparcados revisados a diario (ADR-017 § 8-9). Anterior, 2026-11-26 — `main` con Facebook automático en la página «Buenchollo Tech» (ADR-025), Canal de WhatsApp automático (ADR-024), Instagram (ADR-022) e iconos de las cuatro redes en la web.*
+*Actualización de producción: 2026-12-03 — fichas «Sin oferta» encontrables y borradores aparcados revisados a diario (ADR-017 § 8-9); hero visual en la portada desde el 2026-12-02. Alembic `20261203120000`; `develop` y `main` alineados. Anterior, 2026-11-26 — `main` con Facebook automático en la página «Buenchollo Tech» (ADR-025), Canal de WhatsApp automático (ADR-024), Instagram (ADR-022) e iconos de las cuatro redes en la web.*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
+
+## 2026-12-04 · Recorte con marco y aviso de duplicado al autorrellenar (en `develop`)
+
+- **Recorte de la imagen** (panel de publicación): el marco empieza en la imagen entera y se encoge arrastrando sus 4 lados y 4 esquinas, o se mueve arrastrando desde dentro (proporción libre, ratón y táctil con pointer events, sin librería nueva). Geometría pura en `features/telegram/crop-frame.ts`; el cortador entrega el mismo `CropArea` a la plantilla común, así que tarjeta y post no cambian.
+- **Autorrelleno con un ASIN que ya tiene chollo** (`POST /v1/products/preview-from-url`): si está **programado**, el aviso da fecha y hora y abre esa programación (nunca se programa otra: `DealAlreadyScheduled`); si está **publicado**, dice «publicado hace N días» y ofrece «Programar de nuevo» (solo al pulsarlo se repite la búsqueda con `reuse_existing` y se traen los datos nuevos; el chollo sigue en la web con los datos nuevos y la programación solo lo relanza a las redes, renovando su fecha al publicarse; cancelarla no lo despublica); **borrador** o **«Sin oferta»** no avisan y se reaprovechan. La programación recibe `deal_id` y actualiza ese registro (y reutiliza su fila de `scheduled_deals`) en vez de crear otro; al reaprovecharlo, `created_by` pasa al admin que lo reprograma. Las programaciones van siempre a todas las plataformas (web y redes). Sin migración.
+- **Concurrencia** (revisión de Codex, PR #136): reaprovechar un chollo bloquea su fila (`SELECT ... FOR UPDATE`) antes de mirar su programación, así que dos «Programar» simultáneos no crean dos ni se sobrescriben: el segundo recibe `DealAlreadyScheduled`. Un choque con la única `scheduled_deals_deal_id_key` también se traduce a ese 409. Test de integración con dos conexiones reales (`test_schedule_concurrency_integration.py`).
 
 ## 2026-12-03 · «Sin oferta» encontrable y borradores aparcados revisados a diario
 
@@ -10,6 +16,17 @@
 - **Admin**: la columna «Estado» ya no se parte en varias líneas (insignia y detalle en una línea; fecha compacta).
 - **Borradores aparcados** ([ADR-017](docs/adr/ADR-017-catalogo-permanente.md) § 8): `deals.parked_reason` (migración `20261203120000`, backfill de 60 borradores y del ASUS TUF 750W que seguía en `scheduled`). `price_check` los publica como «Sin oferta» o «Activo» y avisa al canal Admin de los que vuelven a estar en oferta; nunca al canal oficial.
 - **Desplegado** (PRs #132 y #133, merge `736e52c`): backup previo `bct-prod-20261203T074426Z.dump`, Alembic `20261203120000` aplicado al reiniciar API y scheduler, `/health` y `/health/ready` en 200. Verificado en producción: la búsqueda «HUAWEI FreeClip 2 Auriculares Bluetooth» encuentra la ficha sin oferta, la ficha muestra «Precio actual · sin oferta 177,50 €», la tabla del admin queda compacta y hay 61 borradores aparcados. Vista previa de `price_check` (sin aplicar): la ejecución de la madrugada publicará 43 como «Sin oferta» y 1 como «Activo» (JBL Xtreme 5) con aviso al canal Admin.
+
+## 2026-12-02 · Hero visual en la portada y `ws` actualizado
+
+- **Hero de portada** (PR #127/#128 y #130/#131): `features/home/HomeHero.tsx` sustituye al banner rotatorio de tops (`TopBanner`, `bannerTops` y sus tests, borrados; la portada deja de pedir los tops que solo alimentaban el banner). Imagen original `public/images/home-hero-neon.jpg` (544 KB, alineada con la portada de Facebook) con titular, texto y CTA en HTML accesible: «La tecnología que quieres. Al precio más bajo.» y «Ver los chollos» a `/explorar`. #130 lo compacta (461 → 392 px en escritorio, 512 → 440 px en móvil). Durante una campaña sigue saliendo `CampaignHero`. QA a 1440 × 900 y 390 × 844 sin desbordamiento. Solo web: desplegado por Workers Builds al fusionar en `main`.
+- **Dependencias** (PR #129): override `ws` 8.23.1 en `buenchollo-web/package.json` y `audit-allowlist.json` sin excepciones. **TD-50 cerrado**: el aviso de `picomatch` (GHSA-fc5q-39xc-vjpf) ya no sale en `npm audit --omit=dev` (comprobado el 2026-12-03: 0 vulnerabilidades).
+
+## 2026-11-30 · Admin de chollos con buscador; programaciones canceladas a borrador
+
+- **`/admin/chollos`** (PR #126): buscador por nombre o marca, pestañas por estado con recuento (`GET /v1/deals/admin/counts`) y «Cargar más» de 100 en 100; antes solo traía los 200 más recientes.
+- **Publicador automático**: una programación cancelada (precio +10 % o sin stock) devuelve el chollo a borrador; antes quedaba en `scheduled` para siempre (59 en producción, corregidos). El 2026-12-03 se añadió `parked_reason` para que la revisión diaria los recupere.
+- **Hero de campaña**: al llegar la cuenta atrás a 0 recarga la portada.
 
 ## 2026-11-26 · Facebook automático e iconos de redes en la web
 

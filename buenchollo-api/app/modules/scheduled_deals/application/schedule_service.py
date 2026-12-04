@@ -3,7 +3,10 @@ from zoneinfo import ZoneInfo
 from urllib.parse import urlparse
 
 from app.modules.deals.application.deal_service import DealService
+from app.modules.deals.domain.duplicates import classify_existing_deal
+from app.modules.deals.domain.exceptions import DealNotFound
 from app.modules.scheduled_deals.domain.exceptions import (
+    DealAlreadyScheduled,
     InvalidSchedule,
     ScheduledDealNotEditable,
     ScheduledDealNotFound,
@@ -72,12 +75,44 @@ class ScheduleService:
             )
         )
 
+    @staticmethod
+    def _keeps_published(scheduled: ScheduledDeal) -> bool:
+        """Programación de un chollo ya publicado («Programar de nuevo»): su
+        ficha sigue en la web y la programación solo lo relanza a las redes."""
+        return getattr(scheduled.deal, "status", None) == "active"
+
+    async def _reusable(self, deal_id: str, asin: str | None):
+        """Chollo y programación previa que se reaprovechan. Nunca dos
+        programaciones pendientes del mismo chollo: la fila del chollo queda
+        bloqueada hasta el commit, así que una petición simultánea espera y
+        luego ve la programación pendiente (DealAlreadyScheduled) en vez de
+        crear otra o sobrescribir esta."""
+        deal = await self.deal_service.repo.get_by_id(deal_id, for_update=True)
+        if deal is None:
+            raise DealNotFound(deal_id)
+        if asin and deal.external_id and deal.external_id != asin:
+            raise InvalidSchedule("El chollo que se reaprovecha es de otro producto")
+        previous = await self.repo.get_by_deal_id(deal_id)
+        pending = previous is not None and previous.status == ScheduledDealStatus.SCHEDULED
+        if classify_existing_deal(deal.status, pending) == "scheduled":
+            raise DealAlreadyScheduled()
+        return deal, previous
+
     async def create(self, data: dict, user_id: str) -> ScheduledDeal:
         data = dict(data)
         data["scheduled_at"] = self._validate_future(data["scheduled_at"])
         self._validate_before_expiry(data["scheduled_at"], data.get("expires_at"))
         data["telegram_text"] = self._telegram_text(data)
         web_ready = bool(data.get("web_ready", True)) and self._web_ready(data)
+        reuse_id = data.get("deal_id")
+        reused, previous = await self._reusable(reuse_id, data.get("asin")) if reuse_id else (None, None)
+        keep_published = reused is not None and reused.status == "active"
+        if keep_published:
+            web_status, scheduled_for = "active", None
+        elif web_ready:
+            web_status, scheduled_for = "scheduled", data["scheduled_at"]
+        else:
+            web_status, scheduled_for = "draft", None
 
         deal_data = {
             "title": data["title"],
@@ -95,34 +130,43 @@ class ScheduleService:
             "category_id": data.get("category_id"),
             "subcategory_id": data.get("subcategory_id"),
             "brand": data.get("brand"),
-            "status": "scheduled" if web_ready else "draft",
+            "status": web_status,
             "expires_at": data.get("expires_at"),
-            "scheduled_for": data["scheduled_at"] if web_ready else None,
+            "scheduled_for": scheduled_for,
             "source": data.get("source", "manual"),
             "external_id": data.get("asin"),
             "show_keepa_chart": data.get("show_keepa_chart", False),
             "telegram_text": data.get("telegram_text") or None,
         }
-        deal = await self.deal_service.create_deal(deal_data, user_id)
-        scheduled = ScheduledDeal(
-            deal=deal,
-            deal_id=deal.id,
-            asin=data.get("asin"),
-            web_ready=web_ready,
-            title=data["title"],
-            description_web=data.get("description_web", ""),
-            telegram_text=data["telegram_text"],
-            telegram_channel_id=data.get("telegram_channel_id"),
-            offer_price=data["offer_price"],
-            regular_price=data.get("regular_price"),
-            discount_percentage=data.get("discount_percentage", 0),
-            image_url=data.get("image_url"),
-            affiliate_url=data["affiliate_url"],
-            store_name=data.get("store_name", "Amazon"),
-            category_id=data.get("category_id"),
-            scheduled_at=data["scheduled_at"],
-        )
-        return await self.repo.create(scheduled)
+        # Con `revive_id` se actualiza ese mismo registro con los datos nuevos.
+        deal = await self.deal_service.create_deal(deal_data, user_id, revive_id=reuse_id)
+        fields = {
+            "deal": deal,
+            "deal_id": deal.id,
+            "asin": data.get("asin"),
+            "web_ready": web_ready,
+            "title": data["title"],
+            "description_web": data.get("description_web", ""),
+            "telegram_text": data["telegram_text"],
+            "telegram_channel_id": data.get("telegram_channel_id"),
+            "offer_price": data["offer_price"],
+            "regular_price": data.get("regular_price"),
+            "discount_percentage": data.get("discount_percentage", 0),
+            "image_url": data.get("image_url"),
+            "affiliate_url": data["affiliate_url"],
+            "store_name": data.get("store_name", "Amazon"),
+            "category_id": data.get("category_id"),
+            "scheduled_at": data["scheduled_at"],
+        }
+        if previous is not None:
+            # `deal_id` es único en scheduled_deals: se reutiliza la fila de la
+            # programación anterior (publicada, cancelada o con error).
+            for field, value in fields.items():
+                setattr(previous, field, value)
+            previous.status = ScheduledDealStatus.SCHEDULED
+            previous.cancellation_reason = None
+            return await self.repo.update(previous)
+        return await self.repo.create(ScheduledDeal(**fields))
 
     async def get_by_deal_id(self, deal_id: str) -> ScheduledDeal:
         scheduled = await self.repo.get_by_deal_id(deal_id)
@@ -224,8 +268,12 @@ class ScheduleService:
         for source, target in mapping.items():
             if source in changes:
                 deal_changes[target] = changes[source]
+        if self._keeps_published(scheduled):
+            deal_changes.pop("scheduled_for", None)
         if deal_changes:
-            if changes.keys() & {"asin", "category_id", "affiliate_url", "offer_price", "regular_price"}:
+            if not self._keeps_published(scheduled) and changes.keys() & {
+                "asin", "category_id", "affiliate_url", "offer_price", "regular_price"
+            }:
                 deal_changes["status"] = "scheduled" if scheduled.web_ready else "draft"
                 deal_changes["scheduled_for"] = candidate_scheduled_at if scheduled.web_ready else None
             await self.deal_service.update_deal(scheduled.deal_id, deal_changes)
@@ -240,7 +288,8 @@ class ScheduleService:
             raise ScheduledDealNotFound(scheduled_id)
         if scheduled.status != ScheduledDealStatus.SCHEDULED:
             raise ScheduledDealNotEditable()
-        await self.deal_service.update_deal(
-            scheduled.deal_id, {"status": "draft", "scheduled_for": None}
-        )
+        if not self._keeps_published(scheduled):
+            await self.deal_service.update_deal(
+                scheduled.deal_id, {"status": "draft", "scheduled_for": None}
+            )
         await self.repo.delete(scheduled)

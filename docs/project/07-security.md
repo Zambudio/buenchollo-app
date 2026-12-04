@@ -156,11 +156,11 @@ en la descarga de imágenes para Telegram), TD-29 (cuota no atómica).
 - ✅ **`pip-audit`** sobre `requirements.txt` → **0 CVEs** (tras pin
   `python-multipart==0.0.27`, SEC-01)
 - ✅ **`npm audit`**: el CI falla en `high` o superior de las dependencias de producción
-  (`npm run audit:prod`). Única excepción aceptada, con fecha de revisión, en
-  `buenchollo-web/audit-allowlist.json`: `picomatch` sin versión corregida (TD-50,
-  solo herramientas de build)
+  (`npm run audit:prod`). Las excepciones aceptadas, con motivo y fecha de revisión,
+  van en `buenchollo-web/audit-allowlist.json`; desde el 2026-12-02 (#129) está
+  vacío (la de `picomatch`, TD-50, ya no hace falta)
 - 🩹 **Overrides temporales** en `buenchollo-web/package.json`
-  (`miniflare.undici`, `@tailwindcss/typography.postcss-selector-parser`):
+  (`ws`, `miniflare.undici`, `@tailwindcss/typography.postcss-selector-parser`):
   parchean deps transitivas fijadas por upstream; retirada en TD-22
 - 🐳 Imágenes Docker oficiales (`python:3.11-slim`)
 - ⚙️ CI job `security-audit` corre `pip-audit`, `npm audit`, `gitleaks`
