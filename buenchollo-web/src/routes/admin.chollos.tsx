@@ -14,6 +14,7 @@ import {
   dealsService,
   isDuplicateDealError,
   type DealDetailData,
+  type ExistingDealConflict,
   type DealCreatePayload,
   type DealUpdatePayload,
 } from "@/services/api/deals";
@@ -131,9 +132,15 @@ function AdminDeals() {
    *  Guardamos también el payload original para poder reintentar como
    *  UPDATE sobre el deal existente si el admin elige "Sobrescribir". */
   const [duplicateConflict, setDuplicateConflict] = useState<{
-    existing_deal: { id: string; slug: string; title: string };
+    existing_deal: ExistingDealConflict;
     pendingPayload?: DealCreatePayload;
+    /** Enlace del autorrelleno, para «Programar de nuevo». */
+    url?: string;
   } | null>(null);
+  /** Chollo existente (borrador, «Sin oferta» o publicado que se vuelve a
+   *  programar) que el autorrelleno reaprovecha: se actualiza ese registro
+   *  con los datos nuevos en vez de crear otro. */
+  const [reuseDealId, setReuseDealId] = useState<string | null>(null);
 
   // ?edit=<id> (botón EDITAR de la página del chollo): se pide por id porque el
   // listado solo trae los más recientes y un chollo antiguo no estaría en él.
@@ -155,6 +162,7 @@ function AdminDeals() {
 
   const startNew = () => {
     setEditing(null);
+    setReuseDealId(null);
     setForm(emptyForm());
     setImportResult(null);
     setImportConflicts([]);
@@ -167,6 +175,7 @@ function AdminDeals() {
       return;
     }
     setEditing(d);
+    setReuseDealId(null);
     setForm(dealToForm(d));
     setImportConflicts([]);
     setShowForm(true);
@@ -226,6 +235,7 @@ function AdminDeals() {
         toast.warning(result.message);
         return;
       }
+      setReuseDealId(null);
       const base = showForm ? form : emptyForm();
       const applied = applyImport(base, result);
       setForm({ ...applied.form, status: editing ? applied.form.status : "draft" });
@@ -290,23 +300,24 @@ function AdminDeals() {
       .catch((e: unknown) => toast.error(errorMessage(e)));
   };
 
-  const autofillFromAmazon = async (url: string) => {
+  const autofillFromAmazon = async (url: string, options?: { reuseExisting?: boolean }) => {
     setAutofilling(true);
     try {
       let d: AmazonPreviewResponse;
       try {
-        d = await productsApi.previewFromUrl(url, aiProvider);
+        d = await productsApi.previewFromUrl(url, aiProvider, options);
       } catch (e: unknown) {
-        // El backend corta antes de gastar en IA si el ASIN ya existe.
-        // Mostramos el mismo diálogo de duplicado que usa el guardado manual,
-        // sin pendingPayload (aún no hay formulario que sobrescribir) y sin
-        // abrir el panel de Telegram (evita la llamada a telegram/generate).
+        // El backend corta antes de gastar en IA si el ASIN está programado o
+        // publicado. Sin pendingPayload (aún no hay formulario que
+        // sobrescribir) y sin abrir el panel de Telegram (evita la llamada a
+        // telegram/generate). Borradores y «Sin oferta» no cortan.
         if (isDuplicateDealError(e)) {
-          setDuplicateConflict({ existing_deal: e.data.existing_deal });
+          setDuplicateConflict({ existing_deal: e.data.existing_deal, url });
           return;
         }
         throw e;
       }
+      setReuseDealId(d.existing_deal_id ?? null);
       const amazonStore = stores.find((s) => s.name.toLowerCase().includes("amazon"));
       const categorySelection = resolveCategorySelection(
         d.category_id ?? "",
@@ -480,10 +491,12 @@ function AdminDeals() {
       source: "manual",
       show_keepa_chart: payload.show_keepa_chart,
       web_ready: webReady,
+      deal_id: reuseDealId,
     };
 
     try {
       const scheduled = await scheduledDealsService.create(scheduledPayload);
+      setReuseDealId(null);
       setForm(scheduledForm);
       setShowForm(false);
       setCalendarRefresh((value) => value + 1);
@@ -571,6 +584,7 @@ function AdminDeals() {
           scheduled_at: new Date(form.scheduled_for).toISOString(),
           source: "manual",
           show_keepa_chart: payload.show_keepa_chart,
+          deal_id: reuseDealId,
         };
         await scheduledDealsService.create(scheduledPayload);
         toast.success("Chollo programado");
@@ -579,10 +593,15 @@ function AdminDeals() {
         const update: DealUpdatePayload = { ...payload };
         await dealsService.update(editing.id, update);
         toast.success("Chollo actualizado");
+      } else if (reuseDealId) {
+        // Autorrelleno de un ASIN en borrador o «Sin oferta»: mismo registro.
+        await dealsService.update(reuseDealId, payload);
+        toast.success("Chollo actualizado");
       } else {
         await dealsService.create({ ...payload, source: "manual" });
         toast.success("Chollo creado");
       }
+      setReuseDealId(null);
       setShowForm(false);
       load();
     } catch (e: unknown) {
@@ -631,6 +650,21 @@ function AdminDeals() {
     setDuplicateConflict(null);
     setShowForm(false);
     nav({ to: "/chollo/$slug", params: { slug } });
+  };
+
+  /** Chollo ya programado: abre su programación en el calendario. */
+  const openExistingSchedule = () => {
+    if (!duplicateConflict) return;
+    setCalendarDealId(duplicateConflict.existing_deal.id);
+    setDuplicateConflict(null);
+  };
+
+  /** Chollo ya publicado: vuelve a buscar el enlace reaprovechando ese chollo
+   *  y sigue el flujo normal de programación con los datos nuevos. */
+  const scheduleExistingAgain = () => {
+    const url = duplicateConflict?.url;
+    setDuplicateConflict(null);
+    if (url) void autofillFromAmazon(url, { reuseExisting: true });
   };
 
   return (
@@ -761,10 +795,13 @@ function AdminDeals() {
 
       <DuplicateDealDialog
         open={!!duplicateConflict}
-        existingTitle={duplicateConflict?.existing_deal.title}
+        existing={duplicateConflict?.existing_deal}
+        busy={autofilling}
         onClose={() => setDuplicateConflict(null)}
         onGoExisting={goEditExisting}
         onOverwrite={duplicateConflict?.pendingPayload ? overwriteExisting : undefined}
+        onOpenSchedule={openExistingSchedule}
+        onScheduleAgain={duplicateConflict?.url ? scheduleExistingAgain : undefined}
       />
     </div>
   );

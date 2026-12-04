@@ -185,18 +185,24 @@ describe("TelegramPanel", () => {
       height: 100,
       toJSON: () => ({}),
     });
-    fireEvent(
-      selectionLayer,
-      new MouseEvent("pointerdown", { bubbles: true, clientX: 10, clientY: 20 }),
-    );
-    fireEvent(
-      selectionLayer,
-      new MouseEvent("pointermove", { bubbles: true, clientX: 90, clientY: 80 }),
-    );
-    fireEvent(
-      selectionLayer,
-      new MouseEvent("pointerup", { bubbles: true, clientX: 90, clientY: 80 }),
-    );
+    // El marco empieza en la imagen entera: sin tocarlo no hay nada que recortar.
+    expect(screen.getByRole("button", { name: /aceptar recorte/i })).toBeDisabled();
+    const drag = (handle: string, from: [number, number], to: [number, number]) => {
+      fireEvent(
+        screen.getByTestId(`crop-handle-${handle}`),
+        new MouseEvent("pointerdown", { bubbles: true, clientX: from[0], clientY: from[1] }),
+      );
+      fireEvent(
+        selectionLayer,
+        new MouseEvent("pointermove", { bubbles: true, clientX: to[0], clientY: to[1] }),
+      );
+      fireEvent(
+        selectionLayer,
+        new MouseEvent("pointerup", { bubbles: true, clientX: to[0], clientY: to[1] }),
+      );
+    };
+    drag("nw", [0, 0], [10, 20]);
+    drag("se", [100, 100], [90, 80]);
 
     await user.click(screen.getByRole("button", { name: /aceptar recorte/i }));
 

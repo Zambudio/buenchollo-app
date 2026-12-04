@@ -57,6 +57,13 @@ permanente y multitienda, con la sección de chollos y Telegram como capa rápid
    solo identificadores con formato ASIN (uno inválido hace que Amazon rechace el lote).
 7. **Alta de un producto conocido:** panel, propuesta aprobada o chollo programado
    reactivan el deal `expired` existente en vez de crear otro o borrarlo.
+   *Ampliado el 2026-12-04 (PR #136):* al autorrellenar desde un enlace, un ASIN en
+   borrador o «Sin oferta» se reaprovecha igual (mismo registro, datos nuevos y
+   `created_by` del admin que lo reprograma). Uno programado no admite otra programación
+   (`DealAlreadyScheduled`, 409, con bloqueo `SELECT ... FOR UPDATE` del chollo y la
+   única `scheduled_deals_deal_id_key` como red de seguridad). Uno publicado solo se
+   reprograma a petición («Programar de nuevo»): sigue activo en la web con los datos
+   nuevos, la programación solo lo relanza a las redes y cancelarla no lo despublica.
 8. *Ampliado el 2026-12-03:* **borradores aparcados.** Cuando el worker de
    programaciones cancela una publicación (precio > +10 % o sin stock/oferta), el chollo
    vuelve a `draft` con `deals.parked_reason` (`price_increase` / `out_of_stock`;

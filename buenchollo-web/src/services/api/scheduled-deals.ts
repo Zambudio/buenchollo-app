@@ -63,10 +63,13 @@ export interface ScheduledDealCreatePayload {
   source?: string;
   show_keepa_chart?: boolean;
   web_ready?: boolean;
+  /** Chollo existente que se reaprovecha (borrador, «Sin oferta» o publicado
+   *  que se vuelve a programar) en vez de crear otro registro. */
+  deal_id?: string | null;
 }
 
 export type ScheduledDealUpdatePayload = Partial<
-  Omit<ScheduledDealCreatePayload, "slug" | "source">
+  Omit<ScheduledDealCreatePayload, "slug" | "source" | "deal_id">
 >;
 
 export const scheduledDealsService = {

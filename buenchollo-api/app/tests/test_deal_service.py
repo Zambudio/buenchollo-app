@@ -455,3 +455,22 @@ async def test_editar_normaliza_el_titulo():
     repo.get_by_id = AsyncMock(return_value=deal)
     await service.update_deal(deal.id, {"title": "CABLE DE CARGA PARA EL MOVIL"})
     assert deal.title == "Cable de Carga para el Movil"
+
+
+@pytest.mark.asyncio
+async def test_reaprovechar_un_publicado_no_adelanta_su_fecha_de_publicacion():
+    service, repo, _ = _build_service()
+    published_at = object()
+    existing = _expired_existing(status="active", published_at=published_at)
+    repo.get_by_id = AsyncMock(return_value=existing)
+    repo.reload = AsyncMock(return_value=existing)
+
+    await service.create_deal(
+        {"title": "TV", "current_price": 15.0, "affiliate_url": "https://amazon.es/dp/B0DABC1234",
+         "status": "active"},
+        "user-1",
+        revive_id="existente-id",
+    )
+
+    assert existing.current_price == 15.0
+    assert existing.published_at is published_at

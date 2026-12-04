@@ -23,6 +23,8 @@ export interface AmazonPreviewResponse {
   telegram_text: string;
   images: string[];
   expires_at: string | null;
+  /** Chollo que ya existe con este ASIN y que la programación reaprovecha. */
+  existing_deal_id?: string | null;
 }
 
 // Encadena Amazon PA-API + Supabase + llamadas al motor de IA (copywriting y
@@ -37,10 +39,19 @@ const ENRICH_TIMEOUT_MS = 60_000;
 
 export const productsApi = {
   /** Genera una preview de producto a partir de una URL de Amazon o ASIN con opción de elegir motor de IA. */
-  previewFromUrl: (url: string, provider?: AiProvider): Promise<AmazonPreviewResponse> =>
+  previewFromUrl: (
+    url: string,
+    provider?: AiProvider,
+    options?: { reuseExisting?: boolean },
+  ): Promise<AmazonPreviewResponse> =>
     apiClient.post<AmazonPreviewResponse>(
       "/products/preview-from-url",
-      { url, ...(provider ? { provider } : {}) },
+      {
+        url,
+        ...(provider ? { provider } : {}),
+        // «Programar de nuevo» un chollo ya publicado.
+        ...(options?.reuseExisting ? { reuse_existing: true } : {}),
+      },
       { signal: AbortSignal.timeout(PREVIEW_FROM_URL_TIMEOUT_MS) },
     ),
   /** Copywriting y categoría con IA de un producto importado de Awin / Tradedoubler. */

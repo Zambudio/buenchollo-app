@@ -21,10 +21,13 @@ class DealRepository:
             selectinload(Deal.author),
         )
 
-    async def get_by_id(self, deal_id: str) -> Deal | None:
-        result = await self.session.execute(
-            self._base_deal_query().where(Deal.id == deal_id)
-        )
+    async def get_by_id(self, deal_id: str, *, for_update: bool = False) -> Deal | None:
+        """`for_update` bloquea la fila hasta el fin de la transacción
+        (SELECT ... FOR UPDATE): serializa operaciones sobre el mismo chollo."""
+        query = self._base_deal_query().where(Deal.id == deal_id)
+        if for_update:
+            query = query.with_for_update(of=Deal)
+        result = await self.session.execute(query)
         return result.scalars().first()
 
     async def reload(self, deal_id: str) -> Deal | None:

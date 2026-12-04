@@ -7,7 +7,18 @@ import type { DealCardData } from "@/features/deals/components/DealCard";
 export interface DuplicateDealErrorBody {
   code: "DUPLICATE_DEAL";
   detail: string;
-  existing_deal: { id: string; slug: string; title: string };
+  existing_deal: ExistingDealConflict;
+}
+
+/** Chollo con el que choca. `state` y sus fechas solo vienen del autorrelleno:
+ *  `scheduled` (publicación pendiente) o `published` (en la web). */
+export interface ExistingDealConflict {
+  id: string;
+  slug: string;
+  title: string;
+  state?: "scheduled" | "published";
+  scheduled_at?: string | null;
+  published_at?: string | null;
 }
 
 /** Type guard: detecta si un error capturado es el conflicto de duplicado

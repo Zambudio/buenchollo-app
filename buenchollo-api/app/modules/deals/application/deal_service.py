@@ -128,6 +128,7 @@ class DealService:
     async def _revive(self, deal: Deal, deal_data: dict) -> Deal:
         """Reutiliza el chollo existente con los datos nuevos (sin tocar su slug,
         votos ni fecha de creación) y lo vuelve a poner en oferta."""
+        was_active = deal.status == "active"
         for field in _OFFER_FIELDS:
             if field not in deal_data:
                 setattr(deal, field, None)
@@ -138,7 +139,9 @@ class DealService:
         deal.offer_end_reason = None
         deal.parked_reason = None
         deal.offer_price = deal.current_price
-        if deal.status == "active":
+        # Un chollo que ya estaba en la web («Programar de nuevo») renueva su
+        # fecha cuando la programación lo vuelva a publicar, no ahora.
+        if deal.status == "active" and not was_active:
             deal.published_at = datetime.now(timezone.utc)
         await self.repo.update(deal)
         if self.catalog is not None:

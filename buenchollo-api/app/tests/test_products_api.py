@@ -5,7 +5,7 @@ import pytest
 from app.core.security import get_current_user, require_admin
 from app.main import app
 from app.modules.deals.api.router import get_deal_repository
-from app.modules.products.api.router import get_preview_use_case
+from app.modules.products.api.router import get_preview_use_case, get_scheduled_deal_repository
 from app.modules.products.application.preview_product_from_url import PreviewProductFromUrlUseCase
 from app.modules.products.domain.entities import ProductPreview
 
@@ -41,13 +41,35 @@ class FakeExistingDeal:
     id = "existing-deal-id"
     slug = "existing-deal-slug"
     title = "Producto ya publicado"
+    status = "active"
+    published_at = None
+    scheduled_for = None
 
 
 class FakeDealRepoDuplicate:
     """Fake repo: simula que el ASIN ya tiene un chollo asociado."""
 
+    def __init__(self, status: str = "active"):
+        self.status = status
+
     async def find_by_external_id(self, external_id: str, *, exclude_id: str | None = None):
-        return FakeExistingDeal()
+        deal = FakeExistingDeal()
+        deal.status = self.status
+        return deal
+
+
+class FakeScheduleRepoEmpty:
+    """Fake repo: el chollo no tiene programaciones."""
+
+    async def get_by_deal_id(self, deal_id: str):
+        return None
+
+
+@pytest.fixture(autouse=True)
+def no_schedules():
+    app.dependency_overrides[get_scheduled_deal_repository] = lambda: FakeScheduleRepoEmpty()
+    yield
+    app.dependency_overrides.pop(get_scheduled_deal_repository, None)
 
 
 def override_use_case() -> PreviewProductFromUrlUseCase:
@@ -120,6 +142,7 @@ def test_preview_from_url_returns_normalized_response(integration_client, as_adm
     assert body["asin"] == "B08TEST123"
     assert body["current_price"] == 10.0
     assert body["store"] == "Amazon"
+    assert body["existing_deal_id"] is None
 
 
 def test_preview_from_url_duplicate_asin_short_circuits(integration_client, as_admin) -> None:
@@ -143,5 +166,30 @@ def test_preview_from_url_duplicate_asin_short_circuits(integration_client, as_a
     body = response.json()
     assert body["code"] == "DUPLICATE_DEAL"
     assert body["existing_deal"]["title"] == "Producto ya publicado"
+    assert body["existing_deal"]["state"] == "published"
     use_case.execute.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("status", "reuse_existing"), [("draft", False), ("expired", False), ("active", True)]
+)
+def test_preview_from_url_reaprovecha_el_chollo_existente(
+    integration_client, as_admin, status, reuse_existing
+) -> None:
+    """Borrador, «Sin oferta» o publicado con «Programar de nuevo»: la preview
+    sale con los datos nuevos y el id del chollo que se reaprovecha."""
+    app.dependency_overrides[get_preview_use_case] = override_use_case
+    app.dependency_overrides[get_deal_repository] = lambda: FakeDealRepoDuplicate(status)
+
+    response = integration_client.post(
+        "/v1/products/preview-from-url",
+        json={"url": "https://www.amazon.es/dp/B08TEST123", "reuse_existing": reuse_existing},
+    )
+
+    app.dependency_overrides.pop(get_preview_use_case, None)
+    app.dependency_overrides.pop(get_deal_repository, None)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["existing_deal_id"] == "existing-deal-id"
+    assert body["current_price"] == 10.0
 

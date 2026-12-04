@@ -1,4 +1,8 @@
-/** Diálogo de conflicto 409 DUPLICATE_DEAL del admin (TD-03). */
+/** Diálogo de conflicto 409 DUPLICATE_DEAL del admin (TD-03).
+ *
+ *  Desde el autorrelleno, el backend dice en qué estado está el chollo:
+ *  programado (se abre su programación, nunca se programa otra) o publicado
+ *  (se puede «Programar de nuevo» con los datos recién traídos). */
 import {
   AlertDialog,
   AlertDialogContent,
@@ -7,22 +11,43 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import type { ExistingDealConflict } from "@/services/api/deals";
+import { duplicateMessage } from "../duplicate-deal";
 
 interface Props {
-  readonly existingTitle: string | undefined;
+  readonly existing: ExistingDealConflict | undefined;
   readonly open: boolean;
+  readonly busy?: boolean;
   readonly onClose: () => void;
   readonly onGoExisting: () => void;
   readonly onOverwrite?: () => void;
+  readonly onOpenSchedule?: () => void;
+  readonly onScheduleAgain?: () => void;
 }
 
+const TITLES = {
+  scheduled: "Chollo ya programado",
+  published: "Chollo ya publicado",
+} as const;
+
+const secondary =
+  "px-4 py-2 font-mono text-xs uppercase border border-surface-600 hover:border-foreground transition-colors disabled:opacity-50";
+const outline =
+  "px-4 py-2 font-mono text-xs uppercase border border-cyan-glow text-cyan-glow hover:bg-cyan-glow hover:text-surface-900 transition-colors disabled:opacity-50";
+const primary =
+  "px-4 py-2 font-mono text-xs font-bold uppercase bg-cyan-glow text-surface-900 hover:bg-foreground transition-colors disabled:opacity-50";
+
 export function DuplicateDealDialog({
-  existingTitle,
+  existing,
   open,
+  busy = false,
   onClose,
   onGoExisting,
   onOverwrite,
+  onOpenSchedule,
+  onScheduleAgain,
 }: Props) {
+  const state = existing?.state;
   return (
     <AlertDialog
       open={open}
@@ -32,27 +57,32 @@ export function DuplicateDealDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Chollo duplicado</AlertDialogTitle>
+          <AlertDialogTitle>{state ? TITLES[state] : "Chollo duplicado"}</AlertDialogTitle>
           <AlertDialogDescription>
-            Ya existe el chollo «{existingTitle}» con este ASIN. ¿Qué quieres hacer?
+            {existing ? duplicateMessage(existing) : ""}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 font-mono text-xs uppercase border border-surface-600 hover:border-foreground transition-colors"
-          >
+          <button type="button" onClick={onClose} className={secondary}>
             Cancelar
           </button>
-          <button
-            type="button"
-            onClick={onGoExisting}
-            className="px-4 py-2 font-mono text-xs uppercase border border-cyan-glow text-cyan-glow hover:bg-cyan-glow hover:text-surface-900 transition-colors"
-          >
-            Ir al chollo existente
-          </button>
-          {onOverwrite && (
+          {state === "scheduled" ? (
+            onOpenSchedule && (
+              <button type="button" onClick={onOpenSchedule} className={primary}>
+                Ver programación
+              </button>
+            )
+          ) : (
+            <button type="button" onClick={onGoExisting} className={outline}>
+              Ir al chollo existente
+            </button>
+          )}
+          {state === "published" && onScheduleAgain && (
+            <button type="button" onClick={onScheduleAgain} disabled={busy} className={primary}>
+              {busy ? "Buscando…" : "Programar de nuevo"}
+            </button>
+          )}
+          {!state && onOverwrite && (
             <button
               type="button"
               onClick={onOverwrite}

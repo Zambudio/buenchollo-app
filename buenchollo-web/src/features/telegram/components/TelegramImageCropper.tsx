@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Crop, Loader2, RotateCcw, X } from "lucide-react";
 
 import type { CropArea } from "../image-crop";
+import { dragCropFrame, FULL_CROP, isFullCrop, type CropHandle } from "../crop-frame";
 
 interface Point {
   x: number;
@@ -15,15 +16,58 @@ interface TelegramImageCropperProps {
   onCancel: () => void;
 }
 
-const MIN_CROP_SIZE = 0.02;
+interface DragState {
+  handle: CropHandle;
+  start: Point;
+  startCrop: CropArea;
+}
 
-function cropFromPoints(start: Point, end: Point): CropArea {
-  return {
-    x: Math.min(start.x, end.x),
-    y: Math.min(start.y, end.y),
-    width: Math.abs(end.x - start.x),
-    height: Math.abs(end.y - start.y),
-  };
+const HANDLES: ReadonlyArray<{ handle: CropHandle; className: string; cursor: string }> = [
+  { handle: "nw", className: "-left-3 -top-3 size-7", cursor: "cursor-nwse-resize" },
+  { handle: "ne", className: "-right-3 -top-3 size-7", cursor: "cursor-nesw-resize" },
+  { handle: "sw", className: "-bottom-3 -left-3 size-7", cursor: "cursor-nesw-resize" },
+  { handle: "se", className: "-bottom-3 -right-3 size-7", cursor: "cursor-nwse-resize" },
+  {
+    handle: "n",
+    className: "-top-3 left-1/2 h-7 w-12 -translate-x-1/2",
+    cursor: "cursor-ns-resize",
+  },
+  {
+    handle: "s",
+    className: "-bottom-3 left-1/2 h-7 w-12 -translate-x-1/2",
+    cursor: "cursor-ns-resize",
+  },
+  {
+    handle: "w",
+    className: "-left-3 top-1/2 h-12 w-7 -translate-y-1/2",
+    cursor: "cursor-ew-resize",
+  },
+  {
+    handle: "e",
+    className: "-right-3 top-1/2 h-12 w-7 -translate-y-1/2",
+    cursor: "cursor-ew-resize",
+  },
+];
+
+/** Forma visible de cada tirador: escuadras en las esquinas y barras en los lados. */
+function HandleMark({ handle }: { handle: CropHandle }) {
+  const base = "pointer-events-none absolute bg-cyan-glow shadow-[0_0_0_1px_rgba(0,0,0,0.6)]";
+  if (handle.length === 2) {
+    const v = handle.includes("n") ? "top-3" : "bottom-3";
+    const h = handle.includes("w") ? "left-3" : "right-3";
+    return (
+      <>
+        <span className={`${base} ${v} ${h} h-1 w-5`} />
+        <span className={`${base} ${v} ${h} h-5 w-1`} />
+      </>
+    );
+  }
+  if (handle === "n" || handle === "s") {
+    return (
+      <span className={`${base} left-1/2 top-1/2 h-1 w-8 -translate-x-1/2 -translate-y-1/2`} />
+    );
+  }
+  return <span className={`${base} left-1/2 top-1/2 h-8 w-1 -translate-x-1/2 -translate-y-1/2`} />;
 }
 
 export function TelegramImageCropper({
@@ -33,8 +77,10 @@ export function TelegramImageCropper({
   onCancel,
 }: TelegramImageCropperProps) {
   const selectionLayerRef = useRef<HTMLDivElement>(null);
-  const dragStartRef = useRef<Point | null>(null);
-  const [crop, setCrop] = useState<CropArea | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  // Como en el editor de fotos del móvil: el marco empieza en la imagen entera.
+  const [crop, setCrop] = useState<CropArea>(FULL_CROP);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -48,37 +94,39 @@ export function TelegramImageCropper({
     const rect = selectionLayerRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0 || rect.height === 0) return { x: 0, y: 0 };
     return {
-      x: Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)),
-      y: Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height)),
+      x: (event.clientX - rect.left) / rect.width,
+      y: (event.clientY - rect.top) / rect.height,
     };
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (saving) return;
-    const start = pointFromEvent(event);
-    dragStartRef.current = start;
-    setCrop({ x: start.x, y: start.y, width: 0, height: 0 });
+    const target = event.target as HTMLElement;
+    const handle = target.closest<HTMLElement>("[data-crop-handle]")?.dataset.cropHandle as
+      | CropHandle
+      | undefined;
+    if (!handle) return;
+    dragRef.current = { handle, start: pointFromEvent(event), startCrop: crop };
+    setDragging(true);
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (!dragStartRef.current) return;
-    setCrop(cropFromPoints(dragStartRef.current, pointFromEvent(event)));
+    const drag = dragRef.current;
+    if (!drag) return;
+    const point = pointFromEvent(event);
+    setCrop(
+      dragCropFrame(drag.startCrop, drag.handle, point.x - drag.start.x, point.y - drag.start.y),
+    );
   };
 
-  const finishSelection = (event: PointerEvent<HTMLDivElement>) => {
-    if (!dragStartRef.current) return;
-    const nextCrop = cropFromPoints(dragStartRef.current, pointFromEvent(event));
-    dragStartRef.current = null;
-    if (nextCrop.width >= MIN_CROP_SIZE && nextCrop.height >= MIN_CROP_SIZE) {
-      setCrop(nextCrop);
-    } else {
-      setCrop(null);
-    }
+  const finishDrag = () => {
+    dragRef.current = null;
+    setDragging(false);
   };
 
-  const isValid = crop !== null && crop.width >= MIN_CROP_SIZE && crop.height >= MIN_CROP_SIZE;
+  const untouched = isFullCrop(crop);
 
   return (
     <div
@@ -116,9 +164,10 @@ export function TelegramImageCropper({
 
         <div className="min-h-0 flex-1 overflow-auto bg-surface-900 p-3 sm:p-5">
           <p className="mb-3 text-center font-mono text-[10px] uppercase text-muted-foreground sm:text-xs">
-            Arrastra sobre la imagen para seleccionar la zona que quieres publicar
+            Arrastra los lados o las esquinas del marco hacia dentro. Arrastra desde dentro para
+            moverlo
           </p>
-          <div className="flex min-h-56 items-center justify-center overflow-hidden">
+          <div className="flex min-h-56 items-center justify-center overflow-hidden p-4">
             <div className="relative inline-flex max-w-full">
               <img
                 src={imageUrl}
@@ -129,28 +178,51 @@ export function TelegramImageCropper({
               <div
                 ref={selectionLayerRef}
                 data-testid="crop-selection-layer"
-                className="absolute inset-0 cursor-crosshair touch-none overflow-hidden"
+                className="absolute inset-0 touch-none select-none"
                 onPointerDown={handlePointerDown}
                 onPointerMove={handlePointerMove}
-                onPointerUp={finishSelection}
-                onPointerCancel={finishSelection}
+                onPointerUp={finishDrag}
+                onPointerCancel={finishDrag}
               >
-                {crop && isValid && (
-                  <div
-                    className="pointer-events-none absolute border-2 border-cyan-glow shadow-[0_0_0_9999px_rgba(0,0,0,0.62)]"
-                    style={{
-                      left: `${crop.x * 100}%`,
-                      top: `${crop.y * 100}%`,
-                      width: `${crop.width * 100}%`,
-                      height: `${crop.height * 100}%`,
-                    }}
-                  >
-                    <span className="absolute -left-1 -top-1 size-2 border border-surface-900 bg-cyan-glow" />
-                    <span className="absolute -right-1 -top-1 size-2 border border-surface-900 bg-cyan-glow" />
-                    <span className="absolute -bottom-1 -left-1 size-2 border border-surface-900 bg-cyan-glow" />
-                    <span className="absolute -bottom-1 -right-1 size-2 border border-surface-900 bg-cyan-glow" />
-                  </div>
-                )}
+                <div
+                  data-testid="crop-frame"
+                  data-crop-handle="move"
+                  className="absolute cursor-move border-2 border-cyan-glow shadow-[0_0_0_9999px_rgba(0,0,0,0.62)]"
+                  style={{
+                    left: `${crop.x * 100}%`,
+                    top: `${crop.y * 100}%`,
+                    width: `${crop.width * 100}%`,
+                    height: `${crop.height * 100}%`,
+                  }}
+                >
+                  {dragging && (
+                    <div className="pointer-events-none absolute inset-0">
+                      {["33.333%", "66.666%"].map((at) => (
+                        <span key={`v${at}`}>
+                          <span
+                            className="absolute inset-y-0 w-px bg-white/30"
+                            style={{ left: at }}
+                          />
+                          <span
+                            className="absolute inset-x-0 h-px bg-white/30"
+                            style={{ top: at }}
+                          />
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {HANDLES.map(({ handle, className, cursor }) => (
+                    <span
+                      key={handle}
+                      data-crop-handle={handle}
+                      data-testid={`crop-handle-${handle}`}
+                      aria-hidden="true"
+                      className={`absolute z-10 ${className} ${cursor}`}
+                    >
+                      <HandleMark handle={handle} />
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -159,8 +231,8 @@ export function TelegramImageCropper({
         <footer className="flex shrink-0 flex-col gap-2 border-t border-surface-700 p-3 sm:flex-row sm:items-center sm:justify-between sm:px-5 sm:py-4">
           <button
             type="button"
-            onClick={() => setCrop(null)}
-            disabled={saving || !crop}
+            onClick={() => setCrop(FULL_CROP)}
+            disabled={saving || untouched}
             className="flex min-h-10 items-center justify-center gap-2 border border-surface-700 px-4 font-mono text-xs uppercase text-muted-foreground transition-colors hover:border-cyan-glow hover:text-cyan-glow focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-cyan-glow disabled:opacity-40"
           >
             <RotateCcw className="size-3.5" />
@@ -177,8 +249,8 @@ export function TelegramImageCropper({
             </button>
             <button
               type="button"
-              onClick={() => crop && onAccept(crop)}
-              disabled={!isValid || saving}
+              onClick={() => onAccept(crop)}
+              disabled={untouched || saving}
               className="flex min-h-10 items-center justify-center gap-2 bg-cyan-glow px-5 font-mono text-xs font-bold uppercase text-surface-900 transition-colors hover:bg-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-glow focus-visible:ring-offset-2 focus-visible:ring-offset-surface-800 disabled:opacity-50"
             >
               {saving && <Loader2 className="size-4 animate-spin" />}
