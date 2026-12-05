@@ -246,9 +246,15 @@ class _Repo:
     async def published_since(self, since):
         return self.today
 
-    async def next_due(self, now):
-        due = [p for p in self.posts if p.status == "pending" and (p.not_before is None or p.not_before <= now)]
-        return due[0] if due else None
+    async def next_due(self, now, created_after):
+        due = [
+            p for p in self.posts
+            if p.status == "pending" and p.created_at > created_after and (p.not_before is None or p.not_before <= now)
+        ]
+        return max(due, key=lambda p: p.created_at) if due else None
+
+    async def stale_pending(self, created_before):
+        return [p for p in self.posts if p.status == "pending" and p.created_at <= created_before]
 
 
 class _Session:
@@ -324,11 +330,28 @@ async def test_respeta_el_intervalo_minimo_y_el_tope_diario():
 
 @pytest.mark.asyncio
 async def test_una_sola_publicacion_por_paso():
-    posts = [_post(id="p1"), _post(id="p2")]
+    posts = [_post(id="p1", created_at=NOW - timedelta(minutes=6)), _post(id="p2")]
     client = _Client()
     publisher, _ = _publisher(_Repo(posts), client)
     assert await publisher.run(NOW) == 1
-    assert [p.status for p in posts] == ["published", "pending"]
+    assert [p.status for p in posts] == ["pending", "published"]
+
+
+@pytest.mark.asyncio
+async def test_con_cola_acumulada_sale_primero_la_mas_reciente():
+    posts = [
+        _post(id="vieja", text="vieja", created_at=NOW - timedelta(hours=5)),
+        _post(id="nueva", text="nueva", created_at=NOW - timedelta(minutes=5)),
+        _post(id="media", text="media", created_at=NOW - timedelta(hours=2)),
+    ]
+    client = _Client()
+    repo = _Repo(posts)
+    sent = []
+    for minutes in (0, 20, 40):
+        publisher, _ = _publisher(repo, client)
+        assert await publisher.run(NOW + timedelta(minutes=minutes)) == 1
+        sent.append(client.sent[-1][1])
+    assert sent == ["nueva", "media", "vieja"]
 
 
 @pytest.mark.asyncio
@@ -403,6 +426,36 @@ async def test_caducada_a_las_12_horas():
     publisher, notices = _publisher(_Repo([post]), client)
     await publisher.run(NOW)
     assert post.status == "error" and post.image is None and client.sent == [] and len(notices) == 1
+    assert post.last_error == pub.EXPIRED
+
+
+@pytest.mark.asyncio
+async def test_las_caducadas_se_descartan_juntas_y_sale_una_vigente():
+    old = [_post(id=f"old{i}", text=f"🔥 *Vieja {i}*", created_at=NOW - timedelta(hours=12, minutes=i)) for i in range(3)]
+    fresh = _post(id="fresh", text="🔥 *Nueva*")
+    client = _Client()
+    session = _Session()
+    notices = []
+    publisher = pub.WhatsAppPublisher(session, _Repo([*old, fresh]), _settings(), client=client, notify=notices.append)
+
+    assert await publisher.run(NOW) == 1
+
+    assert [p.status for p in old] == ["error"] * 3 and fresh.status == "published"
+    assert [text for _, text, _, _ in client.sent] == ["🔥 *Nueva*"]
+    assert len(notices) == 1 and all(f"Vieja {i}" in notices[0] for i in range(3))
+    assert session.commit.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_las_caducadas_se_descartan_aunque_se_haya_llegado_al_tope():
+    post = _post(created_at=NOW - timedelta(hours=13))
+    session = _Session()
+    publisher = pub.WhatsAppPublisher(
+        session, _Repo([post], today=15), _settings(), client=_Client(), notify=lambda text: None
+    )
+    assert await publisher.run(NOW) == 0
+    assert post.status == "error"
+    session.commit.assert_awaited_once()
 
 
 @pytest.mark.asyncio

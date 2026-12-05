@@ -37,8 +37,10 @@ sin navegador. Solo publica en el Canal: no lee ni contesta chats.
    transacción de Telegram.
 2. El job `publish_whatsapp_queue` (scheduler, cada minuto) publica **como mucho una** por paso y solo si:
    - han pasado `WHATSAPP_MIN_INTERVAL_MINUTES` (20) desde la anterior, y
-   - hoy (hora de Madrid) no se ha llegado a `WHATSAPP_DAILY_LIMIT` (15).
-   Lo que no cabe espera al siguiente hueco; a las 12 h se descarta y se avisa.
+   - hoy (hora de Madrid) no se ha llegado a `WHATSAPP_DAILY_LIMIT` (15 por defecto; 48 en producción desde el
+     2026-12-05, para que el tope no corte la publicación de un día normal).
+   Lo que no cabe espera al siguiente hueco. Con cola acumulada sale primero **lo más reciente**; lo que lleva 12 h
+   esperando se descarta sin publicar (todo de una vez, con un solo aviso), aunque se haya llegado al tope.
 3. Pide a la pasarela (`http://buenchollo-whatsapp:3000/send`, red interna, `WHATSAPP_GATEWAY_TOKEN`) que la publique.
    La pasarela solo responde 200 cuando **WhatsApp acusa recibo** del mensaje (no basta con escribirlo en el socket).
    Respuestas de la pasarela y qué hace el job:
@@ -54,7 +56,7 @@ sin navegador. Solo publica en el Canal: no lee ni contesta chats.
 4. El Canal (`WHATSAPP_CHANNEL`, JID o enlace) y el rol de la cuenta (propietaria o administradora) se comprueban al
    empezar y cada 6 h. Si no se encuentra o la cuenta no lo administra: no publica, no gasta intentos y avisa.
 
-Ritmo real: ~10 al día, una por hora. Con los límites por defecto nunca salen dos seguidas en menos de 20 min.
+Ritmo real: una por chollo (hoy, hasta ~25 al día). Nunca salen dos seguidas en menos de 20 min.
 
 ### Imágenes en Canales
 

@@ -6,7 +6,8 @@ Ritmo, para que el Canal se comporte como una persona y no como un bot:
   · al menos `WHATSAPP_MIN_INTERVAL_MINUTES` entre dos publicaciones;
   · como mucho `WHATSAPP_DAILY_LIMIT` al día (hora de Madrid);
   · cada post espera además un margen aleatorio tras salir en Telegram (cola).
-Lo que no cabe espera al siguiente hueco; a las 12 h se descarta y se avisa.
+Lo que no cabe espera al siguiente hueco; con cola acumulada sale primero lo más
+reciente, y lo que lleva 12 h esperando se descarta (todo de una vez) y se avisa.
 
 Fallos:
   · pasarela caída, WhatsApp sin vincular o mala configuración (token, Canal,
@@ -45,6 +46,7 @@ TEXT_ONLY_FROM_ATTEMPT = 2  # tras 2 fallos con imagen, se publica solo el texto
 MAX_AGE = timedelta(hours=12)
 ALERT_EVERY = timedelta(hours=6)
 ADMIN_ROLES = {"OWNER", "ADMIN"}
+EXPIRED = "Caducada: no hubo hueco ni conexión en 12 h"
 
 _JID = re.compile(r"^\d+@newsletter$")
 
@@ -100,13 +102,18 @@ class WhatsAppPublisher:
             return 0
         now = now or datetime.now(timezone.utc)
 
+        stale = await self.repo.stale_pending(now - MAX_AGE)
+        if stale:
+            await self._expire(stale)
+            await self.session.commit()
+
         last = await self.repo.last_published_at()
         if last and now - _aware(last) < timedelta(minutes=max(0, self.settings.whatsapp_min_interval_minutes)):
             return 0
         if await self.repo.published_since(start_of_day(now)) >= self.settings.whatsapp_daily_limit:
             return 0
 
-        post = await self.repo.next_due(now)
+        post = await self.repo.next_due(now, now - MAX_AGE)
         if post is None:
             await self.session.commit()
             return 0
@@ -120,8 +127,7 @@ class WhatsAppPublisher:
             return 0
 
     async def _handle(self, post: WhatsAppPost, now: datetime) -> int:
-        if now - _aware(post.created_at) > MAX_AGE or post.attempts >= MAX_ATTEMPTS:
-            post.last_error = post.last_error or "Caducada: no hubo hueco ni conexión en 12 h"
+        if post.attempts >= MAX_ATTEMPTS:
             await self._fail(post)
             return 0
         try:
@@ -231,6 +237,17 @@ class WhatsAppPublisher:
         await self._notify(
             f"⚠️ No se pudo publicar en el Canal de WhatsApp: {self._title(post)}. {(post.last_error or '')[:200]}"
         )
+
+    async def _expire(self, posts: list[WhatsAppPost]) -> None:
+        """Descarta las caducadas sin publicarlas, con un solo aviso para todas."""
+        for post in posts:
+            post.status = POST_ERROR
+            post.image = None
+            post.last_error = post.last_error or EXPIRED
+            logger.error("WhatsApp: publicación %s descartada: %s", post.id, post.last_error)
+        titles = "; ".join(self._title(post) for post in posts[:10])
+        more = f" y {len(posts) - 10} más" if len(posts) > 10 else ""
+        await self._notify(f"⚠️ No se publicaron en el Canal de WhatsApp ({EXPIRED}): {titles}{more}.")
 
     async def _notify(self, text: str) -> None:
         """Aviso al administrador por el bus (`AdminAlert`): hoy, el canal Admin de Telegram."""

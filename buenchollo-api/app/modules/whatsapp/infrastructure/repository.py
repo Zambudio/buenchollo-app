@@ -41,19 +41,32 @@ class WhatsAppRepository:
         )
         return rows.first() is not None
 
-    async def next_due(self, now: datetime) -> WhatsAppPost | None:
-        """La pendiente más antigua que ya puede salir, bloqueada (SKIP LOCKED)."""
+    async def next_due(self, now: datetime, created_after: datetime) -> WhatsAppPost | None:
+        """La pendiente más reciente que ya puede salir y no ha caducado (creada
+        después de `created_after`), bloqueada (SKIP LOCKED). Con cola acumulada
+        sale primero lo último publicado en Telegram."""
         rows = await self.session.execute(
             select(WhatsAppPost)
             .where(
                 WhatsAppPost.status == POST_PENDING,
+                WhatsAppPost.created_at > created_after,
                 or_(WhatsAppPost.not_before.is_(None), WhatsAppPost.not_before <= now),
             )
-            .order_by(WhatsAppPost.created_at)
+            .order_by(WhatsAppPost.created_at.desc())
             .limit(1)
             .with_for_update(skip_locked=True)
         )
         return rows.scalar_one_or_none()
+
+    async def stale_pending(self, created_before: datetime) -> list[WhatsAppPost]:
+        """Pendientes caducadas (creadas antes de `created_before`), bloqueadas."""
+        rows = await self.session.execute(
+            select(WhatsAppPost)
+            .where(WhatsAppPost.status == POST_PENDING, WhatsAppPost.created_at <= created_before)
+            .order_by(WhatsAppPost.created_at)
+            .with_for_update(skip_locked=True)
+        )
+        return list(rows.scalars())
 
     async def last_published_at(self) -> datetime | None:
         rows = await self.session.execute(
