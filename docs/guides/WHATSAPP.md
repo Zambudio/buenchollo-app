@@ -39,8 +39,10 @@ sin navegador. Solo publica en el Canal: no lee ni contesta chats.
    - han pasado `WHATSAPP_MIN_INTERVAL_MINUTES` (20) desde la anterior, y
    - hoy (hora de Madrid) no se ha llegado a `WHATSAPP_DAILY_LIMIT` (15 por defecto; 48 en producción desde el
      2026-12-05, para que el tope no corte la publicación de un día normal).
-   Lo que no cabe espera al siguiente hueco. Con cola acumulada sale primero **lo más reciente**; lo que lleva 12 h
-   esperando se descarta sin publicar (todo de una vez, con un solo aviso), aunque se haya llegado al tope.
+   Lo que no cabe espera al siguiente hueco. Con cola acumulada sale primero **lo más reciente**. Lo que es de un
+   chollo ya caducado (`status = expired` o `expires_at` pasado) no se publica: cada paso lo pasa a `error` en una sola
+   sentencia (`UPDATE … RETURNING`, segura con dos ejecuciones a la vez) y avisa una vez, aunque se haya llegado al
+   tope. Lo que no es de un chollo (resumen semanal) no caduca.
 3. Pide a la pasarela (`http://buenchollo-whatsapp:3000/send`, red interna, `WHATSAPP_GATEWAY_TOKEN`) que la publique.
    La pasarela solo responde 200 cuando **WhatsApp acusa recibo** del mensaje (no basta con escribirlo en el socket).
    Respuestas de la pasarela y qué hace el job:
@@ -110,7 +112,7 @@ ese dispositivo). Si se cierra la sesión desde el móvil, la pasarela la borra,
 ## Operación
 
 - **Apagar**: `WHATSAPP_ENABLED=false` y `$DC up -d --force-recreate buenchollo-scheduler`. Lo pendiente se queda en
-  la cola (caduca a las 12 h).
+  la cola (se descarta si el chollo caduca mientras tanto).
 - **Estado y cola**: `GET /v1/whatsapp/status`; tabla `whatsapp_posts` (`pending`/`published`/`error`, `last_error`).
 - **Desvincular**: desde el móvil (*Dispositivos vinculados* → cerrar sesión) o borrar `whatsapp-gateway/data/auth`
   con el contenedor parado.

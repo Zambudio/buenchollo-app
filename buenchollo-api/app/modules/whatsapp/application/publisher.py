@@ -7,7 +7,7 @@ Ritmo, para que el Canal se comporte como una persona y no como un bot:
   · como mucho `WHATSAPP_DAILY_LIMIT` al día (hora de Madrid);
   · cada post espera además un margen aleatorio tras salir en Telegram (cola).
 Lo que no cabe espera al siguiente hueco; con cola acumulada sale primero lo más
-reciente, y lo que lleva 12 h esperando se descarta (todo de una vez) y se avisa.
+reciente. Lo que es de un chollo ya caducado no se publica: se descarta y se avisa.
 
 Fallos:
   · pasarela caída, WhatsApp sin vincular o mala configuración (token, Canal,
@@ -43,10 +43,9 @@ logger = logging.getLogger(__name__)
 MADRID = ZoneInfo("Europe/Madrid")
 MAX_ATTEMPTS = 5
 TEXT_ONLY_FROM_ATTEMPT = 2  # tras 2 fallos con imagen, se publica solo el texto
-MAX_AGE = timedelta(hours=12)
 ALERT_EVERY = timedelta(hours=6)
 ADMIN_ROLES = {"OWNER", "ADMIN"}
-EXPIRED = "Caducada: no hubo hueco ni conexión en 12 h"
+EXPIRED = "Caducada: el chollo ya no está en oferta"
 
 _JID = re.compile(r"^\d+@newsletter$")
 
@@ -55,6 +54,10 @@ _JID = re.compile(r"^\d+@newsletter$")
 _resolved_jid: dict[str, tuple[str, datetime]] = {}
 ROLE_RECHECK = timedelta(hours=6)
 _last_alert: dict[str, datetime] = {}
+
+
+def _first_line(text: str) -> str:
+    return text.split("\n", 1)[0].replace("*", "")[:100]
 
 
 def _aware(moment: datetime) -> datetime:
@@ -102,10 +105,10 @@ class WhatsAppPublisher:
             return 0
         now = now or datetime.now(timezone.utc)
 
-        stale = await self.repo.stale_pending(now - MAX_AGE)
-        if stale:
-            await self._expire(stale)
-            await self.session.commit()
+        discarded = await self.repo.discard_expired(now, EXPIRED)
+        await self.session.commit()
+        if discarded:
+            await self._report_expired(discarded)
 
         last = await self.repo.last_published_at()
         if last and now - _aware(last) < timedelta(minutes=max(0, self.settings.whatsapp_min_interval_minutes)):
@@ -113,7 +116,7 @@ class WhatsAppPublisher:
         if await self.repo.published_since(start_of_day(now)) >= self.settings.whatsapp_daily_limit:
             return 0
 
-        post = await self.repo.next_due(now, now - MAX_AGE)
+        post = await self.repo.next_due(now)
         if post is None:
             await self.session.commit()
             return 0
@@ -220,7 +223,7 @@ class WhatsAppPublisher:
 
     @staticmethod
     def _title(post: WhatsAppPost) -> str:
-        return post.text.split("\n", 1)[0].replace("*", "")[:100]
+        return _first_line(post.text)
 
     @staticmethod
     def _published(post: WhatsAppPost, message_id: str | None, now: datetime) -> None:
@@ -238,15 +241,12 @@ class WhatsAppPublisher:
             f"⚠️ No se pudo publicar en el Canal de WhatsApp: {self._title(post)}. {(post.last_error or '')[:200]}"
         )
 
-    async def _expire(self, posts: list[WhatsAppPost]) -> None:
-        """Descarta las caducadas sin publicarlas, con un solo aviso para todas."""
-        for post in posts:
-            post.status = POST_ERROR
-            post.image = None
-            post.last_error = post.last_error or EXPIRED
-            logger.error("WhatsApp: publicación %s descartada: %s", post.id, post.last_error)
-        titles = "; ".join(self._title(post) for post in posts[:10])
-        more = f" y {len(posts) - 10} más" if len(posts) > 10 else ""
+    async def _report_expired(self, discarded: list[tuple[str, str]]) -> None:
+        """Un solo aviso para las descartadas (ya guardadas) en este paso."""
+        for post_id, _ in discarded:
+            logger.error("WhatsApp: publicación %s descartada: %s", post_id, EXPIRED)
+        titles = "; ".join(_first_line(text) for _, text in discarded[:10])
+        more = f" y {len(discarded) - 10} más" if len(discarded) > 10 else ""
         await self._notify(f"⚠️ No se publicaron en el Canal de WhatsApp ({EXPIRED}): {titles}{more}.")
 
     async def _notify(self, text: str) -> None:
