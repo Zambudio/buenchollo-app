@@ -127,7 +127,7 @@ de los identificadores seudónimos, no descifra datos anteriores.
 | `WHATSAPP_CHANNEL` | Enlace de invitación del Canal o su JID (`…@newsletter`) |
 | `WHATSAPP_CHANNELS` | Canales de Telegram cuyos chollos van también al Canal: `main`, `admin` o ambos |
 | `WHATSAPP_MIN_INTERVAL_MINUTES` | Minutos mínimos entre dos publicaciones (`20`) |
-| `WHATSAPP_DAILY_LIMIT` | Máximo de publicaciones al día, hora de Madrid (`15`) |
+| `WHATSAPP_DAILY_LIMIT` | Máximo de publicaciones al día, hora de Madrid (`15` por defecto; `48` en producción desde el 2026-12-05) |
 | `WHATSAPP_PAIRING_PHONE` | Opcional: vincular con número de teléfono en vez de QR |
 
 **Facebook** ([ADR-025](../adr/ADR-025-publicacion-pagina-facebook.md), guía [`FACEBOOK.md`](../guides/FACEBOOK.md)):

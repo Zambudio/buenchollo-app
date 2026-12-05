@@ -28,6 +28,10 @@ _Evitar_: Borrador, a secas, cuando se hable de este caso.
 Publicación futura de un chollo, con fecha, canal de Telegram y contenido editable antes de ejecutarse. Un chollo tiene como mucho una pendiente. Si el chollo ya está publicado, programarlo de nuevo no lo saca de la web: solo lo relanza a las redes y renueva su fecha de publicación.
 _Evitar_: Tarea programada, cron, anuncio programado.
 
+**Cola del Canal de WhatsApp**:
+Chollos difundidos en Telegram que esperan su turno para salir en el Canal de WhatsApp, que publica a ritmo de persona (uno cada 20 min como mínimo y un tope diario). Si se acumulan, sale primero el más reciente. Un chollo que pasa a «Sin oferta» o cuya fecha de fin ya pasó mientras espera no se publica: se descarta y se avisa al canal Admin. Lo que no es de un chollo, como el resumen semanal, no se descarta.
+_Evitar_: Cola de Telegram, programación.
+
 **Tarea programada**:
 Proceso recurrente de mantenimiento, como la revisión periódica de precios. No representa una publicación pendiente.
 _Evitar_: Publicación programada, cron cuando se hable del concepto funcional.

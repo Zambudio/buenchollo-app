@@ -89,6 +89,7 @@ La sesión vinculada (`whatsapp-gateway/data/auth`) equivale a tener WhatsApp ab
    WHATSAPP_GATEWAY_TOKEN=<aleatorio, ≥ 24 caracteres: python -c "import secrets;print(secrets.token_urlsafe(32))">
    WHATSAPP_CHANNEL=https://whatsapp.com/channel/0029VbD7ZIt4dTnQlrLmfs0Y
    WHATSAPP_CHANNELS=main,admin
+   WHATSAPP_DAILY_LIMIT=48
    # Opcional: vincular con número en vez de QR (con prefijo, sin «+»)
    # WHATSAPP_PAIRING_PHONE=34600000000
    ```
@@ -123,7 +124,7 @@ ese dispositivo). Si se cierra la sesión desde el móvil, la pasarela la borra,
 ## Riesgos asumidos
 
 - **No es una API oficial**: WhatsApp puede limitar o bloquear cuentas que automatizan. Se reduce con un uso como
-  el de una persona (≤ 15 al día, ≥ 20 min entre publicaciones, margen aleatorio, solo el propio Canal, sin
+  el de una persona (tope diario, 48 en producción, ≥ 20 min entre publicaciones, margen aleatorio, solo el propio Canal, sin
   mensajes a contactos) y con una sola sesión estable (no se vincula y desvincula a menudo). Si WhatsApp avisa o
   bloquea, apagar con `WHATSAPP_ENABLED=false` y volver a la copia manual desde el canal Admin.
 - **Dependencia de una librería no oficial** (Baileys, versión fijada): puede romperse con cambios de WhatsApp.

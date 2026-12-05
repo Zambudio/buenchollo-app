@@ -28,7 +28,7 @@ HTTP mínima en la red interna de Docker (`/status`, `/channel`, `/send`, con to
 en un módulo `whatsapp`, igual que Instagram: suscriptor de `DealPostPublished` → cola `whatsapp_posts` → job del
 scheduler cada minuto.
 
-- **Ritmo de persona**: una publicación por paso como mucho, ≥ 20 min entre dos, ≤ 15 al día, margen aleatorio de
+- **Ritmo de persona**: una publicación por paso como mucho, ≥ 20 min entre dos, ≤ 15 al día (48 en producción desde el 2026-12-05, ver `PROJECT_STATUS.md`), margen aleatorio de
   45-180 s tras Telegram, nada de mensajes a contactos. Configurable (`WHATSAPP_MIN_INTERVAL_MINUTES`,
   `WHATSAPP_DAILY_LIMIT`).
 - **Imágenes**: Baileys aún sube las de Canales por la ruta de chats y no se ven (issue #2199). La pasarela lo hace
