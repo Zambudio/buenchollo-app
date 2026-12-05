@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.deals.domain.models import Deal
 from app.modules.whatsapp.domain.models import POST_ERROR, POST_PENDING, POST_PUBLISHED, WhatsAppPost
 
 
@@ -42,18 +43,35 @@ class WhatsAppRepository:
         return rows.first() is not None
 
     async def next_due(self, now: datetime) -> WhatsAppPost | None:
-        """La pendiente más antigua que ya puede salir, bloqueada (SKIP LOCKED)."""
+        """La pendiente más reciente que ya puede salir y cuyo chollo no ha
+        caducado, bloqueada (SKIP LOCKED). Con cola acumulada sale primero lo
+        último publicado en Telegram."""
         rows = await self.session.execute(
             select(WhatsAppPost)
             .where(
                 WhatsAppPost.status == POST_PENDING,
                 or_(WhatsAppPost.not_before.is_(None), WhatsAppPost.not_before <= now),
+                or_(WhatsAppPost.deal_id.is_(None), WhatsAppPost.deal_id.not_in(_expired_deal_ids(now))),
             )
-            .order_by(WhatsAppPost.created_at)
+            .order_by(WhatsAppPost.created_at.desc())
             .limit(1)
             .with_for_update(skip_locked=True)
         )
         return rows.scalar_one_or_none()
+
+    async def discard_expired(self, now: datetime, reason: str) -> list[tuple[str, str]]:
+        """Pasa a `error` las pendientes cuyo chollo ya caducó, en una sola
+        sentencia: (id, texto) de las descartadas. Si otra ejecución las está
+        descartando a la vez, esta espera a su bloqueo y, al ver que ya no
+        están pendientes, no las devuelve: cada una se descarta (y avisa) una vez."""
+        rows = await self.session.execute(
+            update(WhatsAppPost)
+            .where(WhatsAppPost.status == POST_PENDING, WhatsAppPost.deal_id.in_(_expired_deal_ids(now)))
+            .values(status=POST_ERROR, image=None, last_error=func.coalesce(WhatsAppPost.last_error, reason))
+            .returning(WhatsAppPost.id, WhatsAppPost.text)
+            .execution_options(synchronize_session=False)
+        )
+        return [(str(post_id), text) for post_id, text in rows]
 
     async def last_published_at(self) -> datetime | None:
         rows = await self.session.execute(
@@ -74,3 +92,9 @@ class WhatsAppRepository:
     async def recent(self, limit: int = 10) -> list[WhatsAppPost]:
         rows = await self.session.execute(select(WhatsAppPost).order_by(WhatsAppPost.created_at.desc()).limit(limit))
         return list(rows.scalars())
+
+
+def _expired_deal_ids(now: datetime):
+    """Chollos caducados: marcados `expired` o con `expires_at` ya pasado
+    (aunque el job de caducidad aún no los haya marcado)."""
+    return select(Deal.id).where(or_(Deal.status == "expired", Deal.expires_at <= now))

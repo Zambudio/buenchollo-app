@@ -37,8 +37,12 @@ sin navegador. Solo publica en el Canal: no lee ni contesta chats.
    transacción de Telegram.
 2. El job `publish_whatsapp_queue` (scheduler, cada minuto) publica **como mucho una** por paso y solo si:
    - han pasado `WHATSAPP_MIN_INTERVAL_MINUTES` (20) desde la anterior, y
-   - hoy (hora de Madrid) no se ha llegado a `WHATSAPP_DAILY_LIMIT` (15).
-   Lo que no cabe espera al siguiente hueco; a las 12 h se descarta y se avisa.
+   - hoy (hora de Madrid) no se ha llegado a `WHATSAPP_DAILY_LIMIT` (15 por defecto; 48 en producción desde el
+     2026-12-05, para que el tope no corte la publicación de un día normal).
+   Lo que no cabe espera al siguiente hueco. Con cola acumulada sale primero **lo más reciente**. Lo que es de un
+   chollo ya caducado (`status = expired` o `expires_at` pasado) no se publica: cada paso lo pasa a `error` en una sola
+   sentencia (`UPDATE … RETURNING`, segura con dos ejecuciones a la vez) y avisa una vez, aunque se haya llegado al
+   tope. Lo que no es de un chollo (resumen semanal) no caduca.
 3. Pide a la pasarela (`http://buenchollo-whatsapp:3000/send`, red interna, `WHATSAPP_GATEWAY_TOKEN`) que la publique.
    La pasarela solo responde 200 cuando **WhatsApp acusa recibo** del mensaje (no basta con escribirlo en el socket).
    Respuestas de la pasarela y qué hace el job:
@@ -54,7 +58,7 @@ sin navegador. Solo publica en el Canal: no lee ni contesta chats.
 4. El Canal (`WHATSAPP_CHANNEL`, JID o enlace) y el rol de la cuenta (propietaria o administradora) se comprueban al
    empezar y cada 6 h. Si no se encuentra o la cuenta no lo administra: no publica, no gasta intentos y avisa.
 
-Ritmo real: ~10 al día, una por hora. Con los límites por defecto nunca salen dos seguidas en menos de 20 min.
+Ritmo real: una por chollo (hoy, hasta ~25 al día). Nunca salen dos seguidas en menos de 20 min.
 
 ### Imágenes en Canales
 
@@ -85,6 +89,7 @@ La sesión vinculada (`whatsapp-gateway/data/auth`) equivale a tener WhatsApp ab
    WHATSAPP_GATEWAY_TOKEN=<aleatorio, ≥ 24 caracteres: python -c "import secrets;print(secrets.token_urlsafe(32))">
    WHATSAPP_CHANNEL=https://whatsapp.com/channel/0029VbD7ZIt4dTnQlrLmfs0Y
    WHATSAPP_CHANNELS=main,admin
+   WHATSAPP_DAILY_LIMIT=48
    # Opcional: vincular con número en vez de QR (con prefijo, sin «+»)
    # WHATSAPP_PAIRING_PHONE=34600000000
    ```
@@ -108,7 +113,7 @@ ese dispositivo). Si se cierra la sesión desde el móvil, la pasarela la borra,
 ## Operación
 
 - **Apagar**: `WHATSAPP_ENABLED=false` y `$DC up -d --force-recreate buenchollo-scheduler`. Lo pendiente se queda en
-  la cola (caduca a las 12 h).
+  la cola (se descarta si el chollo caduca mientras tanto).
 - **Estado y cola**: `GET /v1/whatsapp/status`; tabla `whatsapp_posts` (`pending`/`published`/`error`, `last_error`).
 - **Desvincular**: desde el móvil (*Dispositivos vinculados* → cerrar sesión) o borrar `whatsapp-gateway/data/auth`
   con el contenedor parado.
@@ -119,7 +124,7 @@ ese dispositivo). Si se cierra la sesión desde el móvil, la pasarela la borra,
 ## Riesgos asumidos
 
 - **No es una API oficial**: WhatsApp puede limitar o bloquear cuentas que automatizan. Se reduce con un uso como
-  el de una persona (≤ 15 al día, ≥ 20 min entre publicaciones, margen aleatorio, solo el propio Canal, sin
+  el de una persona (tope diario, 48 en producción, ≥ 20 min entre publicaciones, margen aleatorio, solo el propio Canal, sin
   mensajes a contactos) y con una sola sesión estable (no se vincula y desvincula a menudo). Si WhatsApp avisa o
   bloquea, apagar con `WHATSAPP_ENABLED=false` y volver a la copia manual desde el canal Admin.
 - **Dependencia de una librería no oficial** (Baileys, versión fijada): puede romperse con cambios de WhatsApp.
