@@ -1,5 +1,6 @@
 """Publicación automática en el Canal de WhatsApp (módulo `whatsapp`)."""
 
+import asyncio
 import io
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
@@ -235,10 +236,11 @@ def test_cliente_503_es_sin_conexion_y_500_o_400_son_intentos():
 # ── Job de publicación ───────────────────────────────────────────────────────
 
 class _Repo:
-    def __init__(self, posts=(), last=None, today=0):
+    def __init__(self, posts=(), last=None, today=0, expired_deals=()):
         self.posts = list(posts)
         self.last = last
         self.today = today
+        self.expired_deals = set(expired_deals)
 
     async def last_published_at(self):
         return self.last
@@ -247,8 +249,21 @@ class _Repo:
         return self.today
 
     async def next_due(self, now):
-        due = [p for p in self.posts if p.status == "pending" and (p.not_before is None or p.not_before <= now)]
-        return due[0] if due else None
+        due = [
+            p for p in self.posts
+            if p.status == "pending" and p.deal_id not in self.expired_deals
+            and (p.not_before is None or p.not_before <= now)
+        ]
+        return max(due, key=lambda p: p.created_at) if due else None
+
+    async def discard_expired(self, now, reason):
+        """Como el UPDATE ... RETURNING: solo devuelve las que pasa de pendiente a error."""
+        discarded = []
+        for p in self.posts:
+            if p.status == "pending" and p.deal_id in self.expired_deals:
+                p.status, p.image, p.last_error = "error", None, p.last_error or reason
+                discarded.append((p.id, p.text))
+        return discarded
 
 
 class _Session:
@@ -324,11 +339,28 @@ async def test_respeta_el_intervalo_minimo_y_el_tope_diario():
 
 @pytest.mark.asyncio
 async def test_una_sola_publicacion_por_paso():
-    posts = [_post(id="p1"), _post(id="p2")]
+    posts = [_post(id="p1", created_at=NOW - timedelta(minutes=6)), _post(id="p2")]
     client = _Client()
     publisher, _ = _publisher(_Repo(posts), client)
     assert await publisher.run(NOW) == 1
-    assert [p.status for p in posts] == ["published", "pending"]
+    assert [p.status for p in posts] == ["pending", "published"]
+
+
+@pytest.mark.asyncio
+async def test_con_cola_acumulada_sale_primero_la_mas_reciente():
+    posts = [
+        _post(id="vieja", text="vieja", created_at=NOW - timedelta(hours=5)),
+        _post(id="nueva", text="nueva", created_at=NOW - timedelta(minutes=5)),
+        _post(id="media", text="media", created_at=NOW - timedelta(hours=2)),
+    ]
+    client = _Client()
+    repo = _Repo(posts)
+    sent = []
+    for minutes in (0, 20, 40):
+        publisher, _ = _publisher(repo, client)
+        assert await publisher.run(NOW + timedelta(minutes=minutes)) == 1
+        sent.append(client.sent[-1][1])
+    assert sent == ["nueva", "media", "vieja"]
 
 
 @pytest.mark.asyncio
@@ -397,12 +429,79 @@ async def test_sin_confirmacion_se_da_por_publicada_y_no_se_repite():
 
 
 @pytest.mark.asyncio
-async def test_caducada_a_las_12_horas():
-    post = _post(created_at=NOW - timedelta(hours=13))
+async def test_no_publica_un_chollo_caducado_y_avisa():
+    post = _post(deal_id="d-caducado")
     client = _Client()
-    publisher, notices = _publisher(_Repo([post]), client)
-    await publisher.run(NOW)
+    publisher, notices = _publisher(_Repo([post], expired_deals={"d-caducado"}), client)
+    assert await publisher.run(NOW) == 0
     assert post.status == "error" and post.image is None and client.sent == [] and len(notices) == 1
+    assert post.last_error == pub.EXPIRED
+
+
+@pytest.mark.asyncio
+async def test_sin_corte_por_antiguedad_lo_vigente_sale_aunque_lleve_horas():
+    post = _post(deal_id="d-vigente", created_at=NOW - timedelta(hours=30))
+    client = _Client()
+    publisher, notices = _publisher(_Repo([post], expired_deals={"otro"}), client)
+    assert await publisher.run(NOW) == 1
+    assert post.status == "published" and notices == []
+
+
+@pytest.mark.asyncio
+async def test_las_caducadas_se_descartan_juntas_y_sale_una_vigente():
+    old = [_post(id=f"old{i}", deal_id=f"d{i}", text=f"🔥 *Vieja {i}*") for i in range(3)]
+    fresh = _post(id="fresh", deal_id="ok", text="🔥 *Nueva*", created_at=NOW - timedelta(minutes=30))
+    client = _Client()
+    session = _Session()
+    notices = []
+    repo = _Repo([*old, fresh], expired_deals={"d0", "d1", "d2"})
+    publisher = pub.WhatsAppPublisher(session, repo, _settings(), client=client, notify=notices.append)
+
+    assert await publisher.run(NOW) == 1
+
+    assert [p.status for p in old] == ["error"] * 3 and fresh.status == "published"
+    assert [text for _, text, _, _ in client.sent] == ["🔥 *Nueva*"]
+    assert len(notices) == 1 and all(f"Vieja {i}" in notices[0] for i in range(3))
+
+
+@pytest.mark.asyncio
+async def test_el_descarte_se_guarda_antes_de_avisar_y_aunque_se_haya_llegado_al_tope():
+    post = _post(deal_id="d-caducado")
+    session = _Session()
+    order = []
+    session.commit = AsyncMock(side_effect=lambda: order.append("commit"))
+    publisher = pub.WhatsAppPublisher(
+        session, _Repo([post], today=15, expired_deals={"d-caducado"}), _settings(), client=_Client(),
+        notify=lambda text: order.append("aviso"),
+    )
+    assert await publisher.run(NOW) == 0
+    assert post.status == "error" and order == ["commit", "aviso"]
+
+
+@pytest.mark.asyncio
+async def test_dos_ejecuciones_concurrentes_descartan_y_avisan_una_sola_vez():
+    post = _post(deal_id="d-caducado")
+    repo = _Repo([post], today=15, expired_deals={"d-caducado"})
+    notices = []
+    publishers = [
+        pub.WhatsAppPublisher(_Session(), repo, _settings(), client=_Client(), notify=notices.append) for _ in range(2)
+    ]
+    await asyncio.gather(*(p.run(NOW) for p in publishers))
+    assert post.status == "error" and len(notices) == 1
+
+
+@pytest.mark.asyncio
+async def test_si_falla_el_commit_del_descarte_no_avisa():
+    post = _post(deal_id="d-caducado")
+    session = _Session()
+    session.commit = AsyncMock(side_effect=RuntimeError("bd caída"))
+    notices = []
+    publisher = pub.WhatsAppPublisher(
+        session, _Repo([post], expired_deals={"d-caducado"}), _settings(), client=_Client(), notify=notices.append
+    )
+    with pytest.raises(RuntimeError):
+        await publisher.run(NOW)
+    assert notices == []
 
 
 @pytest.mark.asyncio
