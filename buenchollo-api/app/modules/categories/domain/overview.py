@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from app.modules.categories.domain.covers import effective_cover
+from app.modules.categories.domain.covers import effective_cover, is_manual_cover
 
 
 @dataclass(frozen=True)
@@ -54,6 +54,8 @@ class CategoryOverview:
     active_count: int
     max_discount: int | None
     top_deals: list[OverviewDeal] = field(default_factory=list)
+    # La web la pone delante del abanico de chollos para que se vea siempre.
+    cover_is_manual: bool = False
 
 
 def build_overview(
@@ -84,6 +86,7 @@ def build_overview(
                 active_count=category_stats.active_count,
                 max_discount=category_stats.max_discount,
                 top_deals=deals,
+                cover_is_manual=is_manual_cover(category.cover_image_url, category.cover_source),
             )
         )
     return result

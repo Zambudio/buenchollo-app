@@ -46,6 +46,16 @@ def test_la_manual_no_la_toca_el_refresco():
     assert plan.updates == []
 
 
+def test_la_manual_gana_al_chollo_activo_y_al_historial_en_el_refresco():
+    plan = plan_covers(
+        [_state("a", cover="mia.webp", source="manual")],
+        {"a": "chollo-activo.jpg"},
+        {"a": "historico.jpg"},
+    )
+    assert plan.updates == []
+    assert plan.missing == []
+
+
 def test_sin_foto_usa_el_ultimo_chollo_y_si_no_hay_queda_pendiente():
     plan = plan_covers([_state("a"), _state("b")], {}, {"a": "historico.jpg"})
     assert [(u.category_id, u.image_url) for u in plan.updates] == [("a", "historico.jpg")]
@@ -117,6 +127,16 @@ async def test_refresh_aplica_chollos_y_busca_en_amazon_las_que_faltan():
     }
     assert finder.queries == ["Drones", "Drones Foto"]
     assert (result.from_deals, result.from_amazon, result.still_missing) == (1, 1, [])
+
+
+@pytest.mark.asyncio
+async def test_refresh_no_toca_la_manual_aunque_haya_chollo_activo():
+    repo = FakeRepo([_state("a", cover="mia.webp", source="manual", slug="a")], best={"a": "chollo.jpg"})
+    finder = FakeFinder({})
+    result = await CategoryCoverService(repo, finder, FakeStore(), pause_seconds=0).refresh()
+    assert repo.saved == {}
+    assert finder.queries == []
+    assert (result.from_deals, result.from_amazon, result.still_missing) == (0, 0, [])
 
 
 @pytest.mark.asyncio

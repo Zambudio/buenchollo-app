@@ -58,7 +58,7 @@ def plan_covers(
     updates: list[CoverUpdate] = []
     missing: list[CoverState] = []
     for category in categories:
-        if category.cover_source == "manual" and category.cover_image_url:
+        if is_manual_cover(category.cover_image_url, category.cover_source):
             continue
         active_image = best_active.get(category.id)
         if active_image:
@@ -75,11 +75,17 @@ def plan_covers(
     return CoverPlan(updates=updates, missing=missing)
 
 
+def is_manual_cover(cover_image_url: str | None, cover_source: str | None) -> bool:
+    """La fijó el administrador: gana a cualquier foto de chollo hasta que se
+    vuelve a «automática»."""
+    return cover_source == "manual" and bool(cover_image_url)
+
+
 def effective_cover(cover_image_url: str | None, cover_source: str | None, best_active: str | None) -> str | None:
     """Foto que se muestra ahora: la manual manda; si no, la del mejor chollo
     activo (aunque el refresco periódico aún no la haya guardado) y, si no hay
     chollos, la guardada."""
-    if cover_source == "manual" and cover_image_url:
+    if is_manual_cover(cover_image_url, cover_source):
         return cover_image_url
     return best_active or cover_image_url
 

@@ -50,6 +50,8 @@ export interface CategoryOverview {
   display_order: number;
   intro: string | null;
   cover_image_url: string | null;
+  /** Portada fijada en el panel: manda sobre las fotos de los chollos. */
+  cover_is_manual?: boolean;
   active_count: number;
   max_discount: number | null;
   top_deals: OverviewDeal[];

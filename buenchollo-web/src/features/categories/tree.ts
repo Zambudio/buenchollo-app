@@ -43,13 +43,16 @@ export function findCategory(tree: CategoryNode[], slug: string): CategoryLookup
   return null;
 }
 
-/** Fotos del abanico: las de sus mejores chollos (hasta 3) o, sin chollos, su portada. */
+/** Fotos del abanico: las de sus mejores chollos (hasta 3) o, sin chollos, su
+ *  portada. Una portada manual va siempre delante (es la carta de encima). */
 export function fanImages(node: CategoryNode): string[] {
-  const images = node.top_deals
+  const deals = node.top_deals
     .map((deal) => deal.image_url)
-    .filter((url): url is string => Boolean(url))
-    .slice(0, 3);
-  if (images.length) return images;
+    .filter((url): url is string => Boolean(url));
+  if (node.cover_is_manual && node.photo) {
+    return [node.photo, ...deals.filter((url) => url !== node.photo)].slice(0, 3);
+  }
+  if (deals.length) return deals.slice(0, 3);
   return node.photo ? [node.photo] : [];
 }
 

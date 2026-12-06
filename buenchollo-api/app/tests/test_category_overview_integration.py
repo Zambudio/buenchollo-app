@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import get_settings
+from app.modules.categories.application.cover_service import CategoryCoverService
 from app.modules.categories.application.overview_service import CategoryOverviewService
 from app.modules.categories.infrastructure.repository import CategoryRepository
 
@@ -118,3 +119,32 @@ async def test_imagenes_para_las_portadas(session):
     await repo.set_cover(child, latest[child], "deal")
     states = {s.id: s for s in await repo.cover_states()}
     assert (states[child].cover_source, states[child].parent_name) == ("deal", "Fixture redes")
+
+
+async def test_portada_manual_gana_al_chollo_activo_en_refresco_y_resumen(session):
+    category = await _category(session, "Fixture manual")
+    await _deal(session, category, None, discount=70, image="chollo-activo")
+    repo = CategoryRepository(session)
+    manual = "https://x.supabase.co/storage/v1/object/public/deal-images/mia.webp"
+    await repo.set_cover(category, manual, "manual")
+
+    # Solo esta categoría: el resto de la BD no debe entrar en el refresco.
+    class OnlyFixture(CategoryRepository):
+        async def cover_states(self):
+            return [s for s in await super().cover_states() if s.id == category]
+
+    await CategoryCoverService(OnlyFixture(session), pause_seconds=0).refresh()
+    states = {s.id: s for s in await repo.cover_states()}
+    assert (states[category].cover_image_url, states[category].cover_source) == (manual, "manual")
+
+    overview = {c.id: c for c in await CategoryOverviewService(repo).get()}
+    assert overview[category].cover_image_url == manual
+    assert overview[category].cover_is_manual is True
+    assert overview[category].top_deals[0].image_url.endswith("/chollo-activo.jpg")
+
+    # «Volver a automática»: el siguiente refresco pone la del chollo activo.
+    await repo.set_cover(category, manual, None)
+    await CategoryCoverService(OnlyFixture(session), pause_seconds=0).refresh()
+    states = {s.id: s for s in await repo.cover_states()}
+    assert states[category].cover_source == "deal"
+    assert states[category].cover_image_url.endswith("/chollo-activo.jpg")

@@ -83,4 +83,17 @@ describe("fanImages", () => {
     const [empty] = buildCategoryTree([row({ id: "b", cover_image_url: "c.jpg" })]);
     expect(fanImages(empty!)).toEqual(["c.jpg"]);
   });
+
+  it("la portada manual va delante aunque haya chollos activos", () => {
+    const [node] = buildCategoryTree([
+      row({
+        id: "a",
+        cover_image_url: "mia.webp",
+        cover_is_manual: true,
+        top_deals: [deal("1", "1.jpg"), deal("2", "2.jpg"), deal("3", "3.jpg")],
+      }),
+    ]);
+    expect(node!.photo).toBe("mia.webp");
+    expect(fanImages(node!)).toEqual(["mia.webp", "1.jpg", "2.jpg"]);
+  });
 });

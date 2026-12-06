@@ -35,9 +35,21 @@ def test_build_overview_une_contadores_vitrina_y_portada():
     assert altavoces.intro is None
 
 
-def test_build_overview_respeta_la_portada_manual():
-    [audio] = build_overview([_row("audio", cover="mia.webp", source="manual")], {}, [_deal("audio", "a")])
+def test_build_overview_respeta_la_portada_manual_con_chollo_activo():
+    [audio] = build_overview(
+        [_row("audio", cover="mia.webp", source="manual")],
+        {"audio": CategoryStats(1, 50)},
+        [_deal("audio", "a", image="chollo.jpg", discount=50)],
+    )
     assert audio.cover_image_url == "mia.webp"
+    assert audio.cover_is_manual is True
+    # La vitrina sigue con sus chollos; la portada manual va aparte.
+    assert [d.image_url for d in audio.top_deals] == ["chollo.jpg"]
+
+
+def test_build_overview_automatica_no_es_manual():
+    [audio] = build_overview([_row("audio", cover="vieja.jpg", source="deal")], {}, [_deal("audio", "a")])
+    assert (audio.cover_image_url, audio.cover_is_manual) == ("img.jpg", False)
 
 
 class FakeOverviewRepo:
@@ -85,6 +97,7 @@ def test_endpoint_overview_devuelve_el_contrato_y_cache_publica(client):
         "display_order": 0,
         "intro": None,
         "cover_image_url": "img.jpg",
+        "cover_is_manual": False,
         "active_count": 1,
         "max_discount": 50,
         "top_deals": [

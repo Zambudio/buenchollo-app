@@ -30,7 +30,9 @@ pegatina del mayor descuento y la estantería de subcategorías.
    - Las que siguen sin foto buscan un producto en Amazon (Creators API `searchItems`, 1 búsqueda/s por el límite de
      1 TPS), descargan la imagen solo de las CDN de Amazon, la convierten a WebP y la suben a
      `deal-images/categories/`.
-   - Desde el panel se fija a mano (URL https o imagen subida a Storage) y gana hasta que se vuelve a «automática».
+   - Desde el panel se fija a mano (URL https o imagen subida a Storage) y **gana siempre** hasta que se vuelve a
+     «automática»: el refresco no la toca aunque haya chollos activos, el resumen la devuelve como portada
+     (`cover_is_manual: true`) y la web la pone delante del abanico de chollos.
    - El resumen muestra en vivo la foto del mejor chollo activo salvo portada manual; la web aún resuelve una cadena de
      respaldo (la suya → la del padre → la de su primera subcategoría) para que ninguna quede sin imagen.
 4. **Intro SEO editable** en `categories.description`: la migración da una propia a las 91 categorías y
