@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-06** (categorías en «pasillos»: TD-68 y TD-69). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-70). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -120,6 +120,14 @@
   sin chollos recibe portada de Amazon (`deal-images/categories/`) y después la sustituye
   la de un chollo, el fichero anterior queda huérfano. Volumen pequeño (solo categorías que
   nunca tuvieron chollos); limpiar a mano o al sustituir.
+- **TD-70 — El límite de 1 búsqueda/s de Amazon es por proceso.** El refresco de portadas
+  espera `AMAZON_PAUSE_SECONDS` (1,2 s) entre búsquedas, pero esa pausa vive en cada proceso:
+  el job horario corre en `buenchollo-scheduler` y «Actualizar portadas» del panel en
+  `buenchollo-api`. Si coinciden, juntos pueden superar el 1 TPS de la Creators API y recibir
+  429 (las categorías afectadas quedan en `still_missing` hasta el siguiente refresco; no se
+  pierde nada). Riesgo bajo: solo buscan en Amazon las categorías que nunca tuvieron foto.
+  Opciones: un `pg_advisory_lock` alrededor del refresco o que el panel solo encole el job
+  del scheduler. Detectado en la revisión de Codex del PR #144.
 
 ## 🟠 Media — redes de afiliación (Awin / Tradedoubler, 2026-11-08)
 

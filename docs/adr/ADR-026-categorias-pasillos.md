@@ -33,6 +33,8 @@ pegatina del mayor descuento y la estantería de subcategorías.
    - Desde el panel se fija a mano (URL https o imagen subida a Storage) y **gana siempre** hasta que se vuelve a
      «automática»: el refresco no la toca aunque haya chollos activos, el resumen la devuelve como portada
      (`cover_is_manual: true`) y la web la pone delante del abanico de chollos.
+   - El refresco guarda con `set_auto_cover`, un `UPDATE` condicionado a que la portada no sea manual, así que tampoco
+     pisa una manual fijada desde el panel mientras el refresco estaba en marcha.
    - El resumen muestra en vivo la foto del mejor chollo activo salvo portada manual; la web aún resuelve una cadena de
      respaldo (la suya → la del padre → la de su primera subcategoría) para que ninguna quede sin imagen.
 4. **Intro SEO editable** en `categories.description`: la migración da una propia a las 91 categorías y
