@@ -81,6 +81,7 @@ _AUTH_ENDPOINTS: dict[str, str] = {
 }
 
 ITEMS_ENDPOINT = "https://creatorsapi.amazon/catalog/v1/getItems"
+SEARCH_ENDPOINT = "https://creatorsapi.amazon/catalog/v1/searchItems"
 
 # Límite documentado de GetItems en PA-API 5 (este Creators API lo hereda):
 # máximo de ASIN por petición. El caller (p.ej. PriceCheckHandler) es quien
@@ -247,6 +248,39 @@ class AmazonProductClient:
                 "Amazon devolvió una respuesta sin productos ni errores por producto"
             )
         return results
+
+    def search_image_url(self, keywords: str) -> str | None:
+        """Imagen principal del primer resultado con foto de una búsqueda en
+        amazon.es (SearchItems). Sirve para dar foto a una categoría que nunca
+        ha tenido chollos; `None` si no hay resultados."""
+        if not self.settings.amazon_client_id or not self.settings.amazon_client_secret:
+            raise ProductProviderUnavailableError("Faltan credenciales de Amazon en variables de entorno.")
+        payload = {
+            "partnerTag": self.settings.amazon_affiliate_tag,
+            "keywords": keywords,
+            "searchIndex": "All",
+            "itemCount": 5,
+            "resources": ["images.primary.large", "itemInfo.title"],
+            "languagesOfPreference": ["es_ES"],
+        }
+        headers = {
+            "Authorization": f"Bearer {self._get_token()}",
+            "x-marketplace": "www.amazon.es",
+            "Content-Type": "application/json",
+        }
+        try:
+            resp = requests.post(SEARCH_ENDPOINT, json=payload, headers=headers, timeout=20)
+        except requests.RequestException as exc:
+            raise ProductProviderUnavailableError(f"Error llamando Amazon API: {exc}") from exc
+        if resp.status_code != 200:
+            logger.error("Amazon SearchItems error %s: %s", resp.status_code, resp.text[:300])
+            raise ProductProviderUnavailableError(f"Amazon rechazó la búsqueda ({resp.status_code})")
+        items = _j(resp.json(), "searchResult", "items", default=[]) or []
+        for item in items:
+            url = _j(item, "images", "primary", "large", "url")
+            if url and _is_allowed_host(url):
+                return url
+        return None
 
     def _get_token(self) -> str:
         if self._token and time.time() < self._token_expires_at:

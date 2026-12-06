@@ -20,6 +20,7 @@ from app.modules.telegram.application.weekly_digest import run_weekly_deals_dige
 from app.modules.facebook.application.publisher import run_facebook_queue
 from app.modules.instagram.application.publisher import run_instagram_queue
 from app.modules.whatsapp.application.publisher import run_whatsapp_queue
+from app.modules.categories.application.cover_job import run_category_cover_refresh
 
 from app.core.jobs import SCHEDULER_TIMEZONE
 
@@ -142,6 +143,17 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute="*/2",
         args=[settings],
         id="publish_facebook_queue",
+        max_instances=1,
+        coalesce=True,
+    )
+    # Portadas de categorías: la foto del mejor chollo activo, y para las que
+    # nunca tuvieron chollos, una imagen representativa de Amazon.
+    scheduler.add_job(
+        run_category_cover_refresh,
+        "cron",
+        minute=23,
+        args=[settings],
+        id="refresh_category_covers",
         max_instances=1,
         coalesce=True,
     )

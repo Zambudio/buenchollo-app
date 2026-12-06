@@ -30,7 +30,7 @@ def main() -> None:
     logger.info(
         "Scheduler dedicado en marcha: "
         "mark_expired + verify/publish scheduled (cada 5 min) | "
-        "price_check (diario) | clean analytics (03:30)"
+        "price_check (diario) | clean analytics (03:30) | portadas de categorías (cada hora)"
     )
     # `docker stop` envía SIGTERM: se espera a que acaben los jobs en curso.
     stop = threading.Event()

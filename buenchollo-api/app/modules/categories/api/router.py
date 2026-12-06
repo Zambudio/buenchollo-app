@@ -1,23 +1,28 @@
 """Endpoints del módulo categories.
 
-NOTA arquitectónica (F2.5, 2026-05-27):
-Este módulo no tiene capa `application/` a propósito. Categories es un
-CRUD admin trivial sin reglas de negocio: list, get-by-slug, create, delete.
-Crear un `CategoryService` que sólo delegue al repo sería boilerplate puro
-(YAGNI). Cuando aparezca la primera regla (p. ej. "no se puede borrar una
-categoría con deals activos") se extraerá el service en ese momento.
-
-Si añades reglas que toquen varios repos o validaciones cross-field, sí
-crea `categories/application/category_service.py` siguiendo el patrón de
-`users/application/user_service.py`.
+El CRUD de administración sigue delegando directamente en el repositorio; las
+reglas (resumen de la página «Categorías», portadas y edición desde el panel)
+viven en `application/`.
 """
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import audit_log
+from app.core.config import Settings, get_settings
 from app.core.database import get_db
+from app.modules.categories.application.admin_service import CategoryAdminService
+from app.modules.categories.application.cover_service import CategoryCoverService
+from app.modules.categories.application.overview_service import CategoryOverviewService
 from app.modules.categories.domain.exceptions import CategoryNotFound
+from app.modules.categories.infrastructure.factory import build_cover_service
 from app.modules.categories.infrastructure.repository import CategoryRepository
-from app.modules.categories.api.schemas import CategoryResponse, CategoryCreate
+from app.modules.categories.api.schemas import (
+    CategoryAdminResponse,
+    CategoryAdminUpdate,
+    CategoryCreate,
+    CategoryOverviewResponse,
+    CategoryResponse,
+    CoverRefreshResponse,
+)
 from app.modules.categories.domain.models import Category
 from app.core.security import require_admin
 
@@ -36,6 +41,24 @@ async def list_categories(
         return await repo.get_with_active_deals()
     return await repo.get_all_active()
 
+def get_overview_service(db: AsyncSession = Depends(get_db)) -> CategoryOverviewService:
+    return CategoryOverviewService(CategoryRepository(db))
+
+
+def get_cover_service(
+    db: AsyncSession = Depends(get_db), settings: Settings = Depends(get_settings)
+) -> CategoryCoverService:
+    return build_cover_service(db, settings)
+
+
+@router.get("/overview", response_model=list[CategoryOverviewResponse])
+async def categories_overview(
+    service: CategoryOverviewService = Depends(get_overview_service),
+) -> list[CategoryOverviewResponse]:
+    """Categorías activas con foto, chollos activos, mayor descuento y sus tres
+    mejores chollos: todo lo que necesita la página «Categorías» en una llamada."""
+    return await service.get()
+
 @router.get("/{slug}", response_model=CategoryResponse)
 async def get_category_by_slug(
     slug: str,
@@ -47,11 +70,11 @@ async def get_category_by_slug(
         raise CategoryNotFound()
     return category
 
-@router.get("/admin/all", response_model=list[CategoryResponse])
+@router.get("/admin/all", response_model=list[CategoryAdminResponse])
 async def get_all_admin_categories(
     repo: CategoryRepository = Depends(get_category_repository),
     current_user = Depends(require_admin)
-) -> list[CategoryResponse]:
+) -> list[CategoryAdminResponse]:
     """Admin: Retrieve all categories (including inactive)."""
     return await repo.get_all_admin()
 
@@ -95,3 +118,41 @@ async def delete_category(
         target_id=category_id,
         payload={"name": category.name, "slug": category.slug},
     )
+
+
+@router.patch("/admin/{category_id}", response_model=CategoryAdminResponse)
+async def update_category(
+    category_id: str,
+    payload: CategoryAdminUpdate,
+    db: AsyncSession = Depends(get_db),
+    repo: CategoryRepository = Depends(get_category_repository),
+    covers: CategoryCoverService = Depends(get_cover_service),
+    current_user = Depends(require_admin),
+) -> CategoryAdminResponse:
+    """Admin: editar la intro SEO y la portada (fijarla a mano o volver a la automática)."""
+    fields = payload.model_fields_set
+    category = await CategoryAdminService(repo, covers).update(
+        category_id,
+        description=payload.description,
+        cover_image_url=payload.cover_image_url,
+        cover_mode=payload.cover_mode,
+        fields=fields,
+    )
+    await audit_log(
+        db,
+        user_id=str(current_user.id),
+        action="category.update",
+        target_type="category",
+        target_id=category_id,
+        payload={"fields": sorted(fields)},
+    )
+    return category
+
+
+@router.post("/admin/covers/refresh", response_model=CoverRefreshResponse)
+async def refresh_category_covers(
+    covers: CategoryCoverService = Depends(get_cover_service),
+    current_user = Depends(require_admin),
+) -> CoverRefreshResponse:
+    """Admin: refrescar ya las portadas (incluye buscar foto en Amazon a las que no tienen)."""
+    return await covers.refresh()
