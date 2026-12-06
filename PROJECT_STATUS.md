@@ -3,10 +3,15 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-06 · El menú lateral sigue el orden de /categorias (TD-71 cerrada)
+
+- **Web**: el menú lateral (`CategoriesDrawer`) deja `GET /v1/categories?has_deals=true` y se alimenta, al abrirse, de `GET /v1/categories/overview` (la misma URL que `/categorias`, caché `s-maxage=30`) ordenado con `buildCategoryTree`: mismas categorías principales con chollos activos (el recuento del padre incluye sus subcategorías), mismo orden y mismo desempate. Sin subcategorías en el menú, como antes. Test `CategoriesDrawer.test.tsx`.
+- **API**: el overview añade `icon` (campo nuevo y opcional, el que pinta el menú). Hay que reiniciar `buenchollo-api` en el NAS antes de publicar la web; si la web sale antes, el menú solo pierde los iconos (usa el genérico). `GET /v1/categories?has_deals=true` se conserva en la API, ya sin uso en la web.
+
 ## 2026-12-06 · Categorías ordenadas por chollos activos
 
 - **Web** (PR #147, revisado por Codex): en `/categorias` los pasillos (barra de saltos y bloques) y sus subcategorías se ordenan por chollos activos de más a menos (el recuento del padre ya incluye sus subcategorías); a igualdad, alfabético en español, y las vacías al final. Lo hace `buildCategoryTree` (`features/categories/tree.ts`), así que la categoría y la subcategoría siguen el mismo orden; `display_order` deja de decidirlo ([ADR-026](docs/adr/ADR-026-categorias-pasillos.md)). Tests con la forma real del overview y de desempate. Solo web: sin cambios en la API ni migraciones; lo publica Workers Builds al fusionar en `main`.
-- **Pendiente** (TD-71): el menú lateral (`CategoriesDrawer`) sigue por `display_order`, porque `GET /v1/categories?has_deals=true` no trae recuentos.
+- **Pendiente** (TD-71, cerrada en la entrada de arriba): el menú lateral (`CategoriesDrawer`) seguía por `display_order`.
 
 ## 2026-12-06 · Categorías en «pasillos» y fin de los tops (desplegado)
 

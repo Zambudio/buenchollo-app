@@ -59,6 +59,7 @@ class CategoryOverviewResponse(BaseModel):
     intro: str | None
     cover_image_url: str | None
     cover_is_manual: bool = False
+    icon: str | None = None
     active_count: int
     max_discount: int | None
     top_deals: list[OverviewDealResponse]

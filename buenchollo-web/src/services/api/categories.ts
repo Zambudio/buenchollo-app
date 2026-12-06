@@ -52,6 +52,8 @@ export interface CategoryOverview {
   cover_image_url: string | null;
   /** Portada fijada en el panel: manda sobre las fotos de los chollos. */
   cover_is_manual?: boolean;
+  /** Icono del menú lateral (clave de lucide, p. ej. `headphones`). */
+  icon?: string | null;
   active_count: number;
   max_discount: number | null;
   top_deals: OverviewDeal[];
@@ -65,8 +67,6 @@ export interface CoverRefreshResult {
 
 export const categoriesService = {
   getAll: (): Promise<Category[]> => apiClient.get<Category[]>("/categories"),
-
-  getWithDeals: (): Promise<Category[]> => apiClient.get<Category[]>("/categories?has_deals=true"),
 
   getBySlug: (slug: string): Promise<Category> => apiClient.get<Category>(`/categories/${slug}`),
 
