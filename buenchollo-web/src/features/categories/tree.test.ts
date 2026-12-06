@@ -89,6 +89,93 @@ describe("buildCategoryTree", () => {
   });
 });
 
+describe("buildCategoryTree: orden con la forma real de /categories/overview", () => {
+  // La API cuenta cada chollo en su categoría principal Y en su subcategoría, así que el
+  // `active_count` del padre ya agrega los de sus subcategorías (más los que no tienen
+  // subcategoría). La web ordena por ese total y no vuelve a sumar a los hijos.
+  const overview = [
+    // Audio: 1 chollo propio + 4 en Auriculares + 3 en Altavoces = 8.
+    row({ id: "audio", name: "Audio", active_count: 8 }),
+    row({ id: "auriculares", parent_id: "audio", name: "Auriculares", active_count: 4 }),
+    row({ id: "altavoces", parent_id: "audio", name: "Altavoces", active_count: 3 }),
+    // Redes: 6 chollos propios, sin subcategorías con chollos.
+    row({ id: "redes", name: "Redes", active_count: 6 }),
+    row({ id: "routers", parent_id: "redes", name: "Routers", active_count: 0 }),
+    // Móviles: todo en subcategorías (0 propios), total 7.
+    row({ id: "moviles", name: "Móviles", active_count: 7 }),
+    row({ id: "fundas", parent_id: "moviles", name: "Fundas", active_count: 7 }),
+    // Energía: sin chollos.
+    row({ id: "energia", name: "Energía", active_count: 0 }),
+  ];
+
+  it("el padre se ordena por el total agregado de sus subcategorías", () => {
+    expect(buildCategoryTree(overview).map((n) => n.slug)).toEqual([
+      "audio",
+      "moviles",
+      "redes",
+      "energia",
+    ]);
+  });
+
+  it("no vuelve a sumar a los hijos: usa el active_count del padre tal cual", () => {
+    const tree = buildCategoryTree([
+      row({ id: "x", name: "X", active_count: 6 }),
+      row({ id: "x1", parent_id: "x", name: "X1", active_count: 4 }),
+      row({ id: "x2", parent_id: "x", name: "X2", active_count: 2 }),
+      row({ id: "y", name: "Y", active_count: 7 }),
+    ]);
+    expect(tree.map((n) => [n.slug, n.active_count])).toEqual([
+      ["y", 7],
+      ["x", 6],
+    ]);
+    expect(totalActive(tree)).toBe(13);
+  });
+});
+
+describe("buildCategoryTree: orden determinista", () => {
+  const rows = [
+    row({ id: "electro", name: "Electrodomésticos", active_count: 3 }),
+    row({ id: "energia", name: "Energía", active_count: 3 }),
+    row({ id: "ebooks", name: "Ebooks", active_count: 3 }),
+    row({ id: "almac", name: "Almacenamiento", active_count: 0 }),
+    row({ id: "ambito", name: "Ámbito", active_count: 0 }),
+    row({ id: "audio", name: "Audio", active_count: 0 }),
+    row({ id: "zeta", name: "Zeta", active_count: 9 }),
+    row({ id: "s-eco", parent_id: "zeta", name: "Écija", active_count: 2 }),
+    row({ id: "s-ea", parent_id: "zeta", name: "Eagle", active_count: 2 }),
+    row({ id: "s-ez", parent_id: "zeta", name: "Ezcaray", active_count: 2 }),
+    row({ id: "s-a", parent_id: "zeta", name: "Árbol", active_count: 5 }),
+  ];
+  const expected = {
+    mains: ["zeta", "ebooks", "electro", "energia", "almac", "ambito", "audio"],
+    subs: ["s-a", "s-ea", "s-eco", "s-ez"],
+  };
+
+  // Permutaciones fijas (reproducibles): inversa, rotaciones y entrelazado.
+  const permutations = [
+    rows,
+    [...rows].reverse(),
+    ...[1, 3, 5, 7].map((k) => [...rows.slice(k), ...rows.slice(0, k)]),
+    [...rows.filter((_, i) => i % 2), ...rows.filter((_, i) => !(i % 2))],
+  ];
+
+  it.each(permutations.map((input, i) => [i, input] as const))(
+    "permutación %i: mismo orden con empates y acentos (Á/É)",
+    (_, input) => {
+      const tree = buildCategoryTree(input);
+      expect(tree.map((n) => n.slug)).toEqual(expected.mains);
+      expect(tree[0]!.children.map((n) => n.slug)).toEqual(expected.subs);
+    },
+  );
+
+  it("no muta la entrada", () => {
+    const input = [...rows].reverse();
+    const before = input.map((r) => r.id);
+    buildCategoryTree(input);
+    expect(input.map((r) => r.id)).toEqual(before);
+  });
+});
+
 describe("fanImages", () => {
   it("hasta 3 fotos de sus mejores chollos y, si no hay, la portada", () => {
     const [node] = buildCategoryTree([
