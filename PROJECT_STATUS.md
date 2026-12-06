@@ -3,10 +3,11 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
-## 2026-12-06 · El menú lateral sigue el orden de /categorias (TD-71 cerrada)
+## 2026-12-06 · El menú lateral sigue el orden de /categorias (TD-71 cerrada, desplegado)
 
 - **Web**: el menú lateral (`CategoriesDrawer`) deja `GET /v1/categories?has_deals=true` y se alimenta, al abrirse, de `GET /v1/categories/overview` (la misma URL que `/categorias`, caché `s-maxage=30`) ordenado con `buildCategoryTree`: mismas categorías principales con chollos activos (el recuento del padre incluye sus subcategorías), mismo orden y mismo desempate. Sin subcategorías en el menú, como antes. Test `CategoriesDrawer.test.tsx`.
 - **API**: el overview añade `icon` (campo nuevo y opcional, el que pinta el menú). Hay que reiniciar `buenchollo-api` en el NAS antes de publicar la web; si la web sale antes, el menú solo pierde los iconos (usa el genérico). `GET /v1/categories?has_deals=true` se conserva en la API, ya sin uso en la web.
+- **Despliegue** (PR #149 a `develop`, release #150 a `main`, CI completo en verde): share del NAS en `main` (`c4cb145`), `docker restart buenchollo-api buenchollo-scheduler` (sin dependencias ni migraciones; Alembic `20261206120000`). Verificado en producción: `/health` 200, el overview devuelve `icon` y el menú lateral sale en el mismo orden que `/categorias` con sus iconos.
 
 ## 2026-12-06 · Categorías ordenadas por chollos activos
 
