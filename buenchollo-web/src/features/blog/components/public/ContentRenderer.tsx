@@ -153,7 +153,7 @@ function renderNode(node: JSONContent, ctx: RenderCtx): ReactNode {
           src={node.attrs?.src}
           alt={node.attrs?.alt ?? ""}
           loading="lazy"
-          className={width === "full" ? "w-full" : "max-w-md"}
+          className={width === "full" ? "w-full" : "max-w-[min(28rem,100%)]"}
           style={{
             ...horizontalMargins,
             display: "block",
