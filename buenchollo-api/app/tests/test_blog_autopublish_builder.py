@@ -1,0 +1,247 @@
+"""ArticleBuilder con adaptadores falsos: sin Drive, Amazon, rembg ni OpenAI reales."""
+
+import io
+
+from PIL import Image
+
+from app.modules.blog.domain.content import validate_document
+from app.modules.blog_autopublish.application.builder import ArticleBuilder, Category
+from app.modules.blog_autopublish.domain.ports import AmazonCandidate, FileRef, FolderRef, ProductFacts
+
+ARTICLE = """* **Título SEO:** Mejores destructoras
+* **Descripción SEO:** Tres destructoras P-4.
+* **Extracto:** Comparamos tres modelos P-4.
+* **Categoría:** Oficina
+* **Tags:** destructoras
+* **Alt de portada:** Una destructora
+
+# Mejores destructoras de papel de 2026
+
+Hemos comparado tres modelos P-4.
+
+### Fellowes LX85: para oficina
+
+Tritura 12 hojas.
+
+**Ventajas:**
+
+- Ciclo largo.
+
+**A tener en cuenta:**
+
+- Voluminosa.
+
+### Rexel Momentum X410: la equilibrada
+
+Diez hojas.
+
+**Ventajas:**
+
+- Papelera grande.
+
+**A tener en cuenta:**
+
+- Ciclo corto.
+
+### Hama Premium M10: la barata
+
+Muy barata. La Hama Premium M10 es básica.
+
+**Ventajas:**
+
+- Precio.
+
+**A tener en cuenta:**
+
+- Poca capacidad.
+
+## Conclusión
+
+La Hama Premium M10 es para empezar; la Fellowes LX85, para oficinas.
+"""
+
+
+def _png(mode: str = "RGB") -> bytes:
+    image = Image.new(mode, (200, 200), (10, 10, 10, 255) if mode == "RGBA" else (10, 10, 10))
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+class FakeSource:
+    def __init__(self):
+        self.files = {
+            "md": ARTICLE.encode(),
+            "c1": _png(),
+            "c2": _png(),
+        }
+
+    def list_pending_folders(self):
+        return []
+
+    def list_files(self, folder_id):
+        return [
+            FileRef("md", "[ChatGPT] - Destructoras.md", "text/markdown"),
+            FileRef("notes", "notas.md", "text/markdown"),
+            FileRef("c1", "portada-1.png", "image/png"),
+            FileRef("c2", "portada-2.png", "image/png"),
+        ]
+
+    def download(self, file_id):
+        return self.files[file_id]
+
+    def move_to_published(self, folder_id):
+        raise AssertionError("el builder no mueve carpetas")
+
+
+class FakeCatalog:
+    LISTINGS = {
+        "Fellowes LX85": [AmazonCandidate("B0LX85", "Fellowes LX85 - Trituradora P-4", "https://m.media-amazon.com/lx85.jpg")],
+        "Rexel Momentum X410": [AmazonCandidate("B0X410", "Rexel Momentum X410 destructora", "https://m.media-amazon.com/x410.jpg")],
+    }
+
+    def search(self, keywords):
+        if keywords == "destructora minicorte":
+            return [
+                AmazonCandidate("B0LX85", "Fellowes LX85 - Trituradora P-4", "https://m.media-amazon.com/lx85.jpg"),
+                AmazonCandidate("B012MS", "Fellowes Powershred 12Ms", "https://m.media-amazon.com/12ms.jpg"),
+            ]
+        return next((v for k, v in self.LISTINGS.items() if keywords.startswith(k)), [])
+
+    def facts(self, asins):
+        return [
+            ProductFacts(a, f"Producto {a}", "Fellowes", ["12 hojas", "Partículas de 4x12 mm"],
+                         f"https://m.media-amazon.com/{a}.jpg", True)
+            for a in asins
+        ]
+
+    def in_stock(self, asins):
+        return {a: True for a in asins}
+
+    def download_image(self, url):
+        return _png()
+
+    def affiliate_url(self, asin):
+        return f"https://www.amazon.es/dp/{asin}?tag=test-21"
+
+
+class FakeRemover:
+    def remove(self, image):
+        return _png("RGBA")
+
+
+class FakeStore:
+    def __init__(self):
+        self.uploads = []
+
+    def upload(self, path, data, content_type):
+        self.uploads.append((path, content_type))
+        return f"https://cdn.test/{path}"
+
+
+class FakeAssistant:
+    def __init__(self, substitute=True):
+        self.substitute = substitute
+        self.rewrites = []
+
+    def choose_cover(self, title, images):
+        return 1
+
+    def choose_product(self, name, context, candidates):
+        return 0
+
+    def product_reason(self, name, analysis, taken=None):
+        return None
+
+    def choose_category(self, wanted, title, options):
+        return None
+
+    def substitute_query(self, article_title, section):
+        return "destructora minicorte" if self.substitute else None
+
+    def choose_substitute(self, article_title, section, candidates):
+        assert [c.asin for c in candidates] == ["B012MS"], "no ofrece productos ya usados"
+        return 0
+
+    def write_section(self, article_title, section, product):
+        return {
+            "name": "Fellowes Powershred 12Ms",
+            "reason": "minicorte para casa",
+            "paragraphs": ["Tritura **12 hojas** en partículas de 4x12 mm."],
+            "pros": ["Partículas pequeñas."],
+            "cons": ["Capacidad de 12 hojas."],
+        }
+
+    def rewrite_fragments(self, fragments, instruction):
+        self.rewrites.append((fragments, instruction))
+        return [f.replace("Hama Premium M10", "Fellowes Powershred 12Ms") for f in fragments]
+
+
+FOLDER = FolderRef("folder-1", "Destructoras", "2026-12-01T10:00:00Z")
+CATEGORIES = [Category("cat-1", "Oficina"), Category("cat-2", "Audio")]
+
+
+def _builder(assistant):
+    store = FakeStore()
+    return ArticleBuilder(FakeSource(), FakeCatalog(), FakeRemover(), store, assistant), store
+
+
+def _texts(doc):
+    return [
+        "".join(c.get("text", "") for c in node.get("content", []))
+        for node in doc["content"]
+    ]
+
+
+def test_articulo_completo_con_sustituto():
+    assistant = FakeAssistant()
+    builder, store = _builder(assistant)
+    built = builder.build(FOLDER, CATEGORIES)
+
+    assert built.complete, built.missing
+    fields = built.fields
+    assert fields["slug"] == "mejores-destructoras-de-papel-de-2026"
+    assert fields["category_id"] == "cat-1"
+    assert fields["cover_image_url"].endswith(".webp")
+    assert any("Portada elegida con IA: portada-2.png" in n for n in built.notes)
+    assert [p.asin for p in built.products] == ["B0LX85", "B0X410", "B012MS"]
+    assert any("sustituido por «Fellowes Powershred 12Ms»" in n for n in built.notes)
+
+    validate_document(fields["content"], allowed_affiliate_domains=frozenset({"amazon.es"}))
+    texts = _texts(fields["content"])
+    assert "Fellowes Powershred 12Ms: minicorte para casa" in texts
+    assert not any("Hama" in t for t in texts)
+    # Solo se reescriben los fragmentos que nombran el producto sustituido.
+    fragments, instruction = assistant.rewrites[0]
+    assert fragments == ["La **Hama Premium M10** es para empezar; la **Fellowes LX85**, para oficinas."] or \
+        fragments == ["La Hama Premium M10 es para empezar; la Fellowes LX85, para oficinas."]
+    assert "Rexel Momentum X410" in instruction
+    cards = [n for n in fields["content"]["content"] if n["type"] == "productRecommendation"]
+    assert [c["attrs"]["affiliate_url"] for c in cards] == [
+        "https://www.amazon.es/dp/B0LX85?tag=test-21",
+        "https://www.amazon.es/dp/B0X410?tag=test-21",
+        "https://www.amazon.es/dp/B012MS?tag=test-21",
+    ]
+    assert all(path.startswith("autopublish/mejores-destructoras-de-papel-de-2026/") for path, _ in store.uploads)
+
+
+def test_sin_sustituto_se_quita_el_producto_y_se_ajustan_menciones():
+    assistant = FakeAssistant(substitute=False)
+    builder, _ = _builder(assistant)
+    built = builder.build(FOLDER, CATEGORIES)
+
+    assert [p.asin for p in built.products] == ["B0LX85", "B0X410"]
+    assert any("sin sustituto, se quita" in n for n in built.notes)
+    fragments, instruction = assistant.rewrites[0]
+    assert "ahora compara 2 modelos en vez de 3" in instruction
+    assert any("tres modelos" in f for f in fragments)
+
+
+def test_categoria_inexistente_y_sin_ia_queda_en_borrador():
+    builder, _ = _builder(None)
+    built = builder.build(FOLDER, [Category("cat-2", "Audio")])
+
+    assert not built.complete
+    assert any("Categoría «Oficina» sin equivalente" in m for m in built.missing)
+    # Sin IA no hay sustituto y quitar el producto deja menciones sin ajustar.
+    assert any("Sin IA" in m for m in built.missing)

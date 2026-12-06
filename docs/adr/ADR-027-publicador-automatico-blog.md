@@ -1,0 +1,48 @@
+# ADR-027: Publicador automático del blog desde Google Drive
+
+- **Estado:** propuesta (2026-12-07)
+- **Relacionadas:** [ADR-011](ADR-011-blog-tiptap-editor.md) (blog y editor Tiptap),
+  [ADR-012](ADR-012-motor-tareas-programadas.md) (tareas programadas),
+  [ADR-013](ADR-013-motor-ia-unificado-omniroute-modelos-gratuitos.md) (motor de IA),
+  [ADR-023](ADR-023-bus-de-eventos-entre-modulos.md) (bus de eventos)
+
+## Contexto
+
+Los artículos del blog se escriben fuera (ChatGPT o Claude) y se guardan en Drive, en «BLOG Buenchollo/Sin publicar».
+Pasarlos al editor a mano lleva tiempo: maquetar cada producto, buscarlo en Amazon, quitar el fondo a la foto, montar
+la ficha de compra, elegir la portada y rellenar el SEO. El dueño quiere que salgan solos a las 21:00, con un
+calendario según los pendientes, y que la carpeta pase a «Publicados».
+
+## Opciones
+
+1. **Seguir a mano.** Sin código, pero es el trabajo que se quiere quitar.
+2. **Importar con el motor de IA unificado (ADR-013)** y modelos gratuitos. Los modelos gratuitos no ven imágenes de
+   forma fiable (portada) y el fallback cambia de modelo entre ejecuciones; las decisiones deben ser repetibles.
+3. **Módulo propio `blog_autopublish`** en el monolito, con un job del scheduler, puertos para Drive, Amazon, rembg,
+   Storage y la IA, y lógica pura para el Markdown, el calendario, el emparejado y el documento Tiptap. La IA es el
+   modelo más barato de OpenAI y solo decide o redacta lo imprescindible.
+
+## Decisión
+
+Opción 3.
+
+- **Escritura**: el post se crea y programa con `BlogPostService` (las mismas validaciones y la misma programación
+  nativa que el editor). El módulo no publica: lo hace el job `publish_scheduled_blog_posts`.
+- **Plantilla**: la del artículo de referencia de VR (H3 de sección, H4 «Producto: motivo», foto centrada sin
+  fondo, listas en párrafos y ficha `productRecommendation` manual con el enlace largo de afiliado).
+- **Productos**: filtro determinista (marca + código de modelo en el título de Amazon, sin packs). La IA solo elige
+  entre lo que pasa ese filtro. Producto ausente: sustituto equivalente redactado con los datos de su ficha; si no
+  hay, se quita; con menos de 2, borrador.
+- **Idempotencia**: tabla `blog_drive_imports` (una fila por carpeta, `drive_folder_id` único) y comprobación de slug.
+- **Fallos**: el post queda en borrador, el registro guarda lo que falta y se avisa al canal Admin con `AdminAlert`.
+- **IA**: `gpt-5-nano` para decidir y redactar, por coste. El modelo de redacción es configurable
+  (`BLOG_AUTOPUBLISH_WRITER_MODEL`).
+- **rembg** en su propio contenedor, sin puerto ni secretos; modelo `isnet-general-use` (el de por defecto, BRIA,
+  es de uso no comercial).
+
+## Consecuencias
+
+- Un contenedor más (`buenchollo-rembg`, ~1 GB de imagen) y una dependencia nueva (`resvg-py`).
+- Drive necesita un refresh token OAuth con permiso `drive` en el `.env` del NAS.
+- La calidad de los textos de sustitutos depende del modelo barato; queda en borrador lo que no se puede confirmar,
+  pero un texto reescrito con errores sí puede salir. Se revisa en el admin antes de las 21:00 si hace falta.

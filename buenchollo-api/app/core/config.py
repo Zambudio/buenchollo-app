@@ -248,6 +248,25 @@ class Settings(BaseSettings):
     # lugar de la foto tal cual. false → se publica la foto original como antes.
     deal_card_enabled: bool = True
 
+    # Publicador automático del blog desde Google Drive (docs/guides/BLOG-AUTOPUBLICADOR.md).
+    # Apagado por defecto: el job no hace nada hasta activarlo y autorizar Drive.
+    blog_autopublish_enabled: bool = False
+    # Autor de los artículos (user_id del perfil del dueño).
+    blog_autopublish_author_id: str = ""
+    # Modelo barato de OpenAI para elegir portada, confirmar productos y categoría.
+    blog_autopublish_ai_model: str = "gpt-5-nano"
+    # Para redactar la sección de un producto sustituto y ajustar menciones.
+    blog_autopublish_writer_model: str = "gpt-5-nano"
+    # Servidor rembg (contenedor buenchollo-rembg en el NAS).
+    rembg_url: str = "http://buenchollo-rembg:7000"
+    # OAuth de Drive del dueño (cliente «App de escritorio» + refresh token).
+    google_drive_client_id: str = ""
+    google_drive_client_secret: str = ""
+    google_drive_refresh_token: str = ""
+    # «BLOG Buenchollo/Sin publicar» y «BLOG Buenchollo/Publicados».
+    blog_drive_pending_folder_id: str = "1mBZnXUpthyQqLNw-l-RLVDcn_5fjTt5N"
+    blog_drive_published_folder_id: str = "10AV8PoU3JeRO3akJCDRvPW5Q-xoQ1KlM"
+
     # Instagram (feed): los chollos del canal principal de Telegram se publican
     # también allí (ver app/modules/instagram). Token de larga duración de la
     # API con inicio de sesión de Instagram; el job lo renueva y guarda en BD.

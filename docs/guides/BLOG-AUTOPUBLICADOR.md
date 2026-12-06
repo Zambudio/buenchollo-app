@@ -1,0 +1,98 @@
+# Publicador automático del blog (Drive → blog)
+
+Convierte los artículos que se dejan en Google Drive en posts del blog con la misma plantilla que los publicados a
+mano (artículo de referencia: «Mejores gafas de realidad virtual de 2026 para jugar»), y los programa a las 21:00
+(hora de Madrid). Decisión: [ADR-027](../adr/ADR-027-publicador-automatico-blog.md). Código:
+`buenchollo-api/app/modules/blog_autopublish/`.
+
+## Qué hace
+
+Job `blog_autopublisher` del contenedor `buenchollo-scheduler`, cada hora en el minuto 40:
+
+1. **Mueve a «Publicados»** las carpetas cuyo post ya está publicado (lo publicara el job o tú a mano).
+2. Si son más de las 20:45 o hoy ya hay un artículo programado, termina.
+3. **Calendario**: cuenta las carpetas pendientes de «Sin publicar» aún sin procesar. Con 7 o más, publica cada día;
+   con menos, las reparte en lo que queda de semana dando prioridad al fin de semana (con 3: viernes, sábado y
+   domingo). Se recalcula cada día con lo que haya.
+4. Si hoy toca, toma la carpeta **más antigua**. Crea el post en borrador y, si está completo, lo **programa para
+   hoy a las 21:00** con la programación nativa del blog. Si se queda en borrador, prueba con la siguiente (máximo 3
+   por pasada).
+
+Cada carpeta procesada queda en la tabla `blog_drive_imports`, con su post y su estado. Una carpeta nunca se publica dos
+veces, aunque no se haya podido mover. Un post en borrador o con error avisa al canal Admin de Telegram con lo que falta.
+
+### Cómo se monta un artículo
+
+- **Markdown**: el `[ChatGPT] - ….md` o el `articulo.md` (formato Claude) de la carpeta; los `notas*.md` se ignoran.
+  Lee la ficha de metadatos (título y descripción SEO, slug, extracto, categoría, tags, alt de portada, destacado),
+  el `# Título`, las secciones `##` → H3 y cada producto `###` con «Ventajas» → H4. No publica las líneas de
+  «Comprobar precio», los marcadores de afiliado, el aviso de afiliados (la web ya lo pone) ni nada desde
+  «## Recursos gráficos». La conclusión pasa a «Conclusión: veredicto BuenChollo Tech».
+- **Productos**: búsqueda en Amazon (Creators API). Solo se acepta un anuncio cuyo título nombra la marca y el código
+  de modelo, sin packs ni recambios, preferiblemente con stock. Si hay duda, decide la IA. Foto: la de Amazon, sin
+  fondo (rembg, modelo `isnet-general-use`), centrada en un lienzo PNG transparente de 600 × 600, igual para todas. Bajo la foto, la ficha «Producto manual» con el enlace
+  largo `https://www.amazon.es/dp/<ASIN>?tag=<tag>` y el botón «Ver en Amazon».
+- **Producto que no está en Amazon.es**: se busca un **sustituto** del mismo tipo y papel en la comparativa. La IA
+  reescribe su sección (H4, análisis, ventajas y «a tener en cuenta») solo con datos de su ficha, y ajusta sus
+  menciones en el resto del texto. Si no hay sustituto, se quita el producto y sus menciones. Con menos de 2
+  productos válidos, el artículo se queda en borrador. Todo queda anotado en `notes` del registro.
+- **Portada**: entre los ficheros `*portada*` (PNG, JPG, WebP o SVG, que se rasteriza), la IA elige una; se sube en WebP.
+- **Categoría**: la del Markdown si existe; si no, la IA elige la más parecida (y lo anota).
+- **IA**: el modelo más barato de OpenAI (`gpt-5-nano`) para todo, por decisión del dueño. La descripción del PR del publicador explica la
+  calidad de la reescritura de sustitutos con nano, con ejemplos.
+
+## Configuración
+
+Variables en el `.env` del NAS (ver [`04-configuration.md`](../project/04-configuration.md)):
+
+| Variable | Valor |
+|---|---|
+| `BLOG_AUTOPUBLISH_ENABLED` | `true` para activar el job |
+| `BLOG_AUTOPUBLISH_AUTHOR_ID` | UUID del perfil que firma (un admin) |
+| `BLOG_AUTOPUBLISH_AI_MODEL` / `BLOG_AUTOPUBLISH_WRITER_MODEL` | `gpt-5-nano` (usa `OPENAI_API_KEY`) |
+| `REMBG_URL` | `http://buenchollo-rembg:7000` |
+| `GOOGLE_DRIVE_CLIENT_ID` / `GOOGLE_DRIVE_CLIENT_SECRET` / `GOOGLE_DRIVE_REFRESH_TOKEN` | OAuth de Drive (abajo) |
+| `BLOG_DRIVE_PENDING_FOLDER_ID` / `BLOG_DRIVE_PUBLISHED_FOLDER_ID` | Carpetas «Sin publicar» y «Publicados» |
+
+También necesita las credenciales de Amazon y de Supabase Storage que ya usa la API (bucket `blog-images`, ruta
+`autopublish/<slug>/`).
+
+### Autorizar Google Drive (una vez)
+
+1. Google Cloud Console → API de Google Drive habilitada → Pantalla de consentimiento OAuth **en producción**
+   (en «prueba» el refresh token caduca a los 7 días) → Credenciales → ID de cliente OAuth tipo
+   **App de escritorio**.
+2. En el PC, desde `buenchollo-api/` con el venv:
+   `python scripts/blog_autopublish.py authorize-drive --client-id <id> --client-secret <secreto>`.
+   Abre el navegador, se acepta con la cuenta dueña de las carpetas y se imprime el refresh token.
+3. Copia los tres valores al `.env` del NAS. No los subas a git.
+
+El permiso es `drive` completo, porque hay que leer las carpetas y moverlas entre «Sin publicar» y «Publicados».
+
+## Despliegue
+
+- `docker-compose.yml` añade `buenchollo-rembg` (imagen `danielgatis/rembg:2.0.89`, amd64, sin puerto publicado). La
+  primera petición descarga el modelo (~170 MB) al volumen `rembg-models`.
+- Dependencia nueva de la API: `resvg-py` (requiere **rebuild** de la imagen).
+- Migración `20261207120000` (tabla `blog_drive_imports`); se aplica sola al arrancar `buenchollo-api`.
+- Orden: rebuild de `buenchollo-api` y `buenchollo-scheduler`, `up -d buenchollo-rembg`, variables en el `.env`, y
+  `BLOG_AUTOPUBLISH_ENABLED=true` al final.
+
+## Uso manual (CLI)
+
+Desde `buenchollo-api/`, con el `.env` cargado:
+
+| Comando | Qué hace |
+|---|---|
+| `python scripts/blog_autopublish.py build --folder <carpeta local> --out <dir>` | Ensayo: monta el artículo sin tocar la BD (imágenes a disco) y escribe `post.json` |
+| `… import --drive-folder-id <id> [--schedule 2026-12-12T21:00]` | Importa una carpeta de Drive: borrador o, con `--schedule` y completo, programado |
+| `… import --folder <carpeta local> [--schedule …]` | Igual desde una carpeta local (no queda en `blog_drive_imports`) |
+| `… run-job` | Una pasada del job ahora |
+| `… status` | Últimos registros de `blog_drive_imports` |
+
+## Problemas conocidos
+
+- Los motivos de los H4 los escribe la IA cuando el Markdown no los trae («Nombre: motivo»).
+- Algunas fotos de Amazon son pequeñas (≈260 px); salen nítidas pero no grandes.
+- Un post en borrador (`needs_review`) no se reintenta: corrígelo en el admin y publícalo o prográmalo; la siguiente
+  pasada mueve la carpeta.

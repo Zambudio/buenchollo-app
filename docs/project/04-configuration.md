@@ -161,6 +161,18 @@ valores de Telegram; sin ellos la programación queda en `error` y no se activa.
 |---|---|---|
 | `BLOG_AFFILIATE_DOMAINS` | (vacío) | Dominios afiliados adicionales, separados por comas, que el editor puede tratar como enlaces comerciales |
 
+**Publicador automático desde Drive** ([ADR-027](../adr/ADR-027-publicador-automatico-blog.md), guía [`BLOG-AUTOPUBLICADOR.md`](../guides/BLOG-AUTOPUBLICADOR.md)):
+
+| Variable | Default | Descripción |
+|---|---|---|
+| `BLOG_AUTOPUBLISH_ENABLED` | `false` | `true`: el job horario programa los artículos de «Sin publicar» |
+| `BLOG_AUTOPUBLISH_AUTHOR_ID` | (vacío) | UUID del perfil que firma los artículos |
+| `BLOG_AUTOPUBLISH_AI_MODEL` | `gpt-5-nano` | Decisiones (portada, producto, categoría); usa `OPENAI_API_KEY` |
+| `BLOG_AUTOPUBLISH_WRITER_MODEL` | `gpt-5-nano` | Redacción de sustitutos y ajuste de menciones |
+| `REMBG_URL` | `http://buenchollo-rembg:7000` | Servicio que quita el fondo a las fotos |
+| `GOOGLE_DRIVE_CLIENT_ID` / `GOOGLE_DRIVE_CLIENT_SECRET` / `GOOGLE_DRIVE_REFRESH_TOKEN` | (vacío) | OAuth de Drive («App de escritorio»); el token sale de `scripts/blog_autopublish.py authorize-drive` |
+| `BLOG_DRIVE_PENDING_FOLDER_ID` / `BLOG_DRIVE_PUBLISHED_FOLDER_ID` | carpetas reales | «Sin publicar» y «Publicados» |
+
 > **Leyenda**: ✅ = la app no arranca sin ella · ⚠️ = la app arranca
 > pero el endpoint concreto falla cuando se invoca.
 

@@ -3,6 +3,13 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-07 · Publicador automático del blog desde Drive (en revisión, sin desplegar)
+
+- **Módulo `blog_autopublish`** ([ADR-027](docs/adr/ADR-027-publicador-automatico-blog.md) propuesta, guía [`BLOG-AUTOPUBLICADOR.md`](docs/guides/BLOG-AUTOPUBLICADOR.md)): lee el Markdown de cada carpeta de «Sin publicar», busca los productos en Amazon, les quita el fondo (rembg), elige portada y categoría con `gpt-5-nano`, monta el post con la plantilla del artículo de VR y lo programa a las 21:00 según el calendario (diario con 7 o más pendientes; si no, prioridad al fin de semana). Producto que no está en Amazon.es: sustituto reescrito con los datos de su ficha; si no hay, se quita; con menos de 2, borrador y aviso al Admin. Mueve a «Publicados» lo ya publicado.
+- **Primer artículo**: «Mejores destructoras de papel de 2026» creado con la CLI y programado de forma nativa para el 2026-12-07 a las 21:00 (post `0b5611ff`). La Hama Premium M10 se sustituyó por la Fellowes Powershred 12Ms. La carpeta de Drive sigue en «Sin publicar».
+- **Despliegue pendiente** (cuando lo decida el dueño): migración `20261207120000` (`blog_drive_imports`), `resvg-py` (rebuild), contenedor `buenchollo-rembg`, OAuth de Drive y variables en el `.env` del NAS.
+- **Web** (PR #153, aparte): las imágenes de ancho «normal» del blog ya no se salen de la columna en móvil (`ContentRenderer`: `max-w-[min(28rem,100%)]`). Las fotos de producto del publicador salen todas en un lienzo de 600 × 600.
+
 ## 2026-12-06 · El menú lateral sigue el orden de /categorias (TD-71 cerrada, desplegado)
 
 - **Web**: el menú lateral (`CategoriesDrawer`) deja `GET /v1/categories?has_deals=true` y se alimenta, al abrirse, de `GET /v1/categories/overview` (la misma URL que `/categorias`, caché `s-maxage=30`) ordenado con `buildCategoryTree`: mismas categorías principales con chollos activos (el recuento del padre incluye sus subcategorías), mismo orden y mismo desempate. Sin subcategorías en el menú, como antes. Test `CategoriesDrawer.test.tsx`.
