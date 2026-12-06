@@ -119,7 +119,9 @@ class OpenAIEditorialAssistant:
             self._ask(
                 f"Artículo «{title}». Su autor propone la categoría «{wanted}», que no existe. "
                 f"Categorías existentes del blog:\n{listing}\n\n"
-                "Elige la que mejor encaja con el artículo. Responde solo JSON: "
+                "Elige la que mejor encaja con el tipo de producto del artículo. No elijas la "
+                "categoría de otro tipo de producto por parecido de palabras; si ninguna encaja de "
+                "verdad, elige la más genérica. Responde solo JSON: "
                 "{\"index\": <número>, \"reason\": \"...\"}."
             ),
             len(options),

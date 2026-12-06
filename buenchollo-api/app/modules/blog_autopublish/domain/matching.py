@@ -69,7 +69,7 @@ def best_candidates(name: str, titles: list[str]) -> list[int]:
     return [i for i in passing if name_coverage(name, titles[i]) == best]
 
 
-_VARIANT_WORDS = {"s", "sl", "slim", "mini", "pro", "plus", "max", "xl", "lite", "ultra", "se", "air"}
+_VARIANT_WORDS = {"s", "sl", "slim", "mini", "pro", "plus", "max", "xl", "lite", "ultra", "se", "air", "active"}
 
 
 def exact_name_match(name: str, titles: list[str]) -> int | None:
@@ -100,7 +100,8 @@ def exact_name_match(name: str, titles: list[str]) -> int | None:
     for index, title in enumerate(titles):
         tokens = _tokens(title)
         if wanted[0] in tokens and not is_bundle_or_accessory(title) and any(
-            tokens[i:i + size] == model for i in range(len(tokens) - size + 1)
+            tokens[i:i + size] == model and (i + size == len(tokens) or tokens[i + size] not in _VARIANT_WORDS)
+            for i in range(len(tokens) - size + 1)
         ):
             return index
     return None

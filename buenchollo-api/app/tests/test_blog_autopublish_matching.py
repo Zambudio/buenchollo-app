@@ -122,3 +122,9 @@ def test_aplicar_reescrituras_y_vacio_elimina():
     paragraphs = [plain(b.runs) for b in result.blocks if isinstance(b, Paragraph)]
     assert paragraphs == ["Hemos comparado tres modelos P-4."]
     assert plain(result.products[0].body[0].runs) == "Más capacidad que el resto."
+
+
+def test_variante_tras_el_modelo_completo_no_cuenta():
+    titles = ["Xiaomi Smart Band 9 Active, Schermo TFT", "Xiaomi Smart Band 9, pantalla AMOLED"]
+    assert exact_name_match("Xiaomi Smart Band 9", titles) == 1
+    assert exact_name_match("Xiaomi Smart Band 9", titles[:1]) is None
