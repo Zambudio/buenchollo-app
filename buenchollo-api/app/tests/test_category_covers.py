@@ -83,6 +83,8 @@ class FakeRepo:
         self.best = best or {}
         self.latest = latest or {}
         self.saved: dict[str, tuple[str | None, str | None]] = {}
+        # Categorías que el admin fijó a mano después de leer los estados.
+        self.manual_meanwhile: set[str] = set()
 
     async def cover_states(self):
         return self.states
@@ -95,6 +97,12 @@ class FakeRepo:
 
     async def set_cover(self, category_id, image_url, source):
         self.saved[category_id] = (image_url, source)
+
+    async def set_auto_cover(self, category_id, image_url, source):
+        if category_id in self.manual_meanwhile:
+            return False
+        self.saved[category_id] = (image_url, source)
+        return True
 
 
 class FakeFinder:
@@ -136,6 +144,19 @@ async def test_refresh_no_toca_la_manual_aunque_haya_chollo_activo():
     result = await CategoryCoverService(repo, finder, FakeStore(), pause_seconds=0).refresh()
     assert repo.saved == {}
     assert finder.queries == []
+    assert (result.from_deals, result.from_amazon, result.still_missing) == (0, 0, [])
+
+
+@pytest.mark.asyncio
+async def test_refresh_no_pisa_una_manual_fijada_mientras_se_ejecutaba():
+    repo = FakeRepo(
+        [_state("a", slug="a"), _state("b", slug="b")],
+        best={"a": "chollo.jpg"},
+    )
+    repo.manual_meanwhile = {"a", "b"}
+    finder = FakeFinder({"Altavoces": "https://m.media-amazon.com/images/I/x.jpg"})
+    result = await CategoryCoverService(repo, finder, FakeStore(), pause_seconds=0).refresh()
+    assert repo.saved == {}
     assert (result.from_deals, result.from_amazon, result.still_missing) == (0, 0, [])
 
 

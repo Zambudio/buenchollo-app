@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, text, update
+from sqlalchemy import or_, select, text, update
 from app.modules.categories.domain.covers import CoverState
 from app.modules.categories.domain.models import Category
 from app.modules.categories.domain.overview import CategoryRow, CategoryStats, OverviewDeal
@@ -178,6 +178,25 @@ class CategoryRepository:
                 cover_updated_at=datetime.now(timezone.utc),
             )
         )
+
+    async def set_auto_cover(self, category_id: str, image_url: str, source: str) -> bool:
+        """Portada elegida por el refresco. Nunca pisa una manual: el refresco
+        lee los estados al empezar y, mientras busca en Amazon (segundos), el
+        administrador puede fijar una a mano. Devuelve si se guardó."""
+        result = await self.session.execute(
+            update(Category)
+            .where(
+                Category.id == category_id,
+                or_(Category.cover_source.is_(None), Category.cover_source != "manual"),
+            )
+            .values(
+                cover_image_url=image_url,
+                cover_source=source,
+                cover_updated_at=datetime.now(timezone.utc),
+            )
+            .execution_options(synchronize_session=False)
+        )
+        return result.rowcount > 0
 
     async def get_by_id(self, category_id: str) -> Category | None:
         result = await self.session.execute(select(Category).where(Category.id == category_id))

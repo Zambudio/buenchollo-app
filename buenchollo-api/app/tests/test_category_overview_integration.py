@@ -148,3 +148,24 @@ async def test_portada_manual_gana_al_chollo_activo_en_refresco_y_resumen(sessio
     states = {s.id: s for s in await repo.cover_states()}
     assert states[category].cover_source == "deal"
     assert states[category].cover_image_url.endswith("/chollo-activo.jpg")
+
+
+async def test_refresco_no_pisa_una_manual_fijada_durante_el_refresco(session):
+    """Carrera: el refresco lee los estados, el admin fija una manual y el
+    refresco intenta guardar la foto del chollo activo."""
+    category = await _category(session, "Fixture carrera")
+    await _deal(session, category, None, discount=40, image="chollo-carrera")
+    manual = "https://x.supabase.co/storage/v1/object/public/deal-images/carrera.webp"
+
+    class AdminActsMidway(CategoryRepository):
+        async def cover_states(self):
+            return [s for s in await super().cover_states() if s.id == category]
+
+        async def latest_deal_images(self):
+            await self.set_cover(category, manual, "manual")
+            return await super().latest_deal_images()
+
+    result = await CategoryCoverService(AdminActsMidway(session), pause_seconds=0).refresh()
+    states = {s.id: s for s in await CategoryRepository(session).cover_states()}
+    assert (states[category].cover_image_url, states[category].cover_source) == (manual, "manual")
+    assert result.from_deals == 0

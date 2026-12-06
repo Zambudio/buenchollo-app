@@ -24,7 +24,7 @@ class CoverRepository(Protocol):
     async def cover_states(self) -> list[CoverState]: ...
     async def best_active_images(self) -> dict[str, str]: ...
     async def latest_deal_images(self) -> dict[str, str]: ...
-    async def set_cover(self, category_id: str, image_url: str | None, source: str | None) -> None: ...
+    async def set_auto_cover(self, category_id: str, image_url: str, source: str) -> bool: ...
 
 
 class ProductImageFinder(Protocol):
@@ -62,21 +62,22 @@ class CategoryCoverService:
             await self._repo.best_active_images(),
             await self._repo.latest_deal_images(),
         )
+        from_deals = 0
         for update in plan.updates:
-            await self._repo.set_cover(update.category_id, update.image_url, update.source)
+            if await self._repo.set_auto_cover(update.category_id, update.image_url, update.source):
+                from_deals += 1
 
         from_amazon = 0
         still_missing: list[str] = []
         for category in plan.missing:
             image = await self._find_and_store(category)
-            if image:
-                await self._repo.set_cover(category.id, image, "amazon")
+            if image and await self._repo.set_auto_cover(category.id, image, "amazon"):
                 from_amazon += 1
-            else:
+            elif not image:
                 still_missing.append(category.slug)
         if still_missing:
             logger.warning("Categorías sin foto tras el refresco: %s", ", ".join(still_missing))
-        return CoverRefreshResult(len(plan.updates), from_amazon, still_missing)
+        return CoverRefreshResult(from_deals, from_amazon, still_missing)
 
     async def _find_and_store(self, category: CoverState) -> str | None:
         if not self._finder or not self._store:
