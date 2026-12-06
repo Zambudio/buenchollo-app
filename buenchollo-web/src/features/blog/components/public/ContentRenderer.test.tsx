@@ -140,6 +140,19 @@ describe("ContentRenderer", () => {
     expect(screen.getByText("Producto resuelto")).toBeInTheDocument();
   });
 
+  it("las imágenes de ancho normal no superan la columna en móvil", () => {
+    const doc: JSONContent = {
+      type: "doc",
+      content: [
+        { type: "image", attrs: { src: "https://cdn.test/a.png", alt: "a", width: "normal", align: "center" } },
+        { type: "image", attrs: { src: "https://cdn.test/b.png", alt: "b", width: "full" } },
+      ],
+    };
+    render(<ContentRenderer doc={doc} />);
+    expect(screen.getByAltText("a")).toHaveClass("max-w-[min(28rem,100%)]");
+    expect(screen.getByAltText("b")).toHaveClass("w-full");
+  });
+
   it("no renderiza nada para tipos de nodo no soportados", () => {
     const doc: JSONContent = { type: "doc", content: [{ type: "iframe", attrs: { src: "x" } }] };
     const { container } = render(<ContentRenderer doc={doc} />);
