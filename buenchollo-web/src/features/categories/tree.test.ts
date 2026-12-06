@@ -31,19 +31,44 @@ describe("buildCategoryTree", () => {
   const rows = [
     row({ id: "redes", display_order: 2, cover_image_url: "redes.jpg", active_count: 1 }),
     row({ id: "audio", display_order: 1, active_count: 5 }),
-    row({ id: "altavoces", parent_id: "audio", name: "Altavoces" }),
+    row({ id: "altavoces", parent_id: "audio", name: "Altavoces", active_count: 2 }),
     row({
       id: "auriculares",
       parent_id: "audio",
       name: "Auriculares",
       cover_image_url: "auris.jpg",
+      active_count: 3,
     }),
   ];
   const tree = buildCategoryTree(rows);
 
-  it("ordena principales y subcategorías", () => {
+  it("ordena principales y subcategorías por chollos activos", () => {
     expect(tree.map((n) => n.slug)).toEqual(["audio", "redes"]);
-    expect(tree[0]!.children.map((n) => n.slug)).toEqual(["altavoces", "auriculares"]);
+    expect(tree[0]!.children.map((n) => n.slug)).toEqual(["auriculares", "altavoces"]);
+  });
+
+  it("más chollos primero, empate alfabético en español y las vacías al final", () => {
+    const sorted = buildCategoryTree([
+      row({ id: "energia", name: "Energía", active_count: 0, display_order: 1 }),
+      row({ id: "audio", name: "Audio", active_count: 27, display_order: 9 }),
+      row({ id: "gaming", name: "Gaming y Consolas", active_count: 13 }),
+      row({ id: "electro", name: "Electrodomésticos", active_count: 7 }),
+      row({ id: "domotica", name: "Domótica", active_count: 7 }),
+      row({ id: "almacenamiento", name: "Almacenamiento", active_count: 0 }),
+      row({ id: "sub-b", parent_id: "audio", name: "Barras", active_count: 1 }),
+      row({ id: "sub-a", parent_id: "audio", name: "Ámbito", active_count: 1 }),
+      row({ id: "sub-z", parent_id: "audio", name: "Zumbadores", active_count: 4 }),
+      row({ id: "sub-0", parent_id: "audio", name: "Aaa", active_count: 0 }),
+    ]);
+    expect(sorted.map((n) => n.slug)).toEqual([
+      "audio",
+      "gaming",
+      "domotica",
+      "electro",
+      "almacenamiento",
+      "energia",
+    ]);
+    expect(sorted[0]!.children.map((n) => n.slug)).toEqual(["sub-z", "sub-a", "sub-b", "sub-0"]);
   });
 
   it("ninguna sin foto: principal toma la de una subcategoría y la sub la del padre", () => {
