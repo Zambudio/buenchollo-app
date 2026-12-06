@@ -40,6 +40,7 @@ class CategoryRow:
     description: str | None
     cover_image_url: str | None
     cover_source: str | None
+    icon: str | None = None
 
 
 @dataclass
@@ -56,6 +57,8 @@ class CategoryOverview:
     top_deals: list[OverviewDeal] = field(default_factory=list)
     # La web la pone delante del abanico de chollos para que se vea siempre.
     cover_is_manual: bool = False
+    # Icono del menú lateral, que también se ordena con este resumen.
+    icon: str | None = None
 
 
 def build_overview(
@@ -87,6 +90,7 @@ def build_overview(
                 max_discount=category_stats.max_discount,
                 top_deals=deals,
                 cover_is_manual=is_manual_cover(category.cover_image_url, category.cover_source),
+                icon=category.icon,
             )
         )
     return result

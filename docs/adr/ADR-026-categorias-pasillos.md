@@ -25,6 +25,8 @@ pegatina del mayor descuento y la estantería de subcategorías.
    intro y la portada. Una consulta por dato (no N+1); las tres vistas se pintan con él. La web ordena los pasillos
    y sus subcategorías por chollos activos (más primero; a igualdad, alfabético en español), así que las vacías
    quedan al final; `display_order` ya no decide el orden en `/categorias` ni en `/categoria/$slug` (2026-12-06).
+   El menú lateral usa el mismo resumen y el mismo orden (solo las principales con chollos); para ello el
+   overview incluye también el `icon` de cada categoría (TD-71, 2026-12-06).
 3. **Portada persistente** en `categories.cover_image_url` / `cover_source` (`deal`, `amazon` o `manual`) /
    `cover_updated_at`:
    - El job `refresh_category_covers` (cada hora, minuto 23, en el scheduler) pone la foto del mejor chollo activo; sin

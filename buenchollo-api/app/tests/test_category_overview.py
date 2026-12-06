@@ -11,8 +11,8 @@ from app.modules.categories.application.overview_service import CategoryOverview
 from app.modules.categories.domain.overview import CategoryRow, CategoryStats, OverviewDeal, build_overview
 
 
-def _row(id_, parent=None, cover=None, source=None, description=None):
-    return CategoryRow(id_, id_.title(), id_, parent, 0, description, cover, source)
+def _row(id_, parent=None, cover=None, source=None, description=None, icon=None):
+    return CategoryRow(id_, id_.title(), id_, parent, 0, description, cover, source, icon)
 
 
 def _deal(cid, slug, image="img.jpg", discount=40):
@@ -57,7 +57,7 @@ class FakeOverviewRepo:
         self.per_category = None
 
     async def overview_rows(self):
-        return [_row("audio", cover="c.jpg", source="deal")]
+        return [_row("audio", cover="c.jpg", source="deal", icon="headphones")]
 
     async def active_stats(self):
         return {"audio": CategoryStats(1, 50)}
@@ -98,6 +98,7 @@ def test_endpoint_overview_devuelve_el_contrato_y_cache_publica(client):
         "intro": None,
         "cover_image_url": "img.jpg",
         "cover_is_manual": False,
+        "icon": "headphones",
         "active_count": 1,
         "max_discount": 50,
         "top_deals": [

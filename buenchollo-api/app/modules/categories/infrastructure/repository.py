@@ -87,6 +87,7 @@ class CategoryRepository:
                 description=c.description,
                 cover_image_url=c.cover_image_url,
                 cover_source=c.cover_source,
+                icon=c.icon,
             )
             for c in result.scalars().all()
         ]
