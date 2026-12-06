@@ -12,13 +12,14 @@ export interface CategoryNode extends CategoryOverview {
   children: CategoryNode[];
 }
 
-const byOrder = (a: CategoryOverview, b: CategoryOverview) =>
-  a.display_order - b.display_order || a.name.localeCompare(b.name, "es");
+/** Más chollos activos primero; a igualdad, alfabético (las vacías quedan al final). */
+const byActiveDeals = (a: CategoryOverview, b: CategoryOverview) =>
+  b.active_count - a.active_count || a.name.localeCompare(b.name, "es");
 
 export function buildCategoryTree(rows: CategoryOverview[]): CategoryNode[] {
-  const mains = rows.filter((row) => !row.parent_id).sort(byOrder);
+  const mains = rows.filter((row) => !row.parent_id).sort(byActiveDeals);
   return mains.map((main) => {
-    const subs = rows.filter((row) => row.parent_id === main.id).sort(byOrder);
+    const subs = rows.filter((row) => row.parent_id === main.id).sort(byActiveDeals);
     const photo =
       main.cover_image_url ?? subs.find((sub) => sub.cover_image_url)?.cover_image_url ?? null;
     return {

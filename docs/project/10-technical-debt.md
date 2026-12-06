@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-70). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -128,6 +128,11 @@
   pierde nada). Riesgo bajo: solo buscan en Amazon las categorías que nunca tuvieron foto.
   Opciones: un `pg_advisory_lock` alrededor del refresco o que el panel solo encole el job
   del scheduler. Detectado en la revisión de Codex del PR #144.
+- **TD-71 — El menú lateral de categorías no sigue el orden por chollos.** `/categorias`
+  ordena pasillos y subcategorías por chollos activos (`buildCategoryTree`, PR #147), pero el
+  menú lateral (`CategoriesDrawer`) sigue por `display_order` porque su endpoint
+  (`GET /v1/categories?has_deals=true`) no trae recuentos. Solución: alimentar el menú con
+  `GET /v1/categories/overview` (ya cacheado 30 s) o añadir `active_count` a la lista.
 
 ## 🟠 Media — redes de afiliación (Awin / Tradedoubler, 2026-11-08)
 
