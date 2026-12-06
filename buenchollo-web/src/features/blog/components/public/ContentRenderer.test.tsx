@@ -144,7 +144,10 @@ describe("ContentRenderer", () => {
     const doc: JSONContent = {
       type: "doc",
       content: [
-        { type: "image", attrs: { src: "https://cdn.test/a.png", alt: "a", width: "normal", align: "center" } },
+        {
+          type: "image",
+          attrs: { src: "https://cdn.test/a.png", alt: "a", width: "normal", align: "center" },
+        },
         { type: "image", attrs: { src: "https://cdn.test/b.png", alt: "b", width: "full" } },
       ],
     };
