@@ -118,10 +118,12 @@ correr con esquema obsoleto.
   (ejemplo: `20261122120000`, que vacía el aviso de afiliación genérico; un
   `downgrade` que rellenase todos los vacíos metería el aviso donde nunca
   estuvo).
-- **Cabeza actual**: `alembic heads` en `buenchollo-api/` (a 2026-12-03,
-  `20261203120000`, `deals.parked_reason`, en `main` y `develop`). La cadena es
-  lineal: cada migración nueva revisa la cabeza anterior. Las últimas, de la más
-  nueva a la más antigua: `20261203120000` → `20261127120000` (`facebook_posts`)
+- **Cabeza actual**: `alembic heads` en `buenchollo-api/` (a 2026-12-06,
+  `20261206120000` en `feat/categorias-pasillos`: borra `product_top_votes`, añade la
+  portada de categorías y rellena portadas e intros, ADR-026; en `main` sigue
+  `20261203120000`). La cadena es lineal: cada migración nueva revisa la cabeza
+  anterior. Las últimas, de la más nueva a la más antigua: `20261206120000` →
+  `20261203120000` (`deals.parked_reason`) → `20261127120000` (`facebook_posts`)
   → `20261126120000` (`whatsapp_posts`) → `20261124150000`
   (`deals.first_published_at`) → `20261124130000` (Instagram).
 - **Tablas legacy sin modelo** (`user_roles`, `import_logs`) viven en el

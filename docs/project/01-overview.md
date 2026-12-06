@@ -61,11 +61,11 @@ y comentan, y el sistema notifica vía **alertas personalizadas** y un
 | 👍 `facebook` | Publicación automática en la página de Facebook: cola y job del scheduler, activa desde el 2026-11-26 ([ADR-025](../adr/ADR-025-publicacion-pagina-facebook.md), [`FACEBOOK.md`](../guides/FACEBOOK.md)) |
 | 🗓️ `scheduled_deals` | Cola y calendario de publicaciones web/Telegram, con edición previa integral |
 | ⏱️ `scheduled_tasks` | Motor registrable de mantenimiento y revisión periódica de precios |
-| 🏷️ `categories` | Catálogo maestro (admin) |
+| 🏷️ `categories` | Catálogo maestro (admin), resumen agregado `/categories/overview`, portadas persistentes e intros SEO ([ADR-026](../adr/ADR-026-categorias-pasillos.md)) |
 | 🏪 `stores` | Catálogo maestro (admin) |
 | 👤 `users` | Perfil, roles, stats |
 | 🙋 `submissions` | Chollos de usuarios: comprobar enlace, propuesta, ingesta de imágenes y cola de moderación admin ([ADR-015](../adr/ADR-015-ingesta-imagenes-backend.md), [ADR-016](../adr/ADR-016-propuestas-comunidad-y-afiliados.md)) |
-| 🗃️ `catalog` | Catálogo permanente (productos y listings por tienda), reglas de oferta y tops con votos de producto ([ADR-017](../adr/ADR-017-catalogo-permanente.md), [ADR-018](../adr/ADR-018-tops-comunitarios-productos.md)) |
+| 🗃️ `catalog` | Catálogo permanente (productos y listings por tienda), reglas de oferta e histórico de precios ([ADR-017](../adr/ADR-017-catalogo-permanente.md)); los tops de ADR-018 se retiraron (ADR-026) |
 | 🔗 `affiliates` | Canonicalización de URL, reescritores de afiliado y redes Awin/Tradedoubler: registro de programas, feeds e importación al editor ([ADR-019](../adr/ADR-019-redes-afiliacion-awin-tradedoubler.md)) |
 | ✉️ `emails` | SMTP, plantillas Jinja, bienvenida y resumen nocturno de alertas |
 

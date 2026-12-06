@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-06** (categorías en «pasillos»: TD-68 y TD-69). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -107,6 +107,19 @@
   fallback a OpenAI en ese modo, `POST /v1/telegram/generate` acaba usando la descripción
   corta (el panel lo avisa). «Automático» y «OpenAI» funcionan. Opciones: un timeout por
   tipo de tarea en el cliente o recomendar «Automático» por defecto en ese botón.
+
+## 🟡 Baja — categorías en «pasillos» (ADR-026, 2026-12-06)
+
+- **TD-68 — Imágenes de Coolmod enlazadas desde su web.** Las fotos de los chollos de
+  Coolmod (Awin) se sirven desde `www.coolmod.com`, cuya protección anti-bots responde con
+  un 307 que fija una cookie de terceros. Lighthouse baja *Best Practices* a 75 en las
+  páginas que muestran una (p. ej. `/categorias` con la vitrina de Componentes PC) y el
+  visitante recibe esa cookie. Ya ocurría en la portada y las fichas. Solución: al importar
+  o publicar, guardar la imagen en Storage (como las de Telegram) y usar esa URL.
+- **TD-69 — Portadas de Amazon sustituidas no se borran de Storage.** Cuando una categoría
+  sin chollos recibe portada de Amazon (`deal-images/categories/`) y después la sustituye
+  la de un chollo, el fichero anterior queda huérfano. Volumen pequeño (solo categorías que
+  nunca tuvieron chollos); limpiar a mano o al sustituir.
 
 ## 🟠 Media — redes de afiliación (Awin / Tradedoubler, 2026-11-08)
 

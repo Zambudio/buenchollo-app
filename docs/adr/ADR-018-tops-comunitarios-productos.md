@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptado · 2026-11-06 · en producción. Complementa [ADR-017](ADR-017-catalogo-permanente.md).
+**Sustituido** · 2026-12-06 por [ADR-026](ADR-026-categorias-pasillos.md): los tops, sus endpoints y la tabla `product_top_votes` se retiraron. Se conserva como registro histórico. (Aceptado · 2026-11-06. Complementaba [ADR-017](ADR-017-catalogo-permanente.md).)
 
 ## Contexto
 

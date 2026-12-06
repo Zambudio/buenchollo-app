@@ -67,7 +67,7 @@ describe("categorySitemapEntries", () => {
     { id: "vacia", slug: "energia" },
   ];
 
-  it("solo publica categorías con chollos, con la fecha del más reciente", () => {
+  it("solo publica categorías con chollos activos, con la fecha del más reciente", () => {
     const entries = categorySitemapEntries(categories, [
       {
         slug: "a",
@@ -85,9 +85,26 @@ describe("categorySitemapEntries", () => {
         category_id: "audio",
         subcategory_id: null,
       },
+      {
+        slug: "c",
+        status: "active",
+        updated_at: "2026-11-05T00:00:00Z",
+        published_at: null,
+        category_id: "audio",
+        subcategory_id: null,
+      },
+      {
+        slug: "d",
+        status: "expired",
+        updated_at: "2026-11-12T00:00:00Z",
+        published_at: null,
+        category_id: "otra",
+        subcategory_id: "vacia",
+      },
     ]);
+    // Los «Sin oferta» no cuentan: ni fecha ni categoría.
     expect(entries.map((entry) => [entry.path, entry.lastmod])).toEqual([
-      ["/categoria/audio", "2026-11-10T00:00:00.000Z"],
+      ["/categoria/audio", "2026-11-05T00:00:00.000Z"],
       ["/categoria/auriculares", "2026-11-02T00:00:00.000Z"],
     ]);
   });

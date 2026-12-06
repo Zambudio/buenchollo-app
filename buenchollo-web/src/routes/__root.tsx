@@ -12,6 +12,10 @@ import { AnalyticsTracker } from "@/features/analytics/components/AnalyticsTrack
 import { SITE_URL } from "@/lib/site";
 
 import appCss from "../styles.css?url";
+// Preload de las fuentes del texto (latin): llegan antes que el CSS las pida y
+// el cambio de fuente (swap) no desplaza el contenido (CLS).
+import spaceGroteskLatin from "@fontsource-variable/space-grotesk/files/space-grotesk-latin-wght-normal.woff2?url";
+import jetbrainsMonoLatin from "@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2?url";
 
 function NotFoundComponent() {
   return (
@@ -85,6 +89,13 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "stylesheet", href: appCss },
+      ...[spaceGroteskLatin, jetbrainsMonoLatin].map((href) => ({
+        rel: "preload",
+        href,
+        as: "font",
+        type: "font/woff2",
+        crossOrigin: "anonymous" as const,
+      })),
       { rel: "icon", href: "/favicon.ico", sizes: "any" },
       { rel: "icon", type: "image/png", sizes: "32x32", href: "/favicon-32.png?v=3" },
       { rel: "icon", type: "image/png", sizes: "192x192", href: "/favicon.png?v=3" },

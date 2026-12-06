@@ -2,10 +2,12 @@
 title: "Rediseño y tops comunitarios automáticos"
 category: "product"
 date: "2026-11-06"
-status: "active"
+status: "superseded"
 ---
 
 # Rediseño y tops comunitarios (ADR-018)
+
+> **Retirados el 2026-12-06** (ADR-026, rama `feat/categorias-pasillos`): Pedro eligió el rediseño de categorías «Pasillos» (propuesta C) y quitar los tops por completo: tabla `product_top_votes` (migración `20261206120000`), endpoints, UI y «Votar producto». Lo de abajo es histórico. Las categorías ahora tienen portada persistente (job horario, Amazon si nunca tuvieron chollos, manual desde el panel) e intro SEO editable.
 
 - Pedro pidió una web más viva, con tarjetas horizontales, categorías visuales, navegación clara hacia blog/categorías y módulos laterales. Referencias de densidad y exploración: Chollómetro y Chollero, sin copiar el diseño.
 - **Aclaración de Pedro:** todos los productos compiten automáticamente. Los públicos (con oferta `active` o `expired`) entran en el top de categoría/subcategoría; los vinculados solo a borradores no se muestran. Voto positivo reversible por usuario registrado y producto, independiente del voto de chollo. Orden por votos; empate: oferta activa, creación e ID.
