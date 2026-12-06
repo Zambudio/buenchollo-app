@@ -217,11 +217,12 @@ El proyecto cuenta con **22 ADRs formalizados** que documentan el contexto y la 
 | [ADR-015](docs/adr/ADR-015-ingesta-imagenes-backend.md) | Ingesta de imágenes de usuarios | Pillow → WebP → Storage, fetcher anti-SSRF | ✅ Aceptado |
 | [ADR-016](docs/adr/ADR-016-propuestas-comunidad-y-afiliados.md) | Propuestas de comunidad | Tabla separada, reescritores de afiliado, acortadores bloqueados | ✅ Aceptado |
 | [ADR-017](docs/adr/ADR-017-catalogo-permanente.md) | Catálogo permanente | Los chollos ya no se borran; productos, listings y ofertas | ✅ Aceptado |
-| [ADR-018](docs/adr/ADR-018-tops-comunitarios-productos.md) | Tops comunitarios | Votos de producto y clasificación por categoría | ✅ Aceptado |
+| [ADR-018](docs/adr/ADR-018-tops-comunitarios-productos.md) | Tops comunitarios | Votos de producto y clasificación por categoría | ⛔ Sustituido por ADR-026 |
 | [ADR-019](docs/adr/ADR-019-redes-afiliacion-awin-tradedoubler.md) | Redes de afiliación | Awin y Tradedoubler en el editor de chollos | ✅ Aceptado |
 | [ADR-020](docs/adr/ADR-020-historico-de-precios.md) | Histórico de precios | Histórico propio para todas las tiendas | ✅ Aceptado |
 | [ADR-021](docs/adr/ADR-021-tarjeta-oferta-telegram.md) | Tarjeta de oferta en Telegram | Imagen de cada chollo generada con Pillow | ✅ Aceptado |
 | [ADR-022](docs/adr/ADR-022-publicacion-instagram.md) | Publicación en Instagram | Los chollos del canal salen también en el feed (API oficial) | ✅ Aceptado |
+| [ADR-026](docs/adr/ADR-026-categorias-pasillos.md) | Categorías en «pasillos» | Resumen agregado, portada persistente e intro SEO; retirada de los tops | ✅ Aceptado |
 
 ---
 

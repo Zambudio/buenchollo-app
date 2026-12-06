@@ -54,7 +54,7 @@ app/
     │   ├── infrastructure/# repositorios, adapters externos
     │   └── api/           # router FastAPI, schemas Pydantic
     ├── products/          # preview Amazon (DIP con Protocols e integración ProductAIEnricher)
-    ├── catalog/           # catálogo permanente: products + product_listings, reglas de oferta, tops y votos (ADR-017, ADR-018)
+    ├── catalog/           # catálogo permanente: products + product_listings, reglas de oferta, histórico de precios (ADR-017, ADR-020; los tops de ADR-018 se retiraron, ADR-026)
     ├── submissions/ · affiliates/  # propuestas de usuarios; redes Awin/Tradedoubler (ADR-016, ADR-019)
     ├── telegram/          # publicación al canal, formato emoji premium, hashtags IA
     ├── instagram/         # publicación en el feed (cola + job del scheduler), token renovado solo (ADR-022)
@@ -62,7 +62,7 @@ app/
     ├── facebook/          # publicación en la página de Facebook (cola + job del scheduler, token de página, ADR-025)
     ├── alerts/ · notifications/ · emails/ · comments/ · blog/ · analytics/
     ├── scheduled_deals/ · scheduled_tasks/
-    ├── categories/
+    ├── categories/        # categorías, resumen /categories/overview, portadas persistentes e intros SEO (ADR-026)
     ├── stores/
     └── users/
 ```

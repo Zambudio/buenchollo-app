@@ -82,7 +82,28 @@ export function dealListSchema(name: string, deals: ListedDeal[]) {
   };
 }
 
-export function collectionPageSchema(name: string, path: string, description: string) {
+/** Lista de enlaces internos (p. ej. las categorías del índice). */
+export function linkListSchema(name: string, items: Crumb[]) {
+  return {
+    "@type": "ItemList",
+    name,
+    numberOfItems: items.length,
+    itemListElement: items.map((item, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      url: absoluteUrl(item.path),
+      name: item.name,
+    })),
+  };
+}
+
+/** `mainEntity`: la lista que muestra la página (ItemList), si la hay. */
+export function collectionPageSchema(
+  name: string,
+  path: string,
+  description: string,
+  mainEntity?: object,
+) {
   return {
     "@type": "CollectionPage",
     "@id": `${absoluteUrl(path)}#webpage`,
@@ -92,6 +113,7 @@ export function collectionPageSchema(name: string, path: string, description: st
     inLanguage: "es-ES",
     isPartOf: { "@id": WEBSITE_ID },
     publisher: { "@id": ORGANIZATION_ID },
+    ...(mainEntity ? { mainEntity } : {}),
   };
 }
 

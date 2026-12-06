@@ -1,91 +1,123 @@
 /**
- * SEO de las páginas de categoría (`/categoria/$slug`), las que deben posicionar
- * búsquedas como «chollos de auriculares» u «ofertas de portátiles».
+ * SEO de las vistas de categorías: el índice (`/categorias`) y cada categoría o
+ * subcategoría (`/categoria/$slug`), las que deben posicionar búsquedas como
+ * «chollos de auriculares» u «ofertas de portátiles».
  *
- * Cada categoría principal tiene un texto propio y útil (qué mirar antes de
- * comprar); las subcategorías usan una plantilla con su nombre. Una categoría
- * sin chollos ni productos destacados queda fuera del índice para no publicar
- * páginas vacías (contenido escaso).
+ * La intro de cada página es la de la API (editable en el panel; la migración
+ * `20261206120000` dio una propia a todas). Una categoría sin chollos activos
+ * queda fuera del índice para no publicar páginas vacías (contenido escaso).
  */
 import { withBrand, type PageSeo } from "./head";
 import {
   breadcrumbSchema,
   collectionPageSchema,
   dealListSchema,
+  linkListSchema,
   type Crumb,
   type ListedDeal,
 } from "./schema";
+import { clampDescription } from "./text";
 
-/** Introducción visible y meta description de las categorías principales. */
-export const CATEGORY_INTROS: Record<string, string> = {
-  informatica:
-    "Portátiles, monitores, mini PC y accesorios de oficina con descuento. Revisamos a diario el precio y el stock de cada oferta para que solo veas descuentos vigentes.",
-  "componentes-pc":
-    "Procesadores, tarjetas gráficas, placas base, memoria RAM y fuentes de alimentación en oferta. Ideal para montar o actualizar tu PC sin pagar de más.",
-  almacenamiento:
-    "Discos SSD, discos duros, tarjetas de memoria y memorias USB rebajados. Fíjate en la capacidad real, la velocidad de lectura y la garantía del fabricante.",
-  perifericos:
-    "Teclados, ratones, webcams, alfombrillas y accesorios para el escritorio con descuento, tanto para trabajar como para jugar.",
-  audio:
-    "Auriculares inalámbricos, cascos con cancelación de ruido, barras de sonido y altavoces bluetooth en oferta, de marcas como Sony, JBL, Apple o Xiaomi.",
-  "gaming-y-consolas":
-    "Consolas, mandos, juegos y accesorios gaming con descuento. Revisamos el precio para avisarte cuando una rebaja es de verdad un chollo.",
-  "smartphones-y-tablets":
-    "Móviles, tablets y accesorios rebajados. Comprueba la versión (global o española), la memoria y las bandas de red antes de comprar.",
-  "tv-e-imagen":
-    "Televisores, proyectores y dispositivos de streaming en oferta. Compara tamaño, panel (OLED, QLED o LED) y frecuencia de refresco antes de decidir.",
-  "fotografia-y-video":
-    "Cámaras, objetivos, cámaras de acción, estabilizadores y drones con descuento para foto y vídeo.",
-  redes:
-    "Routers wifi, sistemas mesh, repetidores, switches y adaptadores de red en oferta para mejorar la conexión de casa o de la oficina.",
-  domotica:
-    "Enchufes inteligentes, bombillas, cámaras de seguridad, robots aspirador y asistentes de voz rebajados para automatizar tu casa.",
-  wearables:
-    "Relojes inteligentes, pulseras de actividad y otros wearables con descuento. Fíjate en la autonomía y en la compatibilidad con tu móvil.",
-  energia:
-    "Baterías externas, cargadores rápidos, cables y estaciones de energía portátiles en oferta.",
-};
-
-export function categoryIntro(slug: string, name: string, parentSlug?: string | null): string {
+export function categoryIntro(name: string, intro?: string | null, isSub = false): string {
   return (
-    CATEGORY_INTROS[slug] ??
-    `Chollos y ofertas de ${name}${parentSlug ? "" : " de tecnología"} seleccionados y verificados a diario. Comprobamos el precio y el stock para que solo veas descuentos reales.`
+    intro?.trim() ||
+    `Chollos y ofertas de ${name}${isSub ? "" : " de tecnología"} seleccionados y verificados a diario. Comprobamos el precio y el stock para que solo veas descuentos reales.`
   );
+}
+
+const offers = (count: number) => `${count} ${count === 1 ? "oferta" : "ofertas"}`;
+
+export function categoryCrumbs(
+  name: string,
+  slug: string,
+  parent?: { slug: string; name: string } | null,
+): Crumb[] {
+  return [
+    { name: "Inicio", path: "/" },
+    { name: "Categorías", path: "/categorias" },
+    ...(parent ? [{ name: parent.name, path: `/categoria/${parent.slug}` }] : []),
+    { name, path: `/categoria/${slug}` },
+  ];
 }
 
 export interface CategorySeoInput {
   slug: string;
   name: string;
   parent?: { slug: string; name: string } | null;
+  intro?: string | null;
+  activeCount: number;
+  maxDiscount?: number | null;
+  image?: string | null;
+  /** Chollos que lista la página, para el ItemList. */
   deals: ListedDeal[];
-  topCount: number;
 }
 
 export function categoryPageSeo(input: CategorySeoInput): PageSeo {
-  const { slug, name, parent, deals, topCount } = input;
+  const { slug, name, parent, activeCount: count, maxDiscount, deals } = input;
   const path = `/categoria/${slug}`;
-  const intro = categoryIntro(slug, name, parent?.slug);
-  const count = deals.length;
-  const description =
+  const intro = categoryIntro(name, input.intro, Boolean(parent));
+  const description = clampDescription(
     count > 0
-      ? `${count} chollos de ${name} activos ahora. ${intro}`
-      : `Ofertas de ${name}: ${intro}`;
-  const crumbs: Crumb[] = [
-    { name: "Inicio", path: "/" },
-    { name: "Categorías", path: "/categorias" },
-    ...(parent ? [{ name: parent.name, path: `/categoria/${parent.slug}` }] : []),
-    { name, path },
-  ];
+      ? `${offers(count)} de ${name} activas hoy${maxDiscount ? `, hasta −${maxDiscount} %` : ""}. ${intro}`
+      : `Ofertas de ${name}: ${intro}`,
+  );
   const listName = `Chollos de ${name}`;
   return {
-    title: withBrand(`Chollos de ${name} hoy: ofertas y descuentos`),
+    title: withBrand(
+      count > 0 ? `${listName}: ${offers(count)} hoy` : `${listName}: ofertas y descuentos`,
+    ),
     description,
     path,
-    noindex: count === 0 && topCount === 0,
+    image: input.image,
+    imageAlt: listName,
+    noindex: count === 0,
     jsonLd: [
-      collectionPageSchema(listName, path, description),
-      breadcrumbSchema(crumbs),
-      ...(count > 0 ? [dealListSchema(listName, deals)] : []),
+      collectionPageSchema(
+        listName,
+        path,
+        description,
+        deals.length > 0 ? dealListSchema(listName, deals) : undefined,
+      ),
+      breadcrumbSchema(categoryCrumbs(name, slug, parent)),
+    ],
+  };
+}
+
+export interface CategoryIndexItem {
+  name: string;
+  slug: string;
+}
+
+export function categoriesIndexSeo(categories: CategoryIndexItem[], activeCount: number): PageSeo {
+  const path = "/categorias";
+  const name = "Categorías de chollos de tecnología";
+  const description = clampDescription(
+    `${activeCount > 0 ? `${offers(activeCount)} activas hoy en ` : ""}${categories.length} categorías: ${categories
+      .slice(0, 6)
+      .map((category) => category.name.toLowerCase())
+      .join(", ")} y más, con sus subcategorías.`,
+  );
+  return {
+    title: withBrand(activeCount > 0 ? `${name}: ${offers(activeCount)} hoy` : name),
+    description,
+    path,
+    jsonLd: [
+      collectionPageSchema(
+        name,
+        path,
+        description,
+        linkListSchema(
+          name,
+          categories.map((category) => ({
+            name: category.name,
+            path: `/categoria/${category.slug}`,
+          })),
+        ),
+      ),
+      breadcrumbSchema([
+        { name: "Inicio", path: "/" },
+        { name: "Categorías", path },
+      ]),
     ],
   };
 }

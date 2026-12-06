@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BlogPostDetail } from "@/services/api/blog";
 import { blogListSeo, blogPostPath, blogPostSeo } from "./blog";
-import { categoryIntro, categoryPageSeo, CATEGORY_INTROS } from "./category";
+import { categoriesIndexSeo, categoryIntro, categoryPageSeo } from "./category";
 import { HOME_H1, homeSeo } from "./home";
 import { faqSchema, organizationSchema, websiteSchema } from "./schema";
 import { SITE_FAQ } from "./site-content";
@@ -32,18 +32,30 @@ describe("homeSeo", () => {
 });
 
 describe("categoryPageSeo", () => {
-  it("categoría con chollos: título orientado a búsqueda, lista y migas con padre", () => {
+  const audio = { slug: "audio", name: "Audio" };
+
+  it("subcategoría con chollos: título con el número de ofertas, lista dentro de la colección y migas", () => {
     const seo = categoryPageSeo({
       slug: "auriculares",
       name: "Auriculares",
-      parent: { slug: "audio", name: "Audio" },
+      parent: audio,
+      intro: "Intro propia.",
+      activeCount: 12,
+      maxDiscount: 64,
+      image: "https://img/a.jpg",
       deals: [{ slug: "a", title: "A" }],
-      topCount: 0,
     });
-    expect(seo.title).toBe("Chollos de Auriculares hoy: ofertas y descuentos | BuenChollo Tech");
-    expect(seo.description).toMatch(/^1 chollos de Auriculares activos ahora\./);
+    expect(seo.title).toBe("Chollos de Auriculares: 12 ofertas hoy | BuenChollo Tech");
+    expect(seo.description).toBe(
+      "12 ofertas de Auriculares activas hoy, hasta −64 %. Intro propia.",
+    );
+    expect(seo.path).toBe("/categoria/auriculares");
+    expect(seo.image).toBe("https://img/a.jpg");
     expect(seo.noindex).toBe(false);
-    expect(types(seo.jsonLd)).toEqual(["CollectionPage", "BreadcrumbList", "ItemList"]);
+    expect(types(seo.jsonLd)).toEqual(["CollectionPage", "BreadcrumbList"]);
+    const page = plain(seo.jsonLd![0]);
+    expect(page.mainEntity["@type"]).toBe("ItemList");
+    expect(page.mainEntity.itemListElement[0].url).toBe("https://buenchollotech.com/chollo/a");
     const crumbs = plain(seo.jsonLd![1]).itemListElement;
     expect(crumbs.map((c: { name: string }) => c.name)).toEqual([
       "Inicio",
@@ -53,25 +65,59 @@ describe("categoryPageSeo", () => {
     ]);
   });
 
-  it("categoría vacía sin productos destacados: fuera del índice", () => {
-    const seo = categoryPageSeo({ slug: "energia", name: "Energía", deals: [], topCount: 0 });
+  it("una sola oferta en singular", () => {
+    const seo = categoryPageSeo({ ...audio, activeCount: 1, deals: [] });
+    expect(seo.title).toContain("1 oferta hoy");
+  });
+
+  it("sin chollos activos: fuera del índice y sin ItemList", () => {
+    const seo = categoryPageSeo({ slug: "energia", name: "Energía", activeCount: 0, deals: [] });
     expect(seo.noindex).toBe(true);
-    expect(seo.description).toMatch(/^Ofertas de Energía:/);
-    expect(types(seo.jsonLd)).toEqual(["CollectionPage", "BreadcrumbList"]);
+    expect(seo.title).toBe("Chollos de Energía: ofertas y descuentos | BuenChollo Tech");
+    expect(seo.description).toMatch(
+      /^Ofertas de Energía: Chollos y ofertas de Energía de tecnología/,
+    );
+    expect(plain(seo.jsonLd![0]).mainEntity).toBeUndefined();
   });
 
-  it("categoría vacía con productos destacados sigue indexable", () => {
-    expect(
-      categoryPageSeo({ slug: "portatiles", name: "Portátiles", deals: [], topCount: 3 }).noindex,
-    ).toBe(false);
+  it("la meta description nunca pasa de 158 caracteres", () => {
+    const seo = categoryPageSeo({
+      ...audio,
+      intro: "palabra ".repeat(60),
+      activeCount: 3,
+      deals: [],
+    });
+    expect(seo.description.length).toBeLessThanOrEqual(158);
   });
 
-  it("textos propios para las principales y plantilla para el resto", () => {
-    expect(categoryIntro("audio", "Audio")).toBe(CATEGORY_INTROS.audio);
-    expect(categoryIntro("tablets", "Tablets", "smartphones-y-tablets")).toMatch(
+  it("intro de la API y, si falta, plantilla", () => {
+    expect(categoryIntro("Audio", "  Texto propio ")).toBe("Texto propio");
+    expect(categoryIntro("Tablets", null, true)).toMatch(
       /^Chollos y ofertas de Tablets seleccionados/,
     );
-    expect(categoryIntro("varios", "Varios")).toContain("de tecnología");
+    expect(categoryIntro("Varios", "")).toContain("de tecnología");
+  });
+});
+
+describe("categoriesIndexSeo", () => {
+  it("título con el total, colección con la lista de categorías y migas", () => {
+    const seo = categoriesIndexSeo(
+      [
+        { name: "Audio", slug: "audio" },
+        { name: "Redes", slug: "redes" },
+      ],
+      40,
+    );
+    expect(seo.title).toBe("Categorías de chollos de tecnología: 40 ofertas hoy | BuenChollo Tech");
+    expect(seo.description).toBe(
+      "40 ofertas activas hoy en 2 categorías: audio, redes y más, con sus subcategorías.",
+    );
+    const list = plain(seo.jsonLd![0]).mainEntity;
+    expect(list.itemListElement.map((i: { url: string }) => i.url)).toEqual([
+      "https://buenchollotech.com/categoria/audio",
+      "https://buenchollotech.com/categoria/redes",
+    ]);
+    expect(types(seo.jsonLd)).toEqual(["CollectionPage", "BreadcrumbList"]);
   });
 });
 
