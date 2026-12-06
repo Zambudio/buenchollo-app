@@ -80,13 +80,15 @@ export function dealSitemapEntry(deal: SitemapDeal): SitemapEntry {
   };
 }
 
-/** Solo categorías con algún chollo: una categoría vacía es contenido escaso. */
+/** Solo categorías con algún chollo activo: sin ninguno la página es `noindex`
+ *  (contenido escaso) y no debe estar en el sitemap. */
 export function categorySitemapEntries(
   categories: SitemapCategory[],
   deals: SitemapDeal[],
 ): SitemapEntry[] {
   const latest = new Map<string, string>();
   for (const deal of deals) {
+    if (deal.status !== "active") continue;
     const date = isoDate(deal.updated_at, deal.published_at) ?? "";
     for (const id of [deal.category_id, deal.subcategory_id]) {
       if (!id) continue;

@@ -31,6 +31,7 @@ _PUBLIC_LISTING_PATHS = frozenset({
     "/v1/deals/latest",
     "/v1/deals/popular",
     "/v1/categories",
+    "/v1/categories/overview",
     "/v1/stores",
 })
 

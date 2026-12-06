@@ -40,8 +40,9 @@
   enlaces `href` reales (con `rel="prev"`/`"next"`) que siguen navegando sin
   recargar; los cambios de orden (`?sort=`) apuntan al canonical sin orden; las
   búsquedas y filtros del blog son `noindex`.
-- **Sitemap** (`/sitemap.xml`, `src/lib/sitemap.ts`): solo categorías con chollos y
-  con la fecha de su chollo más reciente, chollos con su imagen (sitemap de
+- **Sitemap** (`/sitemap.xml`, `src/lib/sitemap.ts`): solo categorías con chollos
+  **activos** (desde el 2026-12-06, igual que el `noindex`) y con la fecha de su chollo
+  activo más reciente, chollos con su imagen (sitemap de
   imágenes), páginas fijas sin el buscador `/explorar` (es `noindex`), y fechas
   vacías que ya no rompen el bloque del blog. Requiere que `/v1/deals/sitemap`
   devuelva `title`, `image_url`, `category_id` y `subcategory_id`.
@@ -53,15 +54,18 @@
 | Página | Título (patrón) | Objetivo |
 |---|---|---|
 | Portada | «Chollos de tecnología hoy: las mejores ofertas y descuentos» | *chollos tecnología*, *ofertas tecnología hoy* |
-| Categoría | «Chollos de {categoría} hoy: ofertas y descuentos» | *chollos {categoría}*, *ofertas {categoría}* |
+| Categoría | «Chollos de {categoría}: {N} ofertas hoy» (sin ofertas: «… ofertas y descuentos») | *chollos {categoría}*, *ofertas {categoría}* |
+| Índice de categorías | «Categorías de chollos de tecnología: {N} ofertas hoy» | *categorías chollos tecnología* |
 | Ficha activa | «Chollo {producto} por {precio} (-{d} %)» | *chollo {producto}*, *{producto} oferta* |
 | Ficha terminada | «{producto}: oferta terminada» | Conservar la URL sin anunciar un precio que no se muestra |
 | Blog | «Blog de tecnología y guías de compra» | Búsquedas informativas que alimentan las transaccionales |
 
-- **Categorías**: H1 «Chollos de {categoría}» y una introducción propia y útil en las
-  principales (`CATEGORY_INTROS` en `src/lib/seo/category.ts`); las subcategorías
-  usan una plantilla. Una categoría sin chollos ni productos destacados queda en
-  `noindex`.
+- **Categorías** ([ADR-026](../adr/ADR-026-categorias-pasillos.md)): H1 «Chollos de
+  {categoría}», migas visibles y una introducción propia en cada categoría y
+  subcategoría (`categories.description`, editable en el panel; la migración
+  `20261206120000` dio una a las 91). La meta description empieza por el número de
+  ofertas y el mayor descuento (≤ 158). Una categoría sin chollos activos queda en
+  `noindex` y fuera del sitemap.
 - **Portada**: H1 con la palabra clave. Desde el 2026-11-21 sin bloque de preguntas
   frecuentes: quedaba mal al final del feed.
 - **Preguntas frecuentes** (`/preguntas-frecuentes`, enlazada en el pie, en INFO): las
@@ -84,7 +88,8 @@
 | Preguntas frecuentes | `CollectionPage`, `BreadcrumbList`, `FAQPage` |
 | Ficha activa | `Product` + `Offer` (precio, moneda, disponibilidad, `priceValidUntil` solo si es futura, vendedor), `BreadcrumbList` |
 | Ficha terminada | Solo `BreadcrumbList` (sin `Product` para no anunciar un precio que no se muestra) |
-| Categoría | `CollectionPage`, `BreadcrumbList`, `ItemList` |
+| Categoría | `CollectionPage` (con su `ItemList` de chollos como `mainEntity`), `BreadcrumbList` |
+| Índice de categorías | `CollectionPage` (con el `ItemList` de categorías), `BreadcrumbList` |
 | Blog / artículo | `Blog` con sus artículos / `BlogPosting` (autor, editor, fechas, tiempo de lectura, palabras) + `BreadcrumbList` |
 | Sobre nosotros, contacto | `AboutPage` + `Organization`, `ContactPage` |
 
@@ -130,7 +135,7 @@ funciones puras y probadas en `src/lib/seo/` (cobertura ≥ 98 %).
 - **Textos de `site-content.ts`** (resumen y FAQ): la FAQ se muestra en
   `/preguntas-frecuentes` (y su `FAQPage`) y en `/llms.txt`; el resumen, en «Sobre
   nosotros» y en `/llms.txt`. Todo lo que dicen tiene que ser cierto en el producto.
-- **Categorías nuevas**: añadir su introducción a `CATEGORY_INTROS` si es principal.
+- **Categorías nuevas**: escribir su introducción en el panel (Admin → Categorías).
 - **Despliegue**: si cambia el contrato de `/v1/deals/sitemap`, desplegar la API antes
   que la web.
 

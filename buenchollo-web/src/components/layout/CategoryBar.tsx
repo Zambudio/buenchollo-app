@@ -1,12 +1,12 @@
 import { Link } from "@tanstack/react-router";
-import { Compass, House, Newspaper, Trophy } from "lucide-react";
+import { Compass, House, LayoutGrid, Newspaper } from "lucide-react";
 import { SocialLinks } from "./SocialLinks";
 import { NewDealsBadge } from "@/features/deals/components/NewDealsBadge";
 
 const LINKS = [
   { label: "Inicio", to: "/" as const, icon: House },
   { label: "Chollos", to: "/explorar" as const, icon: Compass },
-  { label: "Tops y categorías", to: "/categorias" as const, icon: Trophy },
+  { label: "Categorías", to: "/categorias" as const, icon: LayoutGrid },
   { label: "Blog", to: "/blog" as const, icon: Newspaper },
 ];
 

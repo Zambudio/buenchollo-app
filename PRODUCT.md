@@ -26,9 +26,8 @@ Web pública en Cloudflare Workers, API FastAPI en NAS y catálogo en PostgreSQL
 
 - La web habla con la API; no consulta Supabase DB directamente. Auth con Supabase y Google OAuth.
 - Las fichas de chollo y sus URLs ya son permanentes. Los listados de ofertas activas no incluyen las caducadas.
-- La web incluye tarjetas horizontales, navegación visible, categorías explorables y una zona de tops por subcategoría con podio y puestos 4 a 10.
-- Todos los productos con una oferta pública de cada categoría y subcategoría compiten automáticamente; los vinculados solo a borradores permanecen privados. Los usuarios registrados pueden votar productos en el top, con un voto positivo por usuario y producto que se puede retirar. Los empates priorizan oferta activa y después fecha de creación e ID.
-- El sistema de puntos y recompensas está pendiente como siguiente desarrollo.
+- La web incluye tarjetas horizontales, navegación visible y categorías explorables como «pasillos» (ADR-026): cada categoría y subcategoría enseña foto, número de chollos activos, mayor descuento y sus mejores chollos.
+- Los tops por votos de producto (ADR-018) se retiraron el 2026-12-06: sin comunidad suficiente casi todo estaba a cero votos.
 - La publicación requiere CI en verde y despliegue separado de la API del NAS cuando haya cambios de backend.
 
 ## Brand Commitments
@@ -37,11 +36,11 @@ Nombre BuenCholloTech y logo existente. El usuario señaló Chollómetro y Choll
 
 ## Evidence on Hand
 
-Código y datos del catálogo permanente, chollos, categorías, votos y blog; capturas de ocho zonas de referencia aportadas por Pedro. El volumen actual de productos es todavía pequeño; los tops deben funcionar con menos de diez candidatos sin rellenar puestos ficticios.
+Código y datos del catálogo permanente, chollos, categorías, votos y blog; capturas de ocho zonas de referencia aportadas por Pedro. El volumen actual de productos es todavía pequeño: muchas subcategorías no tienen chollos activos y deben verse completas (foto, intro, alerta) igualmente.
 
 ## Product Principles
 
 1. Mostrar primero información que ayude a decidir: producto, precio, tienda, estado de la oferta y participación.
-2. Facilitar exploración entre ofertas, categorías, tops y blog mediante enlaces claros.
+2. Facilitar exploración entre ofertas, categorías y blog mediante enlaces claros.
 3. Conservar URLs estables y contenido útil que los buscadores puedan leer.
 4. Dar a la comunidad acciones comprensibles y verificables, sin métricas inventadas.
