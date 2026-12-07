@@ -8,6 +8,14 @@ export function blogPostPath(slug: string): string {
   return `/blog/${slug}`;
 }
 
+/** Solo una URL absoluta o una ruta de la web es un canonical válido: un slug
+ * suelto («mejores-x-2026») apuntaría a `https://buenchollotech.com/mejores-x-2026`,
+ * que no existe, y Google descartaría el artículo. */
+function canonicalPath(canonical: string | null | undefined, fallback: string): string {
+  const value = canonical?.trim();
+  return value && (/^https?:\/\//i.test(value) || value.startsWith("/")) ? value : fallback;
+}
+
 export function blogPostSeo(post: BlogPostDetail): PageSeo {
   const path = blogPostPath(post.slug);
   const url = absoluteUrl(path);
@@ -25,7 +33,7 @@ export function blogPostSeo(post: BlogPostDetail): PageSeo {
   return {
     title: withBrand(title),
     description,
-    path: post.canonical_url || path,
+    path: canonicalPath(post.canonical_url, path),
     image,
     imageAlt: post.title,
     type: "article",

@@ -10,7 +10,7 @@ function CalloutView({ node, updateAttributes }: NodeViewProps) {
   return (
     <NodeViewWrapper
       data-variant={variant}
-      className="my-3 border-l-4 rounded-r px-4 py-3 bg-surface-800/60 blog-callout"
+      className={`my-3 rounded-xl border px-4 py-3 blog-callout ${variant === "summary" ? "bg-cyan-500/10" : variant === "verdict" ? "bg-violet-500/10" : "bg-surface-800/60"}`}
       style={{
         borderColor:
           variant === "warning"
@@ -19,7 +19,9 @@ function CalloutView({ node, updateAttributes }: NodeViewProps) {
               ? "#4ade80"
               : variant === "verdict"
                 ? "#a78bfa"
-                : "#22d3ee",
+                : variant === "summary"
+                  ? "#22d3ee"
+                  : "#22d3ee",
       }}
     >
       <select

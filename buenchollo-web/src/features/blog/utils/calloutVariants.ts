@@ -6,4 +6,5 @@ export const CALLOUT_VARIANTS = [
   { value: "tip", label: "Consejo" },
   { value: "warning", label: "Advertencia" },
   { value: "verdict", label: "Veredicto" },
+  { value: "summary", label: "Resumen rápido" },
 ] as const;
