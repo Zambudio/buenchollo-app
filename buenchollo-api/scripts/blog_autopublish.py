@@ -2,8 +2,9 @@
 
 Uso (desde buenchollo-api/, con el .env cargado):
 
-    # Autorizar Google Drive una vez (abre el navegador, imprime el refresh token)
-    python scripts/blog_autopublish.py authorize-drive --client-id ... --client-secret ...
+    # Autorizar Google Drive una vez (abre el navegador) y guardar las tres
+    # credenciales en el .env del NAS sin mostrarlas (guía: docs/guides/BLOG-DRIVE-OAUTH.md)
+    python scripts/blog_autopublish.py authorize-drive --client-file client_secret_XXX.json --write-env "<ruta del .env>"
 
     # Montar un artículo de una carpeta local SIN tocar la BD ni Storage
     # (imágenes y documento en --out para revisarlos)
@@ -24,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import getpass
 import http.server
 import json
 import secrets
@@ -50,6 +52,7 @@ from app.modules.blog_autopublish.application.service import AutopublishService 
 from app.modules.blog_autopublish.domain.calendar import TIMEZONE  # noqa: E402
 from app.modules.blog_autopublish.domain.ports import FolderRef  # noqa: E402
 from app.modules.blog_autopublish.infrastructure import google_drive  # noqa: E402
+from app.modules.blog_autopublish.infrastructure.env_file import write_env  # noqa: E402
 from app.modules.blog_autopublish.infrastructure.factory import (  # noqa: E402
     build_builder,
     build_drive_source,
@@ -168,13 +171,31 @@ async def _status() -> None:
                 print(f"    FALTA: {item}")
 
 
+def _drive_client(args) -> tuple[str, str]:
+    """ID y secreto del cliente OAuth: del JSON que descarga Google Cloud o de
+    `--client-id` (el secreto se pide sin eco para que no quede en el historial)."""
+    if args.client_file:
+        data = json.loads(Path(args.client_file).read_text(encoding="utf-8"))
+        client = data.get("installed") or data.get("web") or {}
+        if not client.get("client_id") or not client.get("client_secret"):
+            sys.exit("El JSON no es un cliente OAuth de Google (falta client_id o client_secret).")
+        return client["client_id"], client["client_secret"]
+    if not args.client_id:
+        sys.exit("Indica --client-file o --client-id.")
+    return args.client_id, args.client_secret or getpass.getpass("Secreto del cliente OAuth: ")
+
+
 def cmd_authorize_drive(args) -> None:
     """Flujo OAuth «App de escritorio» con redirección a 127.0.0.1."""
+    env_path = Path(args.write_env) if args.write_env else None
+    if env_path and not env_path.is_file():
+        sys.exit(f"No existe el .env indicado: {env_path}")
+    client_id, client_secret = _drive_client(args)
     port = args.port
     redirect = f"http://127.0.0.1:{port}/"
     state = secrets.token_urlsafe(16)
     url = "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode({
-        "client_id": args.client_id,
+        "client_id": client_id,
         "redirect_uri": redirect,
         "response_type": "code",
         "scope": google_drive.SCOPE,
@@ -205,8 +226,8 @@ def cmd_authorize_drive(args) -> None:
         sys.exit(f"Autorización cancelada o inválida: {received.get('error', 'state distinto')}")
     resp = requests.post(google_drive.TOKEN_URL, data={
         "code": received["code"],
-        "client_id": args.client_id,
-        "client_secret": args.client_secret,
+        "client_id": client_id,
+        "client_secret": client_secret,
         "redirect_uri": redirect,
         "grant_type": "authorization_code",
     }, timeout=20)
@@ -214,8 +235,16 @@ def cmd_authorize_drive(args) -> None:
     refresh = resp.json().get("refresh_token")
     if not refresh:
         sys.exit("Google no devolvió refresh token; revoca el acceso en tu cuenta y repite.")
+    if env_path:
+        write_env(env_path, {
+            "GOOGLE_DRIVE_CLIENT_ID": client_id,
+            "GOOGLE_DRIVE_CLIENT_SECRET": client_secret,
+            "GOOGLE_DRIVE_REFRESH_TOKEN": refresh,
+        })
+        print(f"\nListo: credenciales de Google Drive guardadas en {env_path} (no se muestran).")
+        return
     print("\nAñade al .env del NAS (y no lo compartas):\n")
-    print(f"GOOGLE_DRIVE_CLIENT_ID={args.client_id}")
+    print(f"GOOGLE_DRIVE_CLIENT_ID={client_id}")
     print("GOOGLE_DRIVE_CLIENT_SECRET=<el secreto del cliente>")
     print(f"GOOGLE_DRIVE_REFRESH_TOKEN={refresh}")
 
@@ -225,8 +254,10 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
 
     auth = sub.add_parser("authorize-drive")
-    auth.add_argument("--client-id", required=True)
-    auth.add_argument("--client-secret", required=True)
+    auth.add_argument("--client-file", help="JSON del cliente OAuth descargado de Google Cloud")
+    auth.add_argument("--client-id")
+    auth.add_argument("--client-secret", help="Si se omite, se pide sin mostrarlo")
+    auth.add_argument("--write-env", help="Guarda las tres credenciales en este .env sin mostrarlas")
     auth.add_argument("--port", type=int, default=8765)
 
     build = sub.add_parser("build")

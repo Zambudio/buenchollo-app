@@ -66,13 +66,10 @@ También necesita las credenciales de Amazon y de Supabase Storage que ya usa la
 
 ### Autorizar Google Drive (una vez)
 
-1. Google Cloud Console → API de Google Drive habilitada → Pantalla de consentimiento OAuth **en producción**
-   (en «prueba» el refresh token caduca a los 7 días) → Credenciales → ID de cliente OAuth tipo
-   **App de escritorio**.
-2. En el PC, desde `buenchollo-api/` con el venv:
-   `python scripts/blog_autopublish.py authorize-drive --client-id <id> --client-secret <secreto>`.
-   Abre el navegador, se acepta con la cuenta dueña de las carpetas y se imprime el refresh token.
-3. Copia los tres valores al `.env` del NAS. No los subas a git.
+Guía paso a paso para el dueño: [`BLOG-DRIVE-OAUTH.md`](BLOG-DRIVE-OAUTH.md). En resumen: cliente OAuth **App de
+escritorio** con la pantalla de consentimiento **en producción** (en «prueba» el token caduca a los 7 días) y
+`python scripts/blog_autopublish.py authorize-drive --client-file <json> --write-env <.env del NAS>`. Las tres
+credenciales se guardan directamente en el `.env` sin mostrarse.
 
 El permiso es `drive` completo, porque hay que leer las carpetas y moverlas entre «Sin publicar» y «Publicados».
 
