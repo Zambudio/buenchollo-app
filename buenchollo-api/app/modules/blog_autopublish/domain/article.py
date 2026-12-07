@@ -1,0 +1,364 @@
+"""Lectura del Markdown de un artículo de Drive (lógica pura).
+
+Admite los dos formatos que llegan a «Sin publicar»:
+
+- ChatGPT: `[ChatGPT] - <título>.md`, productos como `### Nombre` y un enlace
+  `[texto](MARCADOR_AFILIADO_AMAZON_ES_<MODELO>)` al final de cada uno.
+- Claude (más antiguo): `articulo.md`, productos como `### Nombre: motivo` y una
+  línea «Comprobar precio actual en Amazon» sin enlace.
+
+Ambos empiezan con la «Ficha Técnica / Metadatos», siguen con `# Título`, la
+intro, secciones `##` y un `###` por producto con «Ventajas» y «A tener en
+cuenta». Todo lo que va desde «## Recursos gráficos» no se publica.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class Run:
+    """Trozo de texto con sus marcas (negrita/cursiva)."""
+
+    text: str
+    bold: bool = False
+    italic: bool = False
+
+
+Inline = tuple[Run, ...]
+
+
+@dataclass(frozen=True)
+class Heading:
+    level: int  # nivel en el Markdown (2 = ##, 3 = ###)
+    text: str
+
+
+@dataclass(frozen=True)
+class Paragraph:
+    runs: Inline
+
+
+@dataclass
+class ProductSection:
+    name: str
+    reason: str | None
+    body: list[Paragraph] = field(default_factory=list)
+    pros: list[Inline] = field(default_factory=list)
+    cons: list[Inline] = field(default_factory=list)
+    extra: list[Paragraph] = field(default_factory=list)
+
+    @property
+    def heading(self) -> str:
+        return f"{self.name}: {self.reason}" if self.reason else self.name
+
+
+Block = Heading | Paragraph | ProductSection
+
+
+@dataclass
+class ArticleMeta:
+    seo_title: str | None = None
+    seo_description: str | None = None
+    slug: str | None = None
+    excerpt: str | None = None
+    category: str | None = None
+    tags: list[str] = field(default_factory=list)
+    cover_alt: str | None = None
+    featured: bool = False
+    og_image: str | None = None
+
+
+@dataclass
+class Article:
+    title: str
+    meta: ArticleMeta
+    blocks: list[Block]
+
+    @property
+    def products(self) -> list[ProductSection]:
+        return [b for b in self.blocks if isinstance(b, ProductSection)]
+
+
+class ArticleParseError(ValueError):
+    """El Markdown no tiene la estructura mínima (título)."""
+
+
+# ── utilidades ─────────────────────────────────────────────────────────────
+
+def normalize_key(text: str) -> str:
+    """Minúsculas, sin tildes, sin `*`, `:` ni espacios sobrantes."""
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    text = re.sub(r"[*_`]", "", text).strip().rstrip(":").strip()
+    return re.sub(r"\s+", " ", text.lower())
+
+
+_ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+\-.!>])")
+
+
+def _unescape_if_needed(text: str) -> str:
+    # Algunas exportaciones (Google Docs) escapan todo el Markdown: \*\*, \#…
+    if "\\*\\*" in text or "\\#" in text:
+        return _ESCAPED.sub(r"\1", text)
+    return text
+
+
+# ── texto en línea ─────────────────────────────────────────────────────────
+
+_LINK = re.compile(r"!?\[([^\]]*)\]\(([^)]*)\)")
+_EMPHASIS = re.compile(r"\*\*(.+?)\*\*|(?<![\w*])\*(?![\s*])(.+?)(?<![\s*])\*(?![\w*])")
+
+
+def strip_links(text: str) -> str:
+    """Los enlaces se quedan en su texto: el de compra va en la ficha."""
+    return _LINK.sub(lambda m: m.group(1), text)
+
+
+def parse_inline(text: str) -> Inline:
+    text = re.sub(r"\s+", " ", strip_links(text)).strip()
+    runs: list[Run] = []
+    pos = 0
+    for match in _EMPHASIS.finditer(text):
+        if match.start() > pos:
+            runs.append(Run(text[pos:match.start()]))
+        if match.group(1) is not None:
+            runs.append(Run(match.group(1), bold=True))
+        else:
+            runs.append(Run(match.group(2), italic=True))
+        pos = match.end()
+    if pos < len(text):
+        runs.append(Run(text[pos:]))
+    merged: list[Run] = []
+    for run in runs:
+        if not run.text:
+            continue
+        if merged and (merged[-1].bold, merged[-1].italic) == (run.bold, run.italic):
+            merged[-1] = Run(merged[-1].text + run.text, run.bold, run.italic)
+        else:
+            merged.append(run)
+    return tuple(merged)
+
+
+def plain(runs: Inline) -> str:
+    return "".join(r.text for r in runs).strip()
+
+
+# ── metadatos ──────────────────────────────────────────────────────────────
+
+_META_LINE = re.compile(r"^\s*[*\-+]\s*\*\*(.+?)\*\*\s*:?\s*(.*)$")
+
+
+def _meta_value(raw: str) -> str | None:
+    value = strip_links(raw).strip().strip("`").strip()
+    value = re.sub(r"^\*\*|\*\*$", "", value).strip()
+    return value or None
+
+
+def parse_meta(lines: list[str]) -> ArticleMeta:
+    meta = ArticleMeta()
+    for line in lines:
+        match = _META_LINE.match(line)
+        if not match:
+            continue
+        key = normalize_key(match.group(1))
+        value = _meta_value(match.group(2))
+        if value is None:
+            continue
+        if key.startswith("titulo seo") or key == "meta title":
+            meta.seo_title = value
+        elif key.startswith("descripcion seo") or key.startswith("meta descripcion"):
+            meta.seo_description = value
+        elif "slug" in key:
+            meta.slug = value.strip("/").split("/")[-1] or None
+        elif key.startswith("extracto") or key.startswith("resumen"):
+            meta.excerpt = value
+        elif key.startswith("categoria"):
+            meta.category = value
+        elif key.startswith("tags") or key.startswith("etiquetas"):
+            meta.tags = [t.strip() for t in value.split(",") if t.strip()]
+        elif key.startswith("alt"):
+            meta.cover_alt = value
+        elif "destacado" in key:
+            meta.featured = normalize_key(value).startswith("si")
+        elif "open graph" in key:
+            meta.og_image = value
+    return meta
+
+
+# ── bloques ────────────────────────────────────────────────────────────────
+
+_HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+_LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s+(.*)$")
+_RULE = re.compile(r"^(?:-{3,}|\*{3,}|_{3,})$")
+
+_PROS_LABELS = {"ventajas", "pros", "lo mejor", "puntos fuertes", "a favor"}
+_CONS_LABELS = {
+    "a tener en cuenta", "desventajas", "contras", "inconvenientes",
+    "lo peor", "puntos debiles", "en contra", "limitaciones",
+}
+_CTA = re.compile(r"^(comprobar|ver|consultar|mirar|revisar)\b.*\b(precio|disponibilidad|amazon|oferta)\b", re.I)
+_UNPUBLISHED_SECTION = re.compile(r"^recursos graficos")
+CONCLUSION_HEADING = "Conclusión: veredicto BuenChollo Tech"
+
+
+@dataclass(frozen=True)
+class _Token:
+    kind: str  # "h" | "p" | "li"
+    text: str
+    level: int = 0
+
+
+def _tokenize(lines: list[str]) -> list[_Token]:
+    tokens: list[_Token] = []
+    buffer: list[str] = []
+
+    def flush() -> None:
+        if buffer:
+            tokens.append(_Token("p", " ".join(buffer)))
+            buffer.clear()
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or _RULE.match(stripped):
+            flush()
+            continue
+        heading = _HEADING.match(stripped)
+        if heading:
+            flush()
+            tokens.append(_Token("h", heading.group(2), len(heading.group(1))))
+            continue
+        item = _LIST_ITEM.match(stripped)
+        if item:
+            flush()
+            tokens.append(_Token("li", item.group(1)))
+            continue
+        buffer.append(stripped)
+    flush()
+    return tokens
+
+
+def _label(token: _Token) -> str | None:
+    if token.kind != "p":
+        return None
+    key = normalize_key(strip_links(token.text))
+    if key in _PROS_LABELS:
+        return "pros"
+    if key in _CONS_LABELS:
+        return "cons"
+    return None
+
+
+def _is_cta(token: _Token, *, in_product: bool = True) -> bool:
+    """Línea de compra («Comprobar precio actual», enlace marcador…): sobra,
+    el enlace va en la ficha. Fuera de un producto solo cuenta si es un enlace
+    suelto, para no comerse texto del autor."""
+    text = token.text.strip()
+    if _LINK.fullmatch(text) or "MARCADOR_AFILIADO" in text or "ENLACE DE AFILIADO" in text.upper():
+        return True
+    bare = strip_links(text).strip("[]*_ ")
+    return in_product and len(bare) < 90 and bool(_CTA.match(bare))
+
+
+_TRAILING_CTA = re.compile(
+    r"(?:(?<=[.!?])|^)\s*\[?\**(?:comprobar|ver|consultar|mirar|revisar)\b[^.!?]{0,60}\b(?:precio|disponibilidad|amazon|oferta)\b[^.!?]{0,40}[.!]?\**\]?\s*$",
+    re.I,
+)
+
+
+def _strip_trailing_cta(text: str) -> str:
+    """«…amortiza su precio. Comprobar precio actual en Amazon.»: la llamada a
+    la compra pegada al final de un párrafo también sobra."""
+    stripped = _TRAILING_CTA.sub("", text)
+    return stripped if stripped.strip() else text
+
+
+def _is_affiliate_disclosure(token: _Token) -> bool:
+    key = normalize_key(strip_links(token.text))
+    return "enlaces de afiliado" in key and "comision" in key
+
+
+def _split_name(heading: str) -> tuple[str, str | None]:
+    text = plain(parse_inline(heading))
+    for sep in (":", " — ", " – "):
+        if sep in text:
+            name, reason = text.split(sep, 1)
+            reason = reason.strip()
+            return name.strip(), (reason[:1].lower() + reason[1:]) if reason else None
+    return text, None
+
+
+def _product(heading: str, tokens: list[_Token]) -> ProductSection:
+    name, reason = _split_name(heading)
+    section = ProductSection(name=name, reason=reason)
+    target: str = "body"
+    for token in tokens:
+        label = _label(token)
+        if label:
+            target = label
+            continue
+        if _is_cta(token):
+            continue
+        runs = parse_inline(_strip_trailing_cta(token.text))
+        if not runs:
+            continue
+        if target == "body":
+            section.body.append(Paragraph(runs))
+            continue
+        items = section.pros if target == "pros" else section.cons
+        if token.kind == "p" and items:
+            section.extra.append(Paragraph(runs))
+        else:
+            items.append(runs)
+    return section
+
+
+def _segments(tokens: list[_Token]) -> list[tuple[_Token | None, list[_Token]]]:
+    segments: list[tuple[_Token | None, list[_Token]]] = [(None, [])]
+    for token in tokens:
+        if token.kind == "h":
+            segments.append((token, []))
+        else:
+            segments[-1][1].append(token)
+    return segments
+
+
+def parse_article(markdown: str) -> Article:
+    text = _unescape_if_needed(markdown.replace("\r\n", "\n").replace("\r", "\n").lstrip("﻿"))
+    lines = text.split("\n")
+    title_index = next(
+        (i for i, line in enumerate(lines) if (m := _HEADING.match(line.strip())) and len(m.group(1)) == 1),
+        None,
+    )
+    if title_index is None:
+        raise ArticleParseError("El Markdown no tiene título (`# Título`)")
+    title = plain(parse_inline(_HEADING.match(lines[title_index].strip()).group(2)))
+    meta = parse_meta(lines[:title_index])
+
+    body = lines[title_index + 1:]
+    for i, line in enumerate(body):
+        heading = _HEADING.match(line.strip())
+        if heading and _UNPUBLISHED_SECTION.match(normalize_key(heading.group(2))):
+            body = body[:i]
+            break
+
+    blocks: list[Block] = []
+    for heading, tokens in _segments(_tokenize(body)):
+        if heading is not None and heading.level >= 3 and any(_label(t) == "pros" for t in tokens):
+            blocks.append(_product(heading.text, tokens))
+            continue
+        if heading is not None:
+            text = plain(parse_inline(heading.text))
+            if normalize_key(text).startswith(("conclusion", "veredicto")):
+                text = CONCLUSION_HEADING
+            blocks.append(Heading(heading.level, text))
+        for token in tokens:
+            if _is_cta(token, in_product=False) or _is_affiliate_disclosure(token):
+                continue
+            runs = parse_inline(token.text)
+            if runs:
+                blocks.append(Paragraph(runs))
+    return Article(title=title, meta=meta, blocks=blocks)

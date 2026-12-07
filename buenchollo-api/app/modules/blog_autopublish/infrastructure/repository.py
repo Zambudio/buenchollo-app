@@ -1,0 +1,139 @@
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.blog.domain.models import BlogPost
+from app.modules.blog_autopublish.domain.models import BlogDriveImport
+
+
+# Una reserva sin terminar más antigua que esto es de una pasada que murió:
+# otra puede quedarse la carpeta y reintentarla.
+CLAIM_TTL = timedelta(hours=2)
+
+
+class DriveImportRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def known_folder_ids(self) -> set[str]:
+        stale = datetime.now(timezone.utc) - CLAIM_TTL
+        result = await self.session.execute(
+            select(BlogDriveImport.drive_folder_id).where(
+                or_(BlogDriveImport.status != "in_progress", BlogDriveImport.updated_at >= stale)
+            )
+        )
+        return set(result.scalars().all())
+
+    async def claim(self, folder_id: str, folder_name: str, scheduled_for: datetime | None) -> bool:
+        """Reserva la carpeta (y su hueco de publicación) antes de crear nada.
+        Se confirma enseguida para que otra pasada la vea: solo una gana el
+        UNIQUE de `drive_folder_id` y el índice parcial de `scheduled_for`."""
+        stale = datetime.now(timezone.utc) - CLAIM_TTL
+        stmt = (
+            pg_insert(BlogDriveImport)
+            .values(
+                id=str(uuid.uuid4()), drive_folder_id=folder_id, folder_name=folder_name,
+                status="in_progress", scheduled_for=scheduled_for, missing=[], notes=[],
+            )
+            .on_conflict_do_update(
+                index_elements=[BlogDriveImport.drive_folder_id],
+                set_={"status": "in_progress", "scheduled_for": scheduled_for, "updated_at": func.now()},
+                where=and_(BlogDriveImport.status == "in_progress", BlogDriveImport.updated_at < stale),
+            )
+            .returning(BlogDriveImport.id)
+        )
+        try:
+            claimed = (await self.session.execute(stmt)).first() is not None
+            await self.session.commit()
+        except IntegrityError:
+            # Otra pasada ya tiene reservado ese hueco de publicación.
+            await self.session.rollback()
+            return False
+        return claimed
+
+    async def release(self, folder_id: str) -> None:
+        """Deshace lo que no se confirmó y libera la reserva para reintentarla."""
+        await self.session.rollback()
+        await self.session.execute(
+            delete(BlogDriveImport).where(
+                BlogDriveImport.drive_folder_id == folder_id, BlogDriveImport.status == "in_progress"
+            )
+        )
+        await self.session.commit()
+
+    async def claim_move(self, record_id: str, status: str) -> bool:
+        """Reserva el movimiento a «Publicados» de una fila que sigue en el
+        estado leído (o cuya reserva caducó): solo la pasada que la obtiene
+        mueve la carpeta. Una reserva `moving` vigente nunca se quita: solo se
+        reclama pasado `CLAIM_TTL` (con el reloj de la BD, dentro del UPDATE).
+        Se confirma enseguida para que la otra pasada lo vea."""
+        expired_move = and_(
+            BlogDriveImport.status == "moving", BlogDriveImport.updated_at < func.now() - CLAIM_TTL
+        )
+        stmt = (
+            update(BlogDriveImport)
+            .where(
+                BlogDriveImport.id == record_id,
+                expired_move if status == "moving" else or_(BlogDriveImport.status == status, expired_move),
+            )
+            .values(status="moving", updated_at=func.now())
+            .returning(BlogDriveImport.id)
+            .execution_options(synchronize_session=False)
+        )
+        claimed = (await self.session.execute(stmt)).first() is not None
+        await self.session.commit()
+        return claimed
+
+    async def finish_move(self, record_id: str, status: str, moved_at: datetime | None = None) -> None:
+        """Cierra la reserva: `published` si se movió o el estado anterior para
+        reintentarlo en la siguiente pasada."""
+        values = {"status": status, "updated_at": func.now()}
+        if moved_at is not None:
+            values["moved_at"] = moved_at
+        await self.session.execute(
+            update(BlogDriveImport)
+            .where(BlogDriveImport.id == record_id, BlogDriveImport.status == "moving")
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        await self.session.commit()
+
+    async def get_by_folder(self, folder_id: str) -> BlogDriveImport | None:
+        result = await self.session.execute(
+            select(BlogDriveImport).where(BlogDriveImport.drive_folder_id == folder_id)
+        )
+        return result.scalars().first()
+
+    async def list_by_status(self, statuses: tuple[str, ...]) -> list[BlogDriveImport]:
+        result = await self.session.execute(
+            select(BlogDriveImport).where(BlogDriveImport.status.in_(statuses)).order_by(BlogDriveImport.created_at)
+        )
+        return list(result.scalars().all())
+
+    async def list_recent(self, limit: int = 50) -> list[BlogDriveImport]:
+        result = await self.session.execute(
+            select(BlogDriveImport).order_by(BlogDriveImport.updated_at.desc()).limit(limit)
+        )
+        return list(result.scalars().all())
+
+    async def scheduled_between(self, start: datetime, end: datetime) -> bool:
+        """Hay un artículo del blog programado o publicado ese día, sea del
+        publicador o puesto a mano en el panel."""
+        result = await self.session.execute(
+            select(BlogPost.id).where(
+                or_(
+                    and_(BlogPost.status == "scheduled", BlogPost.scheduled_for >= start, BlogPost.scheduled_for < end),
+                    and_(BlogPost.status == "published", BlogPost.published_at >= start, BlogPost.published_at < end),
+                )
+            ).limit(1)
+        )
+        return result.first() is not None
+
+    async def save(self, record: BlogDriveImport) -> BlogDriveImport:
+        self.session.add(record)
+        await self.session.flush()
+        return record

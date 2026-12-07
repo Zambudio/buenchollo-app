@@ -12,10 +12,10 @@ from app.core.config import Settings
 from app.modules.deals.application.scheduler import build_deals_scheduler
 
 
-def test_builder_registra_los_doce_jobs_sin_arrancar():
+def test_builder_registra_los_trece_jobs_sin_arrancar():
     scheduler, cleaner = build_deals_scheduler(Settings())
     jobs = scheduler.get_jobs()
-    assert len(jobs) == 12
+    assert len(jobs) == 13
     names = {job.func.__name__ for job in jobs}
     assert names == {
         "mark_expired_deals",
@@ -30,6 +30,7 @@ def test_builder_registra_los_doce_jobs_sin_arrancar():
         "run_whatsapp_queue",
         "run_facebook_queue",
         "run_category_cover_refresh",
+        "run_blog_autopublisher",
     }
     assert scheduler.running is False
     assert cleaner is not None

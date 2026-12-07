@@ -1,0 +1,103 @@
+"""Puertos del publicador: origen de artículos, Amazon, quitafondos, Storage e IA."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class FolderRef:
+    id: str
+    name: str
+    created_time: datetime
+
+
+@dataclass(frozen=True)
+class FileRef:
+    id: str
+    name: str
+    mime_type: str
+
+
+class ArticleSource(Protocol):
+    """Carpetas de «Sin publicar» (Google Drive o una carpeta local)."""
+
+    def list_pending_folders(self) -> list[FolderRef]: ...
+
+    def list_files(self, folder_id: str) -> list[FileRef]: ...
+
+    def download(self, file_id: str) -> bytes: ...
+
+    def move_to_published(self, folder_id: str) -> None: ...
+
+
+@dataclass(frozen=True)
+class AmazonCandidate:
+    asin: str
+    title: str
+    image_url: str | None
+
+
+@dataclass(frozen=True)
+class ProductFacts:
+    """Ficha de Amazon de un posible sustituto: lo único que la IA puede usar
+    para escribir sobre él."""
+
+    asin: str
+    title: str
+    brand: str
+    features: tuple[str, ...]
+    image_url: str | None
+    in_stock: bool
+
+
+class ProductCatalog(Protocol):
+    def search(self, keywords: str) -> list[AmazonCandidate]: ...
+
+    def facts(self, asins: list[str]) -> list[ProductFacts]: ...
+
+    def in_stock(self, asins: list[str]) -> dict[str, bool]: ...
+
+    def download_image(self, url: str) -> bytes | None: ...
+
+    def affiliate_url(self, asin: str) -> str: ...
+
+
+class BackgroundRemover(Protocol):
+    def remove(self, image: bytes) -> bytes:
+        """PNG con fondo transparente."""
+        ...
+
+
+class ImageStore(Protocol):
+    def upload(self, path: str, data: bytes, content_type: str) -> str:
+        """Sube y devuelve la URL pública."""
+        ...
+
+
+class EditorialAssistant(Protocol):
+    """Decisiones con IA (modelo barato). `None` = no hay respuesta fiable."""
+
+    def choose_cover(self, title: str, images: list[bytes]) -> int | None: ...
+
+    def choose_product(self, name: str, context: str, candidates: list[AmazonCandidate]) -> int | None: ...
+
+    def product_reason(self, name: str, analysis: str, taken: list[str] | None = None) -> str | None: ...
+
+    def choose_category(self, wanted: str, title: str, options: list[str]) -> int | None: ...
+
+    def substitute_query(self, article_title: str, section: str) -> str | None: ...
+
+    def choose_substitute(self, article_title: str, section: str, candidates: list[ProductFacts]) -> int | None: ...
+
+    def write_section(self, article_title: str, section: str, product: ProductFacts) -> dict | None:
+        """{"name", "reason", "paragraphs", "pros", "cons"} en Markdown."""
+        ...
+
+    def check_claims(self, product: ProductFacts, claims: list[str]) -> list[bool] | None:
+        """Para cada afirmación, si consta en la ficha; `None` si no hay veredicto."""
+        ...
+
+    def rewrite_fragments(self, fragments: list[str], instruction: str) -> list[str] | None: ...

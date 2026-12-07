@@ -3,6 +3,16 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-07 · Publicador automático del blog desde Drive (en revisión, sin desplegar)
+
+- **Módulo `blog_autopublish`** ([ADR-027](docs/adr/ADR-027-publicador-automatico-blog.md) propuesta, guía [`BLOG-AUTOPUBLICADOR.md`](docs/guides/BLOG-AUTOPUBLICADOR.md)): lee el Markdown de cada carpeta de «Sin publicar», busca los productos en Amazon, les quita el fondo (rembg), elige portada y categoría con `gpt-5-nano`, monta el post con la plantilla del artículo de VR y lo programa a las 21:00 según el calendario (diario con 7 o más pendientes; si no, prioridad al fin de semana). Producto que no está en Amazon.es: sustituto reescrito con los datos de su ficha; si no hay, se quita; con menos de 2, borrador y aviso al Admin. Mueve a «Publicados» lo ya publicado.
+- **Cola programada a mano** (CLI, programación nativa, una al día a las 21:00): destructoras (7-dic), smartwatches (8), WiFi Mesh 7 (9), power banks (10), auriculares ANC (11), SSD externos (12), webcams 4K (13) y básculas (14). Cada texto escrito por la IA se revisó frase a frase contra la ficha de Amazon y se quitaron los datos sin respaldo. Las carpetas están en «Publicados».
+- **Comprobación de datos sin revisión humana**: cada afirmación de un sustituto pasa dos veredictos de `gpt-5-nano` contra la ficha y un filtro determinista (`domain/grounding.py`: cifras que no constan y frases sobre «la ficha»).
+- **Concurrencia** (revisión de Codex): reserva `in_progress` en `blog_drive_imports` antes de crear nada, más un índice único parcial por hueco de publicación. Mover a «Publicados» también se reserva (`moving`): solo una pasada mueve la carpeta. El job no programa en un día que ya tiene un artículo, aunque se haya puesto a mano.
+- **Drive**: `authorize-drive --client-file … --write-env …` guarda las credenciales en el `.env` del NAS sin mostrarlas (guía [`BLOG-DRIVE-OAUTH.md`](docs/guides/BLOG-DRIVE-OAUTH.md)).
+- **Despliegue pendiente** (cuando Codex apruebe y esté en `main`): backup de la BD, migración `20261207120000` (`blog_drive_imports`), `resvg-py` (rebuild), contenedor `buenchollo-rembg` y variables en el `.env` del NAS.
+- Las fotos de producto del publicador salen todas en un lienzo de 600 × 600 (el ajuste del `ContentRenderer` para móvil fue aparte, PR #153).
+
 ## 2026-12-07 · Imágenes del blog sin desbordar en móvil (desplegado)
 
 - **Web** (PR #153, revisado por Codex): en el cuerpo de los artículos (`ContentRenderer`), las imágenes de ancho normal pasan de `max-w-md` (28rem fijos) a `max-w-[min(28rem,100%)]`, así nunca superan la columna y no hay desplazamiento horizontal a 375 px; las de ancho completo siguen en `w-full`. Test en `ContentRenderer.test.tsx`. Solo web: sin cambios en la API ni migraciones.
