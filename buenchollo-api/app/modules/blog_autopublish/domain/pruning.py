@@ -93,9 +93,27 @@ class Slot:
     item: int = -1
 
 
+def swap_tag(tags: list[str], old: str, new: str | None) -> list[str]:
+    """El tag con el nombre de un producto cambiado pasa al nuevo (o se quita)."""
+    key = normalize_key(old)
+    return [t for t in ((new if normalize_key(tag) == key else tag) for tag in tags) if t]
+
+
+MAX_NAME_WORDS = 5
+
+
+def short_name(name: str) -> str:
+    """Marca + modelo: la IA a veces devuelve el título entero de Amazon."""
+    words = name.split()
+    return " ".join(words[:4]) if len(words) > MAX_NAME_WORDS else name
+
+
 def prune(article: Article, removed: list[str]) -> Article:
     blocks = [b for b in article.blocks if not (isinstance(b, ProductSection) and b.name in removed)]
-    return Article(title=article.title, meta=replace(article.meta), blocks=blocks)
+    tags = article.meta.tags
+    for name in removed:
+        tags = swap_tag(tags, name, None)
+    return Article(title=article.title, meta=replace(article.meta, tags=tags), blocks=blocks)
 
 
 def fragments_to_rewrite(article: Article, removed: list[str], old_count: int) -> list[tuple[Slot, str]]:

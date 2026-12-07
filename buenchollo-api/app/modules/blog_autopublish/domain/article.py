@@ -263,6 +263,19 @@ def _is_cta(token: _Token, *, in_product: bool = True) -> bool:
     return in_product and len(bare) < 90 and bool(_CTA.match(bare))
 
 
+_TRAILING_CTA = re.compile(
+    r"(?:(?<=[.!?])|^)\s*\[?\**(?:comprobar|ver|consultar|mirar|revisar)\b[^.!?]{0,60}\b(?:precio|disponibilidad|amazon|oferta)\b[^.!?]{0,40}[.!]?\**\]?\s*$",
+    re.I,
+)
+
+
+def _strip_trailing_cta(text: str) -> str:
+    """«…amortiza su precio. Comprobar precio actual en Amazon.»: la llamada a
+    la compra pegada al final de un párrafo también sobra."""
+    stripped = _TRAILING_CTA.sub("", text)
+    return stripped if stripped.strip() else text
+
+
 def _is_affiliate_disclosure(token: _Token) -> bool:
     key = normalize_key(strip_links(token.text))
     return "enlaces de afiliado" in key and "comision" in key
@@ -289,7 +302,7 @@ def _product(heading: str, tokens: list[_Token]) -> ProductSection:
             continue
         if _is_cta(token):
             continue
-        runs = parse_inline(token.text)
+        runs = parse_inline(_strip_trailing_cta(token.text))
         if not runs:
             continue
         if target == "body":
@@ -339,7 +352,7 @@ def parse_article(markdown: str) -> Article:
             continue
         if heading is not None:
             text = plain(parse_inline(heading.text))
-            if normalize_key(text).startswith("conclusion"):
+            if normalize_key(text).startswith(("conclusion", "veredicto")):
                 text = CONCLUSION_HEADING
             blocks.append(Heading(heading.level, text))
         for token in tokens:

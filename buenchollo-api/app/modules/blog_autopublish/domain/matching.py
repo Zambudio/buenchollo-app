@@ -32,6 +32,9 @@ def title_names_model(name: str, title: str) -> bool:
     words = [t for t in wanted[1:] if t not in codes and len(t) > 2]
     if brand not in available or not all(code in available for code in codes):
         return False
+    # «Pro», «Max», «Mini»… en el nombre son parte del modelo: «Crucial X9» no es el X9 Pro.
+    if not all(word in available for word in wanted[1:] if word in _VARIANT_WORDS):
+        return False
     # Sin código de modelo, el nombre debe aparecer casi entero (p. ej. «Echo Show»).
     if not codes:
         return all(word in available for word in words)
@@ -72,6 +75,12 @@ def best_candidates(name: str, titles: list[str]) -> list[int]:
 _VARIANT_WORDS = {"s", "sl", "slim", "mini", "pro", "plus", "max", "xl", "lite", "ultra", "se", "air", "active"}
 
 
+def _other_model(token: str, codes: list[str]) -> bool:
+    """Lo que sigue al nombre lo convierte en otro modelo: una variante («Slim»)
+    o, si el nombre no tiene código, un número («MX Brio 705»)."""
+    return token in _VARIANT_WORDS or (not codes and any(c.isdigit() for c in token))
+
+
 def exact_name_match(name: str, titles: list[str]) -> int | None:
     """Primer título que identifica el modelo sin ambigüedad: empieza por la
     marca y el código de modelo («Fellowes LX85 - …», sin «Slim», «Pro»…) o,
@@ -100,7 +109,7 @@ def exact_name_match(name: str, titles: list[str]) -> int | None:
     for index, title in enumerate(titles):
         tokens = _tokens(title)
         if wanted[0] in tokens and not is_bundle_or_accessory(title) and any(
-            tokens[i:i + size] == model and (i + size == len(tokens) or tokens[i + size] not in _VARIANT_WORDS)
+            tokens[i:i + size] == model and (i + size == len(tokens) or not _other_model(tokens[i + size], codes))
             for i in range(len(tokens) - size + 1)
         ):
             return index

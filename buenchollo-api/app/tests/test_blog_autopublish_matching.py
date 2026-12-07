@@ -14,6 +14,7 @@ from app.modules.blog_autopublish.domain.pruning import (
     apply_rewrites,
     fragments_to_rewrite,
     prune,
+    short_name,
 )
 
 
@@ -128,3 +129,30 @@ def test_variante_tras_el_modelo_completo_no_cuenta():
     titles = ["Xiaomi Smart Band 9 Active, Schermo TFT", "Xiaomi Smart Band 9, pantalla AMOLED"]
     assert exact_name_match("Xiaomi Smart Band 9", titles) == 1
     assert exact_name_match("Xiaomi Smart Band 9", titles[:1]) is None
+
+
+def test_los_tags_siguen_al_producto():
+    from app.modules.blog_autopublish.domain.pruning import swap_tag
+
+    assert swap_tag(["ANC", "Sony WF-C700N"], "Sony WF-C700N", "Sony WH-CH720N") == ["ANC", "Sony WH-CH720N"]
+    assert swap_tag(["ANC", "sony wf-c700n"], "Sony WF-C700N", None) == ["ANC"]
+
+
+def test_variante_del_nombre_es_obligatoria_en_el_titulo():
+    assert not title_names_model("Crucial X9 Pro", "Crucial X9 SSD 1TB Portátil")
+    assert title_names_model("Crucial X9 Pro", "Crucial X9 Pro SSD 1TB Portátil")
+    assert title_names_model("Amazfit Active MAX", "Amazfit Active MAX Reloj 48mm")
+
+
+def test_sin_codigo_un_numero_tras_el_nombre_es_otro_modelo():
+    titles = ["Logitech MX Brio 705 for Business, Cámara Web 4K", "Logitech MX Brio, webcam 4K"]
+    assert exact_name_match("Logitech MX Brio", titles) == 1
+
+
+def test_nombre_de_sustituto_corto():
+    assert short_name("Sony WH-CH720N") == "Sony WH-CH720N"
+    assert short_name("SANDISK Portable SSD 1 TB") == "SANDISK Portable SSD 1 TB"
+    assert (
+        short_name("RENPHO Balanza Peso Corporal con Pantalla Grande 7 Datos Corporales")
+        == "RENPHO Balanza Peso Corporal"
+    )

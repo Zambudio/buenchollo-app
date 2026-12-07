@@ -188,3 +188,22 @@ def test_seccion_sin_ventajas_no_es_producto():
 
 def test_parse_inline_une_trozos_con_las_mismas_marcas():
     assert parse_inline("a [b](x) c") == (Run("a b c"),)
+
+
+def test_llamada_a_la_compra_pegada_al_final_del_parrafo():
+    md = (
+        "# T\n\n### Xiaomi 212W\n\nAnálisis.\n\n**Ventajas:**\n\n- Potente\n\n"
+        "Si trabajas fuera, esta es la que amortiza su precio. Comprobar precio actual en Amazon.\n"
+    )
+    product = parse_article(md).products[0]
+    assert [plain(p.runs) for p in product.extra] == ["Si trabajas fuera, esta es la que amortiza su precio."]
+
+
+def test_frase_del_autor_que_menciona_la_oferta_no_se_corta():
+    md = "# T\n\n### X\n\nMerece la pena ver la oferta.\n\n**Ventajas:**\n\n- Bien\n"
+    assert plain(parse_article(md).products[0].body[0].runs) == "Merece la pena ver la oferta."
+
+
+def test_veredicto_tambien_es_la_conclusion():
+    article = parse_article("# T\n\n## Veredicto BuenChollo Tech\n\nTexto.\n")
+    assert article.blocks[0] == Heading(2, CONCLUSION_HEADING)

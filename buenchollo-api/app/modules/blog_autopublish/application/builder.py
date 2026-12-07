@@ -36,6 +36,8 @@ from app.modules.blog_autopublish.domain.pruning import (
     fragments_to_rewrite,
     prune,
     section_markdown,
+    short_name,
+    swap_tag,
 )
 from app.modules.blog_autopublish.domain.ports import (
     ArticleSource,
@@ -321,7 +323,7 @@ class ArticleBuilder:
         if data is None:
             return None
         new = ProductSection(
-            name=data["name"].strip(),
+            name=short_name(data["name"].strip()),
             reason=(data.get("reason") or "").strip() or None,
             body=[Paragraph(parse_inline(text)) for text in data["paragraphs"] if text.strip()],
             pros=[parse_inline(text) for text in data["pros"] if text.strip()],
@@ -329,7 +331,7 @@ class ArticleBuilder:
         )
         article = Article(
             title=article.title,
-            meta=article.meta,
+            meta=replace(article.meta, tags=swap_tag(article.meta.tags, product.name, new.name)),
             blocks=[new if block is product else block for block in article.blocks],
         )
         facts_text = "; ".join(chosen.features[:6])

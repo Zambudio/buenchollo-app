@@ -153,7 +153,8 @@ class OpenAIEditorialAssistant:
             f"vende en Amazon.es:\n{section[:2000]}\n\nCandidatos disponibles en Amazon.es:\n"
             f"{self._facts_listing(candidates)}\n\n"
             "Elige el candidato que mejor ocupa su lugar: mismo tipo de producto, mismo papel en la "
-            "comparativa (la característica que lo diferencia en el artículo, gama parecida) y de "
+            "comparativa (la característica que lo diferencia en el artículo, gama parecida), el "
+            "mismo formato (p. ej. intraurales frente a diadema, de sobremesa frente a portátil) y de "
             "una marca reconocida en España antes que una marca genérica. Tiene que cumplir lo que "
             "el artículo afirma de todos los modelos (p. ej. un nivel de seguridad común). "
             "Descarta accesorios, recambios y packs. Si ninguno encaja de verdad, devuelve null. "
@@ -183,7 +184,10 @@ class OpenAIEditorialAssistant:
             "el original. Sin precios. El nombre es marca + modelo comercial, corto y con la marca "
             "bien escrita (p. ej. «Fellowes Powershred 8Cd»; nunca una referencia de catálogo como "
             "«2104571EU»), y el motivo, de 3 a 8 palabras en minúscula, resume su papel en la "
-            "comparativa. Responde solo JSON: {\"name\": \"...\", \"reason\": \"...\", "
+            "comparativa sin decir que es un sustituto. Los puntos «a tener en cuenta» hablan del "
+            "producto, nunca de la ficha («la ficha no indica…» no vale): si la ficha no da "
+            "limitaciones, usa las que se deducen de sus datos (tamaño, formato, capacidad). "
+            "Responde solo JSON: {\"name\": \"...\", \"reason\": \"...\", "
             "\"paragraphs\": [\"...\"], \"pros\": [\"...\"], \"cons\": [\"...\"]}.",
             effort="medium",
             writer=True,
