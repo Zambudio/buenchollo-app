@@ -3,14 +3,18 @@
 Cada pasada usa su propia sesión, como dos procesos del scheduler (o el job y
 la CLI). Las dos leen las carpetas pendientes antes de que ninguna reserve
 (barrera en `list_pending_folders`, el punto de la carrera). Con la reserva en
-`blog_drive_imports`, solo una crea el post; la otra no toca nada.
-Requiere DATABASE_URL; se ejecuta en el job de integración del CI.
+`blog_drive_imports`, solo una crea el post; la otra no toca nada. Lo mismo al
+mover a «Publicados»: solo la pasada que reserva la fila (`moving`) mueve la
+carpeta.
+Requiere DATABASE_URL (se salta si no hay) y hace COMMIT: se ejecuta en el job
+de integración del CI, nunca contra Supabase.
 """
 
 import asyncio
 import threading
 import uuid
 from datetime import datetime, timezone
+from urllib.parse import urlsplit
 
 import pytest
 import pytest_asyncio
@@ -28,7 +32,17 @@ from app.modules.blog_autopublish.domain.models import BlogDriveImport
 from app.modules.blog_autopublish.domain.ports import FolderRef
 from app.modules.users.domain.models import Profile
 
-pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
+_DB_URL = get_settings().database_url or ""
+
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.asyncio,
+    pytest.mark.skipif(not _DB_URL, reason="DATABASE_URL no configurada: test de integración con PostgreSQL"),
+    pytest.mark.skipif(
+        "supabase" in (urlsplit(_DB_URL).hostname or ""),
+        reason="Hace COMMIT: solo contra una BD desechable (CI), nunca contra Supabase",
+    ),
+]
 
 # Sábado lejano a las 10:00 de Madrid: hoy toca publicar y no hay nada programado.
 NOW = datetime(2031, 3, 1, 10, 0, tzinfo=TIMEZONE).astimezone(timezone.utc)
@@ -36,7 +50,7 @@ NOW = datetime(2031, 3, 1, 10, 0, tzinfo=TIMEZONE).astimezone(timezone.utc)
 
 @pytest_asyncio.fixture
 async def engine():
-    engine = create_async_engine(get_settings().database_url, connect_args={"statement_cache_size": 0})
+    engine = create_async_engine(_DB_URL, connect_args={"statement_cache_size": 0})
     yield engine
     await engine.dispose()
 
@@ -71,6 +85,19 @@ class _Source:
         return list(self.folders)
 
     def move_to_published(self, folder_id):
+        self.moved.append(folder_id)
+
+
+class _Mover:
+    """Origen que solo mueve carpetas (o falla al moverlas)."""
+
+    def __init__(self, fail: bool = False):
+        self.fail = fail
+        self.moved = []
+
+    def move_to_published(self, folder_id):
+        if self.fail:
+            raise RuntimeError("Drive no responde")
         self.moved.append(folder_id)
 
 
@@ -141,3 +168,66 @@ async def test_si_falla_se_libera_la_reserva_y_se_reintenta(engine, ctx):
     await _cycle(engine, _Source([folder], barrier), _Builder(tag), user_id)
     assert await _count(engine, BlogPost, BlogPost.slug, tag) == 1
     assert await _count(engine, BlogDriveImport, BlogDriveImport.drive_folder_id, tag) == 1
+
+
+async def _published_import(engine, tag, user_id, name="mesh"):
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        post = BlogPost(title="Publicado", slug=f"it-{tag}-{name}", status="published", author_id=user_id,
+                        published_at=NOW)
+        session.add(post)
+        await session.flush()
+        record = BlogDriveImport(drive_folder_id=f"it-{tag}-{name}", folder_name=name, status="scheduled",
+                                 post_id=post.id, scheduled_for=NOW)
+        session.add(record)
+        await session.commit()
+        return record.id
+
+
+async def _sync(engine, source, user_id, barrier: asyncio.Barrier | None = None):
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        service = AutopublishService(session, source, _Builder("x"), user_id)
+        if barrier is not None:
+            # Las dos pasadas leen la fila antes de que ninguna la reserve.
+            original = service.imports.list_by_status
+
+            async def listed(statuses):
+                rows = await original(statuses)
+                await barrier.wait()
+                return rows
+
+            service.imports.list_by_status = listed
+        moved = await service.sync_published()
+        await session.commit()
+        return moved
+
+
+async def _status(engine, record_id):
+    async with AsyncSession(engine) as session:
+        return await session.get(BlogDriveImport, record_id)
+
+
+async def test_dos_pasadas_a_la_vez_mueven_la_carpeta_una_sola_vez(engine, ctx):
+    tag, user_id = ctx
+    record_id = await _published_import(engine, tag, user_id)
+    barrier = asyncio.Barrier(2)
+    movers = [_Mover(), _Mover()]
+
+    results = await asyncio.gather(*(_sync(engine, mover, user_id, barrier) for mover in movers))
+
+    assert sorted(results) == [0, 1]
+    assert sum(len(m.moved) for m in movers) == 1
+    record = await _status(engine, record_id)
+    assert record.status == "published" and record.moved_at is not None
+
+
+async def test_si_falla_el_movimiento_vuelve_a_su_estado_y_se_reintenta(engine, ctx):
+    tag, user_id = ctx
+    record_id = await _published_import(engine, tag, user_id)
+
+    assert await _sync(engine, _Mover(fail=True), user_id) == 0
+    assert (await _status(engine, record_id)).status == "scheduled"
+
+    mover = _Mover()
+    assert await _sync(engine, mover, user_id) == 1
+    assert mover.moved == [f"it-{tag}-mesh"]
+    assert (await _status(engine, record_id)).status == "published"

@@ -37,4 +37,7 @@ class LocalFolderSource:
         if self._published is None:
             raise RuntimeError("Sin carpeta de publicados configurada")
         source = Path(folder_id)
-        source.rename(self._published / source.name)
+        target = self._published / source.name
+        if not source.exists() and target.is_dir():
+            return  # ya estaba en «Publicados»
+        source.rename(target)

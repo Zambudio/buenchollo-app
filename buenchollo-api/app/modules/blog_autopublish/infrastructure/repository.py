@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -62,6 +62,42 @@ class DriveImportRepository:
             delete(BlogDriveImport).where(
                 BlogDriveImport.drive_folder_id == folder_id, BlogDriveImport.status == "in_progress"
             )
+        )
+        await self.session.commit()
+
+    async def claim_move(self, record_id: str, status: str) -> bool:
+        """Reserva el movimiento a «Publicados» de una fila que sigue en el
+        estado leído (o cuya reserva caducó): solo la pasada que la obtiene
+        mueve la carpeta. Se confirma enseguida para que la otra lo vea."""
+        stale = datetime.now(timezone.utc) - CLAIM_TTL
+        stmt = (
+            update(BlogDriveImport)
+            .where(
+                BlogDriveImport.id == record_id,
+                or_(
+                    BlogDriveImport.status == status,
+                    and_(BlogDriveImport.status == "moving", BlogDriveImport.updated_at < stale),
+                ),
+            )
+            .values(status="moving", updated_at=func.now())
+            .returning(BlogDriveImport.id)
+            .execution_options(synchronize_session=False)
+        )
+        claimed = (await self.session.execute(stmt)).first() is not None
+        await self.session.commit()
+        return claimed
+
+    async def finish_move(self, record_id: str, status: str, moved_at: datetime | None = None) -> None:
+        """Cierra la reserva: `published` si se movió o el estado anterior para
+        reintentarlo en la siguiente pasada."""
+        values = {"status": status, "updated_at": func.now()}
+        if moved_at is not None:
+            values["moved_at"] = moved_at
+        await self.session.execute(
+            update(BlogDriveImport)
+            .where(BlogDriveImport.id == record_id, BlogDriveImport.status == "moving")
+            .values(**values)
+            .execution_options(synchronize_session=False)
         )
         await self.session.commit()
 

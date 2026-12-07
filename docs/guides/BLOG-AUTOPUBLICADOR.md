@@ -9,7 +9,9 @@ mano (artículo de referencia: «Mejores gafas de realidad virtual de 2026 para 
 
 Job `blog_autopublisher` del contenedor `buenchollo-scheduler`, cada hora en el minuto 40:
 
-1. **Mueve a «Publicados»** las carpetas cuyo post ya está publicado (lo publicara el job o tú a mano).
+1. **Mueve a «Publicados»** las carpetas cuyo post ya está publicado (lo publicara el job o tú a mano). Cada movimiento
+   se reserva antes (`moving` en `blog_drive_imports`): con dos pasadas a la vez solo una mueve la carpeta, si
+   falla vuelve a su estado para reintentarlo, y una carpeta que ya estaba en «Publicados» cuenta como movida.
 2. Si son más de las 20:45 o hoy ya hay un artículo programado, termina.
 3. **Calendario**: cuenta las carpetas pendientes de «Sin publicar» aún sin procesar. Con 7 o más, publica cada día;
    con menos, las reparte en lo que queda de semana dando prioridad al fin de semana (con 3: viernes, sábado y

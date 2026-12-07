@@ -109,4 +109,16 @@ class GoogleDriveSource:
             headers=self._headers(),
             timeout=30,
         )
+        if not resp.ok and self._published in self._parents(folder_id):
+            return  # ya estaba en «Publicados» (otra pasada o el dueño): es un éxito
         resp.raise_for_status()
+
+    def _parents(self, folder_id: str) -> list[str]:
+        resp = requests.get(
+            f"{API}/{folder_id}",
+            params={"fields": "parents", "supportsAllDrives": "true"},
+            headers=self._headers(),
+            timeout=30,
+        )
+        resp.raise_for_status()
+        return resp.json().get("parents", [])

@@ -15,9 +15,10 @@ from app.core.database import Base
 # - scheduled: post programado (o publicado y aún sin mover la carpeta).
 # - needs_review: post en borrador porque falta algo (ver `missing`).
 # - duplicate: ya existía un post con ese slug; no se crea otro.
+# - moving: una pasada está moviendo la carpeta (reserva; solo una la mueve).
 # - published: publicado y carpeta movida a «Publicados».
 # - error: la carpeta no se pudo leer (sin Markdown, formato roto…).
-IMPORT_STATUSES = ("in_progress", "scheduled", "needs_review", "duplicate", "published", "error")
+IMPORT_STATUSES = ("in_progress", "scheduled", "needs_review", "duplicate", "moving", "published", "error")
 
 
 class BlogDriveImport(Base):

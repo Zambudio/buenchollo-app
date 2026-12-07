@@ -119,20 +119,27 @@ class AutopublishService:
         return result
 
     async def sync_published(self) -> int:
-        """Mueve a «Publicados» las carpetas cuyo post ya está publicado."""
+        """Mueve a «Publicados» las carpetas cuyo post ya está publicado. Cada
+        movimiento se reserva antes (`moving`): con dos pasadas a la vez, solo
+        una mueve la carpeta; si falla, vuelve a su estado para reintentarlo."""
+        rows = [
+            (r.id, r.drive_folder_id, r.folder_name, r.status, r.post_id)
+            for r in await self.imports.list_by_status((*_AWAITING_MOVE, "moving"))
+        ]
         moved = 0
-        for record in await self.imports.list_by_status(_AWAITING_MOVE):
-            post = await self._posts_repo.get_by_id(record.post_id) if record.post_id else None
+        for record_id, folder_id, name, status, post_id in rows:
+            post = await self._posts_repo.get_by_id(post_id) if post_id else None
             if post is None or post.status != "published":
                 continue
-            try:
-                await asyncio.to_thread(self._source.move_to_published, record.drive_folder_id)
-            except Exception:
-                logger.exception("No se pudo mover a «Publicados» la carpeta %s", record.folder_name)
+            if not await self.imports.claim_move(record_id, status):
                 continue
-            record.status = "published"
-            record.moved_at = datetime.now(timezone.utc)
-            await self.imports.save(record)
+            try:
+                await asyncio.to_thread(self._source.move_to_published, folder_id)
+            except Exception:
+                logger.exception("No se pudo mover a «Publicados» la carpeta %s", name)
+                await self.imports.finish_move(record_id, status if status != "moving" else "scheduled")
+                continue
+            await self.imports.finish_move(record_id, "published", datetime.now(timezone.utc))
             moved += 1
         return moved
 
