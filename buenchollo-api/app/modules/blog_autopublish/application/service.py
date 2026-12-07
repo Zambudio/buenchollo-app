@@ -65,7 +65,18 @@ class AutopublishService:
     async def import_folder(self, folder: FolderRef, publish_at: datetime | None) -> ImportResult:
         """Crea el post en borrador y, si no falta nada y hay fecha, lo programa
         con la programación nativa del blog. Nunca publica dos veces el mismo
-        slug ni la misma carpeta."""
+        slug ni la misma carpeta: antes de crear nada se reserva la carpeta y,
+        si algo falla, se libera la reserva para reintentarla."""
+        if self._record and not await self.imports.claim(folder.id, folder.name, publish_at):
+            return ImportResult(folder, "busy", notes=["Otra pasada está importando esta carpeta o este día"])
+        try:
+            return await self._import(folder, publish_at)
+        except Exception:
+            if self._record:
+                await self.imports.release(folder.id)
+            raise
+
+    async def _import(self, folder: FolderRef, publish_at: datetime | None) -> ImportResult:
         try:
             article, _files = await asyncio.to_thread(self._builder.read_article, folder)
         except (ArticleBuildError, ArticleParseError, UnicodeDecodeError) as exc:

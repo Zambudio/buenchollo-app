@@ -1,10 +1,18 @@
-from datetime import datetime
+import uuid
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, delete, func, or_, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.blog.domain.models import BlogPost
 from app.modules.blog_autopublish.domain.models import BlogDriveImport
+
+
+# Una reserva sin terminar más antigua que esto es de una pasada que murió:
+# otra puede quedarse la carpeta y reintentarla.
+CLAIM_TTL = timedelta(hours=2)
 
 
 class DriveImportRepository:
@@ -12,8 +20,50 @@ class DriveImportRepository:
         self.session = session
 
     async def known_folder_ids(self) -> set[str]:
-        result = await self.session.execute(select(BlogDriveImport.drive_folder_id))
+        stale = datetime.now(timezone.utc) - CLAIM_TTL
+        result = await self.session.execute(
+            select(BlogDriveImport.drive_folder_id).where(
+                or_(BlogDriveImport.status != "in_progress", BlogDriveImport.updated_at >= stale)
+            )
+        )
         return set(result.scalars().all())
+
+    async def claim(self, folder_id: str, folder_name: str, scheduled_for: datetime | None) -> bool:
+        """Reserva la carpeta (y su hueco de publicación) antes de crear nada.
+        Se confirma enseguida para que otra pasada la vea: solo una gana el
+        UNIQUE de `drive_folder_id` y el índice parcial de `scheduled_for`."""
+        stale = datetime.now(timezone.utc) - CLAIM_TTL
+        stmt = (
+            pg_insert(BlogDriveImport)
+            .values(
+                id=str(uuid.uuid4()), drive_folder_id=folder_id, folder_name=folder_name,
+                status="in_progress", scheduled_for=scheduled_for, missing=[], notes=[],
+            )
+            .on_conflict_do_update(
+                index_elements=[BlogDriveImport.drive_folder_id],
+                set_={"status": "in_progress", "scheduled_for": scheduled_for, "updated_at": func.now()},
+                where=and_(BlogDriveImport.status == "in_progress", BlogDriveImport.updated_at < stale),
+            )
+            .returning(BlogDriveImport.id)
+        )
+        try:
+            claimed = (await self.session.execute(stmt)).first() is not None
+            await self.session.commit()
+        except IntegrityError:
+            # Otra pasada ya tiene reservado ese hueco de publicación.
+            await self.session.rollback()
+            return False
+        return claimed
+
+    async def release(self, folder_id: str) -> None:
+        """Deshace lo que no se confirmó y libera la reserva para reintentarla."""
+        await self.session.rollback()
+        await self.session.execute(
+            delete(BlogDriveImport).where(
+                BlogDriveImport.drive_folder_id == folder_id, BlogDriveImport.status == "in_progress"
+            )
+        )
+        await self.session.commit()
 
     async def get_by_folder(self, folder_id: str) -> BlogDriveImport | None:
         result = await self.session.execute(

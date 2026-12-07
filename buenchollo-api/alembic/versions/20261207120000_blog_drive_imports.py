@@ -1,7 +1,8 @@
 """Publicador automático del blog: registro de carpetas de Drive procesadas.
 
-Una fila por carpeta de «Sin publicar» que el publicador ya ha tratado, con el
-post que creó y su estado. Garantiza que una carpeta nunca se publica dos veces
+Una fila por carpeta de «Sin publicar» que el publicador ya ha tratado (o está
+tratando: la fila `in_progress` es la reserva que impide importarla dos veces),
+con el post que creó y su estado. Garantiza que una carpeta nunca se publica dos veces
 aunque no se haya podido mover a «Publicados».
 
 Revision ID: 20261207120000
@@ -34,9 +35,17 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
         sa.CheckConstraint(
-            "status IN ('scheduled', 'needs_review', 'duplicate', 'published', 'error')",
+            "status IN ('in_progress', 'scheduled', 'needs_review', 'duplicate', 'published', 'error')",
             name="ck_blog_drive_imports_status",
         ),
+    )
+    # Reserva: dos pasadas a la vez no pueden ocupar el mismo hueco de publicación.
+    op.create_index(
+        "ux_blog_drive_imports_slot_in_progress",
+        "blog_drive_imports",
+        ["scheduled_for"],
+        unique=True,
+        postgresql_where=sa.text("status = 'in_progress'"),
     )
     # Sin políticas: solo la API (conexión directa) la lee.
     op.execute("ALTER TABLE public.blog_drive_imports ENABLE ROW LEVEL SECURITY")

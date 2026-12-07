@@ -40,6 +40,8 @@ async def run_cycle(service: AutopublishService, source: ArticleSource, now: dat
 
     for folder in eligible[:MAX_ATTEMPTS_PER_RUN]:
         result = await service.import_folder(folder, target)
+        if result.status == "busy":
+            return f"moved={moved} (otra pasada está importando)"
         await service.imports.session.commit()
         if result.status == "scheduled":
             return f"moved={moved} programado «{folder.name}» para {target.isoformat()}"

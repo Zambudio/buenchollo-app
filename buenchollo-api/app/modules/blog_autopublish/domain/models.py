@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, ForeignKey, String, Uuid
+from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
@@ -10,12 +10,14 @@ import app.modules.blog.domain.models  # noqa: F401
 from app.core.database import Base
 
 # Estados del registro de una carpeta de Drive:
+# - in_progress: reservada por una pasada que la está importando (nadie más
+#   puede crear su post ni ocupar el mismo hueco de publicación).
 # - scheduled: post programado (o publicado y aún sin mover la carpeta).
 # - needs_review: post en borrador porque falta algo (ver `missing`).
 # - duplicate: ya existía un post con ese slug; no se crea otro.
 # - published: publicado y carpeta movida a «Publicados».
 # - error: la carpeta no se pudo leer (sin Markdown, formato roto…).
-IMPORT_STATUSES = ("scheduled", "needs_review", "duplicate", "published", "error")
+IMPORT_STATUSES = ("in_progress", "scheduled", "needs_review", "duplicate", "published", "error")
 
 
 class BlogDriveImport(Base):
@@ -23,6 +25,15 @@ class BlogDriveImport(Base):
     publica dos veces aunque la carpeta no se haya podido mover."""
 
     __tablename__ = "blog_drive_imports"
+    __table_args__ = (
+        # Dos pasadas a la vez no pueden reservar el mismo hueco de publicación.
+        Index(
+            "ux_blog_drive_imports_slot_in_progress",
+            "scheduled_for",
+            unique=True,
+            postgresql_where=text("status = 'in_progress'"),
+        ),
+    )
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))
     drive_folder_id: Mapped[str] = mapped_column(String(128), nullable=False, unique=True)
