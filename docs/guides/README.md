@@ -14,6 +14,9 @@ Runbooks vigentes para operar el proyecto. La operativa general (instalar, confi
 | Activar una tienda de Awin o Tradedoubler cuando la aprueben | [`AFFILIATE-ACTIVATION-RUNBOOK.md`](AFFILIATE-ACTIVATION-RUNBOOK.md) |
 | Cambiar o añadir los emojis premium de los posts (icono de cada tienda) | [`TELEGRAM-EMOJIS.md`](TELEGRAM-EMOJIS.md) |
 | Entender o ajustar la imagen de cada chollo (tarjeta de oferta) y preparar una tienda nueva | [`TELEGRAM-TARJETA-OFERTA.md`](TELEGRAM-TARJETA-OFERTA.md) |
+| Operar la publicación automática en Instagram, el Canal de WhatsApp o la página de Facebook | [`INSTAGRAM.md`](INSTAGRAM.md) · [`WHATSAPP.md`](WHATSAPP.md) · [`FACEBOOK.md`](FACEBOOK.md) |
+| Entender o ajustar el publicador automático del blog desde Drive | [`BLOG-AUTOPUBLICADOR.md`](BLOG-AUTOPUBLICADOR.md) |
+| Autorizar (una vez) el acceso a Drive del publicador del blog | [`BLOG-DRIVE-OAUTH.md`](BLOG-DRIVE-OAUTH.md) |
 
 ---
 

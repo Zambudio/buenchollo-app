@@ -223,6 +223,7 @@ El proyecto cuenta con **22 ADRs formalizados** que documentan el contexto y la 
 | [ADR-021](docs/adr/ADR-021-tarjeta-oferta-telegram.md) | Tarjeta de oferta en Telegram | Imagen de cada chollo generada con Pillow | ✅ Aceptado |
 | [ADR-022](docs/adr/ADR-022-publicacion-instagram.md) | Publicación en Instagram | Los chollos del canal salen también en el feed (API oficial) | ✅ Aceptado |
 | [ADR-026](docs/adr/ADR-026-categorias-pasillos.md) | Categorías en «pasillos» | Resumen agregado, portada persistente e intro SEO; retirada de los tops | ✅ Aceptado |
+| [ADR-027](docs/adr/ADR-027-publicador-automatico-blog.md) | Publicador automático del blog | Artículos desde Drive, quitafondos rembg y portada fotográfica | 📝 Propuesta |
 
 ---
 
