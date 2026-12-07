@@ -5,6 +5,8 @@ from app.modules.blog_autopublish.domain.grounding import (
     ground_section,
     grounded_text,
     is_grounded,
+    keep_supported,
+    section_claims,
     talks_about_listing,
 )
 
@@ -83,3 +85,25 @@ def test_seccion_con_solo_datos_comprobados():
 def test_sin_ventajas_comprobadas_no_hay_seccion():
     data = {"paragraphs": ["Tritura 12 hojas."], "pros": ["Aguanta 35 horas."], "cons": []}
     assert ground_section(data, FELLOWES_12MS) is None
+
+
+def test_veredicto_por_afirmacion():
+    data = {
+        "name": "Fellowes Powershred 12Ms",
+        "paragraphs": ["Tritura 12 hojas en partículas de 4x12 mm. Necesita pausas largas entre tandas."],
+        "pros": ["Retroceso automático contra atascos.", "Es más silenciosa que la media."],
+        "cons": ["Enfría 10 minutos tras 30 de uso."],
+    }
+    assert section_claims(data) == [
+        "Tritura 12 hojas en partículas de 4x12 mm.",
+        "Necesita pausas largas entre tandas.",
+        "Retroceso automático contra atascos.",
+        "Es más silenciosa que la media.",
+        "Enfría 10 minutos tras 30 de uso.",
+    ]
+    assert keep_supported(data, [True, False, True, False, True]) == {
+        "name": "Fellowes Powershred 12Ms",
+        "paragraphs": ["Tritura 12 hojas en partículas de 4x12 mm."],
+        "pros": ["Retroceso automático contra atascos."],
+        "cons": ["Enfría 10 minutos tras 30 de uso."],
+    }

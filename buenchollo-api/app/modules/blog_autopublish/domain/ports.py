@@ -96,8 +96,8 @@ class EditorialAssistant(Protocol):
         """{"name", "reason", "paragraphs", "pros", "cons"} en Markdown."""
         ...
 
-    def verify_section(self, product: ProductFacts, data: dict) -> dict | None:
-        """La misma sección con cada afirmación comprobada contra la ficha."""
+    def check_claims(self, product: ProductFacts, claims: list[str]) -> list[bool] | None:
+        """Para cada afirmación, si consta en la ficha; `None` si no hay veredicto."""
         ...
 
     def rewrite_fragments(self, fragments: list[str], instruction: str) -> list[str] | None: ...

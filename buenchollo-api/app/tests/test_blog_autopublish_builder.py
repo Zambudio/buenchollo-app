@@ -140,9 +140,10 @@ class FakeStore:
 
 
 class FakeAssistant:
-    def __init__(self, substitute=True, invent=False):
+    def __init__(self, substitute=True, invent=False, checks=True):
         self.substitute = substitute
         self.invent = invent
+        self.checks = checks
         self.rewrites = []
         self.verified = []
 
@@ -186,10 +187,12 @@ class FakeAssistant:
             "cons": ["Capacidad de 12 hojas."],
         }
 
-    def verify_section(self, product, data):
-        self.verified.append(data)
-        # La segunda pasada quita lo que no consta en la ficha… aunque no todo.
-        return {**data, "paragraphs": [p.replace(" Necesita pausas largas entre tandas.", "") for p in data["paragraphs"]]}
+    def check_claims(self, product, claims):
+        self.verified.append(claims)
+        if not self.checks:
+            return None
+        # La IA detecta lo que no consta en la ficha… aunque no todo.
+        return ["pausas largas" not in c for c in claims]
 
     def rewrite_fragments(self, fragments, instruction):
         self.rewrites.append((fragments, instruction))
@@ -259,6 +262,15 @@ def test_la_seccion_del_sustituto_se_queda_solo_con_datos_de_la_ficha():
         assert invented not in joined, invented
     assert "Partículas de 4x12 mm." in texts
     assert "Capacidad de 12 hojas." in texts
+
+
+def test_sin_veredicto_de_la_ia_el_sustituto_no_se_publica():
+    builder, _ = _builder(FakeAssistant(checks=False))
+    built = builder.build(FOLDER, CATEGORIES)
+
+    assert [p.asin for p in built.products] == ["B0LX85", "B0X410"]
+    assert any("no superó la comprobación de datos" in n for n in built.notes)
+    assert any("sin sustituto, se quita" in n for n in built.notes)
 
 
 def test_sin_sustituto_se_quita_el_producto_y_se_ajustan_menciones():

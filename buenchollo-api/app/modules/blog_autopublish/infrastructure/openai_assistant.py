@@ -17,6 +17,9 @@ from app.modules.blog_autopublish.infrastructure.image_tools import preview_jpeg
 
 logger = logging.getLogger(__name__)
 
+# Veredictos independientes por afirmación de un sustituto (vale lo que todos respaldan).
+CLAIM_VOTES = 2
+
 _URL = "https://api.openai.com/v1/chat/completions"
 
 
@@ -205,32 +208,33 @@ class OpenAIEditorialAssistant:
         )
         return answer if valid else None
 
-    def verify_section(self, product: ProductFacts, data: dict) -> dict | None:
-        """Segunda pasada: cada afirmación técnica de la sección se compara con
-        la ficha; las que no constan se quitan o se reescriben con el dato real."""
+    def check_claims(self, product: ProductFacts, claims: list[str]) -> list[bool] | None:
+        """¿Consta cada afirmación en la ficha? Dos veredictos independientes y
+        solo vale lo que ambos respaldan: con el modelo barato, un juicio por
+        frase es más fiable que pedirle que reescriba."""
+        if not claims:
+            return []
         facts = "\n".join(f"- {f}" for f in product.features) or "- (sin viñetas)"
-        section = json.dumps(
-            {k: data.get(k, []) for k in ("paragraphs", "pros", "cons")}, ensure_ascii=False
+        listing = "\n".join(f"{i}. {text}" for i, text in enumerate(claims, start=1))
+        prompt = (
+            f"Ficha de Amazon.es:\nTítulo: {product.title}\nMarca: {product.brand}\n"
+            f"Características:\n{facts}\n\nFrases escritas sobre este producto:\n{listing}\n\n"
+            "Para cada frase, di si TODO lo que afirma sobre el producto (datos, cifras, funciones, "
+            "comparaciones, valoraciones de calidad como «avanzada» o «estable», historia de la marca) "
+            "consta en la ficha o se deduce directamente de ella. Una opinión sin datos nuevos, como "
+            "que algo abulta más por ser de diadema, se deduce de la ficha. Un adjetivo que exagera o "
+            "interpreta un dato también es una afirmación: «pausas largas» cuando la ficha da 30 minutos "
+            "de uso y 10 de descanso no consta (no dice que sean largas). Una frase que habla de la "
+            "ficha («la ficha no indica…») es false. Ante la duda, false. Responde solo JSON: "
+            "{\"supported\": [true|false, ...]} con un valor por frase, en orden."
         )
-        answer = self._ask(
-            f"Ficha de Amazon.es del producto:\nTítulo: {product.title}\nMarca: {product.brand}\n"
-            f"Características:\n{facts}\n\nSección escrita sobre él (JSON):\n{section}\n\n"
-            "Revisa frase a frase. Cada afirmación técnica (cifras, medidas, autonomía, potencia, "
-            "versiones, compatibilidades, funciones, número de usuarios, uso recomendado, "
-            "comparaciones) tiene que constar en la ficha. Si no consta, quítala; si la ficha da "
-            "otro dato, corrígelo con el de la ficha. No añadas nada nuevo. Ninguna frase puede "
-            "hablar de la ficha («la ficha no indica…», «no se especifica…»): habla del producto o "
-            "quita la frase. Conserva el tono, el formato Markdown y las frases correctas tal cual. "
-            "Responde solo JSON: {\"paragraphs\": [\"...\"], \"pros\": [\"...\"], \"cons\": [\"...\"]}.",
-            effort="medium",
-            writer=True,
-        )
-        if not answer or not all(
-            isinstance(answer.get(k), list) and all(isinstance(x, str) for x in answer[k])
-            for k in ("paragraphs", "pros", "cons")
-        ):
-            return None
-        return {**data, **{k: answer[k] for k in ("paragraphs", "pros", "cons")}}
+        votes = []
+        for _ in range(CLAIM_VOTES):
+            answer = (self._ask(prompt, effort="medium", writer=True) or {}).get("supported")
+            if not isinstance(answer, list) or len(answer) != len(claims):
+                return None
+            votes.append([value is True for value in answer])
+        return [all(column) for column in zip(*votes)]
 
     def rewrite_fragments(self, fragments: list[str], instruction: str) -> list[str] | None:
         numbered = "\n".join(f"{i}. {text}" for i, text in enumerate(fragments, start=1))

@@ -22,7 +22,12 @@ from app.modules.blog_autopublish.domain.article import (
     plain,
 )
 from app.modules.blog_autopublish.domain.editor_doc import ProductAssets, build_document
-from app.modules.blog_autopublish.domain.grounding import ground_section, grounded_text
+from app.modules.blog_autopublish.domain.grounding import (
+    ground_section,
+    grounded_text,
+    keep_supported,
+    section_claims,
+)
 from app.modules.blog_autopublish.domain.matching import (
     article_topic,
     best_candidates,
@@ -326,10 +331,11 @@ class ArticleBuilder:
         data = self._assistant.write_section(article.title, section, chosen)
         if data is None:
             return None
-        # Sin revisión humana: segunda pasada de la IA contra la ficha y, después,
-        # fuera toda frase con cifras que no constan o que habla de la ficha.
+        # Sin revisión humana: la IA juzga cada afirmación contra la ficha y,
+        # además, fuera toda frase con cifras que no constan o que habla de la ficha.
         sources = [chosen.title, *chosen.features]
-        data = ground_section(self._assistant.verify_section(chosen, data) or data, sources)
+        verdicts = self._assistant.check_claims(chosen, section_claims(data))
+        data = ground_section(keep_supported(data, verdicts), sources) if verdicts is not None else None
         if data is None:
             built.notes.append(f"«{chosen.title[:60]}»: su sección no superó la comprobación de datos")
             return None

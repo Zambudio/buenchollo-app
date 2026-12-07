@@ -45,5 +45,7 @@ Opción 3.
 - Un contenedor más (`buenchollo-rembg`, ~1 GB de imagen) y una dependencia nueva (`resvg-py`).
 - Drive necesita un refresh token OAuth con permiso `drive` en el `.env` del NAS.
 - La calidad de los textos de sustitutos depende del modelo barato. Como no hay revisión humana, cada sección
-  reescrita pasa una segunda comprobación de nano contra la ficha y un filtro determinista (cifras que no constan
-  en la ficha y frases sobre «la ficha» fuera). Una afirmación sin cifras que nano no detecte aún puede salir.
+  reescrita pasa una comprobación por afirmación (dos veredictos de nano contra la ficha; solo queda lo que ambos
+  respaldan) y un filtro determinista (cifras que no constan en la ficha y frases sobre «la ficha» fuera). Es
+  conservadora: a veces quita una frase correcta, y una afirmación sin cifras que nano dé por buena dos veces aún
+  puede salir.
