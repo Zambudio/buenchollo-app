@@ -7,6 +7,7 @@ No escribe en la base de datos: eso lo hace `AutopublishService`.
 
 from __future__ import annotations
 
+import re
 import logging
 import uuid
 from dataclasses import dataclass, field, replace
@@ -39,6 +40,7 @@ from app.modules.blog_autopublish.domain.pruning import (
     MIN_PRODUCTS,
     Slot,
     apply_rewrites,
+    drop_tables_mentioning,
     fragments_to_rewrite,
     prune,
     section_markdown,
@@ -97,6 +99,14 @@ class BuiltArticle:
 
 class ArticleBuildError(Exception):
     """La carpeta no tiene un artículo legible."""
+
+
+_TRAILING_BRAND = re.compile(r"\s*[|–—-]\s*BuenChollo(?:\s*Tech)?\s*$", re.I)
+
+
+def clean_seo_title(title: str) -> str:
+    """Sin la marca al final: la web añade « | BuenChollo Tech» a cada título."""
+    return _TRAILING_BRAND.sub("", title.strip())
 
 
 def pick_markdown(files: list[FileRef]) -> FileRef | None:
@@ -161,7 +171,7 @@ class ArticleBuilder:
             "cover_image_alt": (meta.cover_alt or "")[: _LIMITS["cover_image_alt"]] or None,
             "category_id": category_id,
             "tags": meta.tags,
-            "seo_title": (meta.seo_title or "")[: _LIMITS["seo_title"]] or None,
+            "seo_title": clean_seo_title(meta.seo_title or "")[: _LIMITS["seo_title"]] or None,
             "seo_description": (meta.seo_description or "")[: _LIMITS["seo_description"]] or None,
             "canonical_url": None,
             "og_image_url": None,
@@ -351,6 +361,7 @@ class ArticleBuilder:
             meta=replace(article.meta, tags=swap_tag(article.meta.tags, product.name, new.name)),
             blocks=[new if block is product else block for block in article.blocks],
         )
+        article = drop_tables_mentioning(article, [product.name])
         facts_text = "; ".join(chosen.features[:6])
         instruction = (
             f"En el artículo «{article.title}», el producto «{product.name}» se ha sustituido por "

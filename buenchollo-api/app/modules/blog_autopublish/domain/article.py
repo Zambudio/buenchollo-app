@@ -42,6 +42,18 @@ class Paragraph:
     runs: Inline
 
 
+@dataclass(frozen=True)
+class BulletList:
+    items: tuple[Inline, ...]
+
+
+@dataclass(frozen=True)
+class Table:
+    """Tabla del Markdown: la primera fila es la cabecera."""
+
+    rows: tuple[tuple[Inline, ...], ...]
+
+
 @dataclass
 class ProductSection:
     name: str
@@ -56,7 +68,7 @@ class ProductSection:
         return f"{self.name}: {self.reason}" if self.reason else self.name
 
 
-Block = Heading | Paragraph | ProductSection
+Block = Heading | Paragraph | BulletList | Table | ProductSection
 
 
 @dataclass
@@ -194,6 +206,8 @@ def parse_meta(lines: list[str]) -> ArticleMeta:
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s+(.*)$")
 _RULE = re.compile(r"^(?:-{3,}|\*{3,}|_{3,})$")
+_TABLE_ROW = re.compile(r"^\|.*\|$")
+_TABLE_SEPARATOR = re.compile(r"^\|[\s:|-]+\|$")
 
 _PROS_LABELS = {"ventajas", "pros", "lo mejor", "puntos fuertes", "a favor"}
 _CONS_LABELS = {
@@ -207,7 +221,7 @@ CONCLUSION_HEADING = "Conclusión: veredicto BuenChollo Tech"
 
 @dataclass(frozen=True)
 class _Token:
-    kind: str  # "h" | "p" | "li"
+    kind: str  # "h" | "p" | "li" | "row" | "end" (línea en blanco tras una fila: cierra la tabla)
     text: str
     level: int = 0
 
@@ -225,6 +239,13 @@ def _tokenize(lines: list[str]) -> list[_Token]:
         stripped = line.strip()
         if not stripped or _RULE.match(stripped):
             flush()
+            if tokens and tokens[-1].kind == "row":
+                tokens.append(_Token("end", ""))
+            continue
+        if _TABLE_ROW.match(stripped):
+            flush()
+            if not _TABLE_SEPARATOR.match(stripped):
+                tokens.append(_Token("row", stripped))
             continue
         heading = _HEADING.match(stripped)
         if heading:
@@ -300,7 +321,7 @@ def _product(heading: str, tokens: list[_Token]) -> ProductSection:
         if label:
             target = label
             continue
-        if _is_cta(token):
+        if _is_cta(token) or token.kind in ("row", "end"):
             continue
         runs = parse_inline(_strip_trailing_cta(token.text))
         if not runs:
@@ -355,10 +376,50 @@ def parse_article(markdown: str) -> Article:
             if normalize_key(text).startswith(("conclusion", "veredicto")):
                 text = CONCLUSION_HEADING
             blocks.append(Heading(heading.level, text))
-        for token in tokens:
-            if _is_cta(token, in_product=False) or _is_affiliate_disclosure(token):
-                continue
-            runs = parse_inline(token.text)
-            if runs:
-                blocks.append(Paragraph(runs))
+        blocks.extend(_section_blocks(tokens))
     return Article(title=title, meta=meta, blocks=blocks)
+
+
+def _cells(row: str) -> tuple[Inline, ...]:
+    return tuple(parse_inline(cell.strip()) for cell in row.strip().strip("|").split("|"))
+
+
+def _section_blocks(tokens: list[_Token]) -> list[Block]:
+    """Párrafos, listas (ítems seguidos) y tablas (filas seguidas) de una sección."""
+    blocks: list[Block] = []
+    items: list[Inline] = []
+    rows: list[tuple[Inline, ...]] = []
+
+    def flush() -> None:
+        if items:
+            blocks.append(BulletList(tuple(items)))
+            items.clear()
+        if rows:
+            width = len(rows[0])
+            if len(rows) > 1 and width > 1:
+                blocks.append(Table(tuple(r[:width] + ((),) * (width - len(r)) for r in rows)))
+            rows.clear()
+
+    for token in tokens:
+        if token.kind == "end":
+            flush()
+            continue
+        if token.kind == "row":
+            if items:
+                flush()
+            rows.append(_cells(token.text))
+            continue
+        if _is_cta(token, in_product=False) or _is_affiliate_disclosure(token):
+            continue
+        runs = parse_inline(token.text)
+        if not runs:
+            continue
+        if token.kind == "li":
+            if rows:
+                flush()
+            items.append(runs)
+            continue
+        flush()
+        blocks.append(Paragraph(runs))
+    flush()
+    return blocks

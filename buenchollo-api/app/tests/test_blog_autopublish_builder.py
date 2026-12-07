@@ -210,10 +210,18 @@ def _builder(assistant):
 
 
 def _texts(doc):
-    return [
-        "".join(c.get("text", "") for c in node.get("content", []))
-        for node in doc["content"]
-    ]
+    """Texto de cada párrafo y encabezado, también dentro de listas, tablas y recuadros."""
+    texts = []
+
+    def walk(node):
+        if node["type"] in ("paragraph", "heading"):
+            texts.append("".join(c.get("text", "") for c in node.get("content", [])))
+            return
+        for child in node.get("content", []):
+            walk(child)
+
+    walk(doc)
+    return texts
 
 
 def test_articulo_completo_con_sustituto():
@@ -293,3 +301,11 @@ def test_categoria_inexistente_y_sin_ia_queda_en_borrador():
     assert any("Categoría «Oficina» sin equivalente" in m for m in built.missing)
     # Sin IA no hay sustituto y quitar el producto deja menciones sin ajustar.
     assert any("Sin IA" in m for m in built.missing)
+
+
+def test_el_titulo_seo_se_guarda_sin_la_marca():
+    from app.modules.blog_autopublish.application.builder import clean_seo_title
+
+    assert clean_seo_title("Mejores SAI de 2026 | BuenChollo") == "Mejores SAI de 2026"
+    assert clean_seo_title("Mejores SAI – BuenChollo Tech ") == "Mejores SAI"
+    assert clean_seo_title("Mejores SAI de 2026") == "Mejores SAI de 2026"
