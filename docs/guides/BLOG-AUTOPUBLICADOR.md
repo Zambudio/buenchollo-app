@@ -52,7 +52,23 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   (p. ej. «4 × 12 mm» si la ficha dice 4 × 40, «35 horas de batería», «USB-C 3.2») y toda frase que hable de
   «la ficha» o de lo que «no se especifica». Lo mismo vale para las menciones reescritas en el resto del
   artículo. Si la sección se queda sin análisis o sin ventajas, el sustituto se descarta.
-- **Portada**: entre los ficheros `*portada*` (PNG, JPG, WebP o SVG, que se rasteriza), la IA elige una; se sube en WebP.
+- **Portada** (regla del dueño, 2026-12-07): todas las portadas son **fotos realistas** con la estética del blog
+  (escena oscura, luz azul/cian, productos sobre escritorio o escena coherente, 16:9). Nunca una ilustración:
+  - Los `*portada*.svg` se ignoran (ni se descargan). Entre los `*portada*` PNG, JPG o WebP, la IA elige la foto que
+    mejor representa el tema; si ve que todas son ilustraciones, las descarta.
+  - Sin ninguna foto (p. ej. las carpetas «Claude - …», que solo traen SVG), se **genera** una con la API de imágenes
+    de OpenAI (`BLOG_AUTOPUBLISH_COVER_MODEL`, por defecto `gpt-image-2.5-flare`, el más barato de la cuenta:
+    `gpt-image-1-mini` no está disponible en ella). `gpt-5-nano` describe la escena y escribe el **alt** de esa
+    foto, que sustituye al del Markdown. La imagen se pide a 1536 × 1024 con dos portadas publicadas como
+    referencia de estilo (`app/assets/images/blog_cover_refs/`, endpoint de edición) y se recorta a 16:9.
+    **Coste**: unos 0,02-0,03 USD por portada en calidad `medium`, solo en los artículos sin foto.
+  - Si la generación falla, el artículo se queda **en borrador** sin portada y llega el aviso al canal Admin con el
+    motivo (paso que falló, tipo de error y mensaje recortado; nunca la traza ni la clave).
+  - Ese borrador **no se reintenta solo**: la carpeta queda registrada (`needs_review`) y las pasadas siguientes la
+    saltan, así que no se generan más imágenes por ella. Se arregla subiendo una portada en el panel y programando el
+    post, o borrando el post y su fila de `blog_drive_imports` para que la próxima pasada lo importe de nuevo (una
+    generación más).
+  - La portada se sube en WebP (máx. 1600 px de ancho) a `blog-images/autopublish/<slug>/`.
 - **Categoría**: la del Markdown si existe; si no, la IA elige la más parecida (y lo anota).
 - **IA**: el modelo más barato de OpenAI (`gpt-5-nano`) para todo, por decisión del dueño. La descripción del PR del publicador explica la
   calidad de la reescritura de sustitutos con nano, con ejemplos.
@@ -66,6 +82,7 @@ Variables en el `.env` del NAS (ver [`04-configuration.md`](../project/04-config
 | `BLOG_AUTOPUBLISH_ENABLED` | `true` para activar el job |
 | `BLOG_AUTOPUBLISH_AUTHOR_ID` | UUID del perfil que firma (un admin) |
 | `BLOG_AUTOPUBLISH_AI_MODEL` / `BLOG_AUTOPUBLISH_WRITER_MODEL` | `gpt-5-nano` (usa `OPENAI_API_KEY`) |
+| `BLOG_AUTOPUBLISH_COVER_MODEL` / `BLOG_AUTOPUBLISH_COVER_QUALITY` | `gpt-image-2.5-flare` / `medium` (portada generada si no hay foto) |
 | `REMBG_URL` | `http://buenchollo-rembg:7000` |
 | `GOOGLE_DRIVE_CLIENT_ID` / `GOOGLE_DRIVE_CLIENT_SECRET` / `GOOGLE_DRIVE_REFRESH_TOKEN` | OAuth de Drive (abajo) |
 | `BLOG_DRIVE_PENDING_FOLDER_ID` / `BLOG_DRIVE_PUBLISHED_FOLDER_ID` | Carpetas «Sin publicar» y «Publicados» |
@@ -88,7 +105,6 @@ El permiso es `drive` completo, porque hay que leer las carpetas y moverlas entr
   primera petición descarga el modelo (~170 MB) al volumen `rembg-models`. Tarda unos 2 minutos en escuchar tras
   arrancar y unos 25 s por foto en el NAS. La 2.0.89 devuelve 500 en cada petición (FastAPI 0.165.1 con
   OpenTelemetry 1.46.0): antes de subir el tag, pruébalo con un contenedor temporal en la red del compose.
-- Dependencia nueva de la API: `resvg-py` (requiere **rebuild** de la imagen).
 - Migración `20261207120000` (tabla `blog_drive_imports`); se aplica sola al arrancar `buenchollo-api`.
 - Orden: rebuild de `buenchollo-api` y `buenchollo-scheduler`, `up -d buenchollo-rembg`, variables en el `.env`, y
   `BLOG_AUTOPUBLISH_ENABLED=true` al final.

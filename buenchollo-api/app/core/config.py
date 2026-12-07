@@ -257,6 +257,10 @@ class Settings(BaseSettings):
     blog_autopublish_ai_model: str = "gpt-5-nano"
     # Para redactar la sección de un producto sustituto y ajustar menciones.
     blog_autopublish_writer_model: str = "gpt-5-nano"
+    # Portada generada con IA cuando la carpeta no trae ninguna foto: el modelo de
+    # imagen más barato disponible en la cuenta (~0,02-0,03 USD por portada en medium).
+    blog_autopublish_cover_model: str = "gpt-image-2.5-flare"
+    blog_autopublish_cover_quality: str = "medium"
     # Servidor rembg (contenedor buenchollo-rembg en el NAS).
     rembg_url: str = "http://buenchollo-rembg:7000"
     # OAuth de Drive del dueño (cliente «App de escritorio» + refresh token).

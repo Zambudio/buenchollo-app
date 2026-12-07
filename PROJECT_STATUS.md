@@ -3,6 +3,11 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-07 · Portadas del blog siempre fotográficas (item 33, PR pendiente)
+
+- **Datos en producción**: 10 de los 15 artículos programados del 7 al 21-dic llevaban de portada una ilustración (SVG de las carpetas «Claude - …» o renders planos). Se generaron portadas nuevas con `gpt-image-2.5-flare` en el estilo del blog (foto realista, fondo oscuro, luz azul/cian) y se cambió solo `cover_image_url` (y el alt de 6 que describían la ilustración); fechas y texto intactos. Las imágenes antiguas siguen en Storage.
+- **API** (`blog_autopublish`): nunca usa SVG ni ilustraciones de portada. Sin foto en la carpeta, genera una con IA (~0,02-0,03 USD) y su alt; si falla, el artículo se queda en borrador con aviso. Quita `resvg-py`. Detalle en [`BLOG-AUTOPUBLICADOR.md`](docs/guides/BLOG-AUTOPUBLICADOR.md).
+
 ## 2026-12-07 · Publicador del blog: listas, tablas, resumen rápido y veredicto (desplegado)
 
 - **API** (`blog_autopublish`, PR #164, aprobado por Codex en `167fa81`): el importador convierte las listas (anidadas por sangrado) y las tablas del Markdown en `bulletList`/`table`; las filas irregulares se rellenan hasta la más ancha sin perder celdas. «Ventajas» y «A tener en cuenta» salen como listas. Tras la intro añade la tabla «Resumen rápido: nuestra selección» (si hay 2 o más productos con ficha) y los párrafos de la conclusión van en el callout `verdict` (solo párrafos, como exige el editor). El título SEO se guarda sin «| BuenChollo» al final. Las tablas que nombran un producto quitado o sustituido se quitan, y los ítems de listas entran en la reescritura de menciones. Solo afecta a lo que se importe a partir de ahora; sin migraciones ni dependencias.

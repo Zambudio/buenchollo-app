@@ -12,7 +12,7 @@ import logging
 
 import requests
 
-from app.modules.blog_autopublish.domain.ports import AmazonCandidate, ProductFacts
+from app.modules.blog_autopublish.domain.ports import NO_PHOTO, AmazonCandidate, ProductFacts
 from app.modules.blog_autopublish.infrastructure.image_tools import preview_jpeg
 
 logger = logging.getLogger(__name__)
@@ -66,15 +66,21 @@ class OpenAIEditorialAssistant:
             "type": "text",
             "text": (
                 f"Artículo de blog: «{title}». Estas son {len(images)} portadas candidatas, "
-                "numeradas desde 1 en el orden en que aparecen. Elige la que mejor representa "
+                "numeradas desde 1 en el orden en que aparecen. Solo valen fotografías realistas "
+                "(foto de producto o de una escena real); una ilustración, un dibujo vectorial, un "
+                "icono o un gráfico plano no vale. Entre las fotos, elige la que mejor representa "
                 "el tema del artículo a primera vista (producto reconocible, composición limpia, "
-                "sin texto deformado). Responde solo JSON: {\"index\": <número>, \"reason\": \"...\"}."
+                "sin texto deformado). Responde solo JSON: {\"index\": <número, o 0 si ninguna "
+                "es una foto realista>, \"reason\": \"...\"}."
             ),
         }]
         for image in images:
             encoded = base64.b64encode(preview_jpeg(image)).decode()
             content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{encoded}", "detail": "low"}})
-        return self._index(self._ask(content), len(images))
+        answer = self._ask(content)
+        if answer and answer.get("index") == 0:
+            return NO_PHOTO
+        return self._index(answer, len(images))
 
     def choose_product(self, name: str, context: str, candidates: list[AmazonCandidate]) -> int | None:
         listing = "\n".join(f"{i}. ASIN {c.asin}: {c.title}" for i, c in enumerate(candidates, start=1))
