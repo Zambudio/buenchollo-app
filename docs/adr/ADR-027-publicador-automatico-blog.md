@@ -42,7 +42,7 @@ Opción 3.
 
 ## Consecuencias
 
-- Un contenedor más (`buenchollo-rembg`, ~1 GB de imagen) y una dependencia nueva (`resvg-py`).
+- Un contenedor más (`buenchollo-rembg`, ~1 GB de imagen) y una dependencia nueva (`resvg-py`; retirada el 2026-12-07 en #168, cuando las portadas pasaron a ser siempre fotos y dejaron de convertirse SVG).
 - Drive necesita un refresh token OAuth con permiso `drive` en el `.env` del NAS.
 - La calidad de los textos de sustitutos depende del modelo barato. Como no hay revisión humana, cada sección
   reescrita pasa una comprobación por afirmación (dos veredictos de nano contra la ficha; solo queda lo que ambos
