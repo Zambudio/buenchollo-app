@@ -103,6 +103,11 @@ def test_producto_manual_valido():
     validate_document(doc, allowed_affiliate_domains=ALLOWED_DOMAINS)
 
 
+def test_callout_resumen_rapido_valido():
+    doc = _doc({"type": "callout", "attrs": {"variant": "summary"}, "content": [_paragraph("En breve")]})
+    validate_document(doc, allowed_affiliate_domains=ALLOWED_DOMAINS)
+
+
 def test_producto_manual_dominio_no_permitido():
     doc = _doc({
         "type": "productRecommendation",

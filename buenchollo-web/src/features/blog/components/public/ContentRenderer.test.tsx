@@ -70,6 +70,91 @@ describe("ContentRenderer", () => {
     expect(screen.getByText("Cuidado")).toBeInTheDocument();
   });
 
+  it("renderiza listas con estructura y estilo legibles", () => {
+    const doc: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "bulletList",
+          content: [
+            {
+              type: "listItem",
+              content: [{ type: "paragraph", content: [{ type: "text", text: "Ventaja" }] }],
+            },
+          ],
+        },
+        {
+          type: "orderedList",
+          content: [
+            {
+              type: "listItem",
+              content: [{ type: "paragraph", content: [{ type: "text", text: "Paso" }] }],
+            },
+          ],
+        },
+      ],
+    };
+    const { container } = render(<ContentRenderer doc={doc} />);
+    expect(screen.getByText("Ventaja").closest("ul")).toHaveClass("list-disc", "space-y-2");
+    expect(screen.getByText("Paso").closest("ol")).toHaveClass("list-decimal");
+    expect(container.querySelectorAll("li")).toHaveLength(2);
+  });
+
+  it("renderiza tablas semánticas dentro de un contenedor adaptable", () => {
+    const doc: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          content: [
+            {
+              type: "tableRow",
+              content: [
+                {
+                  type: "tableHeader",
+                  content: [{ type: "paragraph", content: [{ type: "text", text: "Modelo" }] }],
+                },
+                {
+                  type: "tableCell",
+                  content: [{ type: "paragraph", content: [{ type: "text", text: "A" }] }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    render(<ContentRenderer doc={doc} />);
+    expect(screen.getByRole("table")).toHaveClass("w-full");
+    const region = screen.getByRole("region", { name: "Tabla del artículo" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toHaveClass("overflow-x-auto");
+    expect(screen.getByRole("columnheader", { name: "Modelo" })).toHaveAttribute("scope", "col");
+    expect(screen.getByRole("cell", { name: "A" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["summary", "Resumen rápido"],
+    ["verdict", "Veredicto"],
+  ])("renderiza el callout %s con su etiqueta visual", (variant, label) => {
+    const doc: JSONContent = {
+      type: "doc",
+      content: [
+        {
+          type: "callout",
+          attrs: { variant },
+          content: [
+            { type: "paragraph", content: [{ type: "text", text: "Contenido destacado" }] },
+          ],
+        },
+      ],
+    };
+    render(<ContentRenderer doc={doc} />);
+    expect(screen.getByRole("note", { name: label })).toBeInTheDocument();
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByText("Contenido destacado")).toBeInTheDocument();
+  });
+
   it.each([
     ["left", "0px", "auto"],
     ["center", "auto", "auto"],

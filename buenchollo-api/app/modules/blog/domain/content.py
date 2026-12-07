@@ -30,7 +30,7 @@ ALLOWED_NODE_TYPES = {
 ALLOWED_MARKS = {"bold", "italic", "underline", "strike", "code", "link", "highlight", "textStyle"}
 
 ALLOWED_HEADING_LEVELS = {2, 3, 4}
-ALLOWED_CALLOUT_VARIANTS = {"info", "tip", "warning", "verdict"}
+ALLOWED_CALLOUT_VARIANTS = {"info", "tip", "warning", "verdict", "summary"}
 ALLOWED_IMAGE_ALIGN = {"left", "center", "right"}
 ALLOWED_IMAGE_WIDTH = {"normal", "full"}
 ALLOWED_LINK_PROTOCOLS = {"http:", "https:"}

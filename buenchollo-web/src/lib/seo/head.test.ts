@@ -54,6 +54,14 @@ describe("head", () => {
   it("withBrand añade la marca una sola vez", () => {
     expect(withBrand("Contacto")).toBe("Contacto | BuenChollo Tech");
     expect(withBrand("Contacto | BuenChollo Tech")).toBe("Contacto | BuenChollo Tech");
+    // Títulos SEO que ya traen la marca (o una forma corta) no la duplican.
+    expect(withBrand("Mejores SAI de 2026 | BuenChollo")).toBe(
+      "Mejores SAI de 2026 | BuenChollo Tech",
+    );
+    expect(withBrand("Mejores SAI - buenchollo tech")).toBe("Mejores SAI | BuenChollo Tech");
+    expect(withBrand("Título | BuenChollo Tech | BuenChollo Tech")).toBe(
+      "Título | BuenChollo Tech",
+    );
   });
 
   it("pageHead publica todas las etiquetas de una página indexable", () => {
@@ -79,6 +87,13 @@ describe("head", () => {
       "@context": "https://schema.org",
       "@graph": [{ "@type": "CollectionPage" }],
     });
+  });
+
+  it("pageHead conserva HTTPS en mayúsculas en canonical y og:url", () => {
+    const url = "HTTPS://buenchollotech.com/blog";
+    const head = pageHead({ title: "Blog", description: "Artículos", path: url });
+    expect(head.links).toEqual([{ rel: "canonical", href: url }]);
+    expect(metaValue(head, "og:url")).toBe(url);
   });
 
   it("pageHead con noindex, imagen propia y sin JSON-LD", () => {

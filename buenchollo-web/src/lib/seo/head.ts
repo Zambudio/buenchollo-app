@@ -39,13 +39,17 @@ export interface PageSeo {
 }
 
 export function absoluteUrl(path: string): string {
-  if (/^https?:\/\//.test(path)) return path;
+  if (/^https?:\/\//i.test(path)) return path;
   return `${SITE_URL}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
-/** «Título | BuenChollo Tech», sin duplicar la marca. */
+/** Añade la marca sin duplicar sufijos repetidos al final. */
+const TRAILING_BRAND = /\s*[|–—-]\s*BuenChollo(?:\s*Tech)?\s*$/i;
+
 export function withBrand(title: string): string {
-  return title.includes(SITE_NAME) ? title : `${title} | ${SITE_NAME}`;
+  let base = title.trim();
+  while (TRAILING_BRAND.test(base)) base = base.replace(TRAILING_BRAND, "").trim();
+  return `${base} | ${SITE_NAME}`;
 }
 
 export function pageHead(seo: PageSeo) {
