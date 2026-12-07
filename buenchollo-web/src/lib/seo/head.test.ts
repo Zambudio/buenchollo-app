@@ -59,6 +59,9 @@ describe("head", () => {
       "Mejores SAI de 2026 | BuenChollo Tech",
     );
     expect(withBrand("Mejores SAI - buenchollo tech")).toBe("Mejores SAI | BuenChollo Tech");
+    expect(withBrand("Título | BuenChollo Tech | BuenChollo Tech")).toBe(
+      "Título | BuenChollo Tech",
+    );
   });
 
   it("pageHead publica todas las etiquetas de una página indexable", () => {

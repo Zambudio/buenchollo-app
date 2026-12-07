@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 _TITLE_MAX = 180
 _EXCERPT_MAX = 500
@@ -181,6 +181,11 @@ class BlogPostCreate(BaseModel):
     og_image_url: str | None = Field(default=None, max_length=_URL_MAX)
     is_featured: bool = False
 
+    @field_validator("canonical_url", mode="before")
+    @classmethod
+    def normalize_canonical_url(cls, value: str | None) -> str | None:
+        return _canonical_url_or_none(value)
+
 
 class BlogPostUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=3, max_length=_TITLE_MAX)
@@ -196,6 +201,24 @@ class BlogPostUpdate(BaseModel):
     canonical_url: str | None = Field(default=None, max_length=_URL_MAX)
     og_image_url: str | None = Field(default=None, max_length=_URL_MAX)
     is_featured: bool | None = None
+
+    @field_validator("canonical_url", mode="before")
+    @classmethod
+    def normalize_canonical_url(cls, value: str | None) -> str | None:
+        return _canonical_url_or_none(value)
+
+
+def _canonical_url_or_none(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    if not normalized:
+        return None
+    if normalized.startswith("/") or normalized.lower().startswith(("http://", "https://")):
+        return normalized
+    # A bare slug is not a valid canonical URL. Treat it as unset so the page
+    # inherits its own URL rather than emitting a broken canonical.
+    return None
 
 
 class SchedulePostRequest(BaseModel):

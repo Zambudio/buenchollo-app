@@ -13,7 +13,7 @@ export function blogPostPath(slug: string): string {
  * que no existe, y Google descartaría el artículo. */
 function canonicalPath(canonical: string | null | undefined, fallback: string): string {
   const value = canonical?.trim();
-  return value && (/^https?:\/\//.test(value) || value.startsWith("/")) ? value : fallback;
+  return value && (/^https?:\/\//i.test(value) || value.startsWith("/")) ? value : fallback;
 }
 
 export function blogPostSeo(post: BlogPostDetail): PageSeo {

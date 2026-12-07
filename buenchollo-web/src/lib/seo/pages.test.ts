@@ -161,6 +161,9 @@ describe("blogPostSeo", () => {
       "/blog/mejores-auriculares",
     );
     expect(blogPostSeo(post({ canonical_url: "/blog/otro" })).path).toBe("/blog/otro");
+    expect(blogPostSeo(post({ canonical_url: "HTTPS://example.com/canonical" })).path).toBe(
+      "HTTPS://example.com/canonical",
+    );
   });
 
   it("usa los campos SEO propios y la organización como autor por defecto", () => {

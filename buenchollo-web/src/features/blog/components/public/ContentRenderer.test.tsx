@@ -124,9 +124,11 @@ describe("ContentRenderer", () => {
         },
       ],
     };
-    const { container } = render(<ContentRenderer doc={doc} />);
-    expect(screen.getByRole("table")).toHaveClass("min-w-[32rem]");
-    expect(container.querySelector(".overflow-x-auto")).toBeInTheDocument();
+    render(<ContentRenderer doc={doc} />);
+    expect(screen.getByRole("table")).toHaveClass("w-full");
+    const region = screen.getByRole("region", { name: "Tabla del artículo" });
+    expect(region).toHaveAttribute("tabindex", "0");
+    expect(region).toHaveClass("overflow-x-auto");
     expect(screen.getByRole("columnheader", { name: "Modelo" })).toHaveAttribute("scope", "col");
     expect(screen.getByRole("cell", { name: "A" })).toBeInTheDocument();
   });

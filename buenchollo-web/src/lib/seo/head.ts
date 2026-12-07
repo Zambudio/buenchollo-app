@@ -43,13 +43,13 @@ export function absoluteUrl(path: string): string {
   return `${SITE_URL}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
-/** «Título | BuenChollo Tech», sin duplicar la marca. */
-/** Marca al final («… | BuenChollo» o «… - BuenChollo Tech») que ya traiga el título. */
+/** Añade la marca sin duplicar sufijos repetidos al final. */
 const TRAILING_BRAND = /\s*[|–—-]\s*BuenChollo(?:\s*Tech)?\s*$/i;
 
 export function withBrand(title: string): string {
-  if (title.includes(SITE_NAME) && !TRAILING_BRAND.test(title)) return title;
-  return `${title.replace(TRAILING_BRAND, "")} | ${SITE_NAME}`;
+  let base = title.trim();
+  while (TRAILING_BRAND.test(base)) base = base.replace(TRAILING_BRAND, "").trim();
+  return `${base} | ${SITE_NAME}`;
 }
 
 export function pageHead(seo: PageSeo) {

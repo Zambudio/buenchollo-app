@@ -172,23 +172,37 @@ function renderNode(node: JSONContent, ctx: RenderCtx): ReactNode {
     }
     case "table":
       return (
-        <div className="overflow-x-auto not-prose my-6 rounded-xl border border-surface-700">
-          <table className="w-full min-w-[32rem] border-collapse text-left text-sm">
-            <tbody>{renderChildren(node.content, ctx)}</tbody>
+        <div
+          className="overflow-x-auto not-prose my-6 rounded-xl border border-surface-700"
+          role="region"
+          aria-label="Tabla del artículo"
+          tabIndex={0}
+        >
+          <table className="w-full border-collapse text-left text-sm">
+            <tbody>
+              {(node.content ?? []).map((row, rowIndex) => (
+                <tr key={rowIndex}>
+                  {(row.content ?? []).map((cell, cellIndex) => (
+                    <Fragment key={cellIndex}>
+                      {cell.type === "tableHeader"
+                        ? renderTableHeader(
+                            cell,
+                            ctx,
+                            rowIndex === 0 ? "col" : cellIndex === 0 ? "row" : "col",
+                          )
+                        : renderNode(cell, ctx)}
+                    </Fragment>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
           </table>
         </div>
       );
     case "tableRow":
       return <tr>{renderChildren(node.content, ctx)}</tr>;
     case "tableHeader":
-      return (
-        <th
-          scope="col"
-          className="border-b border-surface-700 bg-surface-800 px-4 py-3 font-semibold text-foreground"
-        >
-          {renderChildren(node.content, ctx)}
-        </th>
-      );
+      return renderTableHeader(node, ctx, "col");
     case "tableCell":
       return (
         <td className="border-t border-surface-700/70 px-4 py-3 align-top">
@@ -232,6 +246,17 @@ function renderNode(node: JSONContent, ctx: RenderCtx): ReactNode {
     default:
       return null;
   }
+}
+
+function renderTableHeader(node: JSONContent, ctx: RenderCtx, scope: "row" | "col") {
+  return (
+    <th
+      scope={scope}
+      className="border-b border-surface-700 bg-surface-800 px-4 py-3 font-semibold text-foreground"
+    >
+      {renderChildren(node.content, ctx)}
+    </th>
+  );
 }
 
 export function ContentRenderer({
