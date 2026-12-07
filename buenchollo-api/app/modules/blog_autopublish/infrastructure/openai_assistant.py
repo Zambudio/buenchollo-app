@@ -82,7 +82,9 @@ class OpenAIEditorialAssistant:
             "Marca TODOS los resultados que sean exactamente ese modelo (misma marca, mismo "
             "modelo y la variante que describe el artículo), aunque haya varios anuncios del mismo "
             "producto. Decide por marca, modelo y variante: cifras como hojas, litros o vatios "
-            "pueden variar entre anuncios del mismo modelo y no bastan para descartarlo. Rechaza "
+            "pueden variar entre anuncios del mismo modelo y no bastan para descartarlo; el color, "
+            "la correa, el tamaño de caja o la conectividad (GPS/Cellular) tampoco, ni una palabra "
+            "de serie que el nombre omite («Apple Watch 11» es el «Apple Watch Series 11»). Rechaza "
             "otros modelos, variantes distintas (Slim, S, Mini, Pro, otra capacidad), packs con "
             "accesorios, recambios y accesorios. Responde solo JSON: "
             "{\"matches\": [<números>], \"reason\": \"...\"} (lista vacía si ninguno lo es).",
@@ -119,9 +121,11 @@ class OpenAIEditorialAssistant:
             self._ask(
                 f"Artículo «{title}». Su autor propone la categoría «{wanted}», que no existe. "
                 f"Categorías existentes del blog:\n{listing}\n\n"
-                "Elige la que mejor encaja con el tipo de producto del artículo. No elijas la "
+                "Elige la que mejor encaja con el tipo de producto del artículo, con el sentido que "
+                "tiene cada categoría en una tienda de tecnología (p. ej. «Monitores» son pantallas de "
+                "ordenador, no relojes ni pulseras que monitorizan la actividad). No elijas la "
                 "categoría de otro tipo de producto por parecido de palabras; si ninguna encaja de "
-                "verdad, elige la más genérica. Responde solo JSON: "
+                "verdad, elige la más genérica («Accesorios» si existe). Responde solo JSON: "
                 "{\"index\": <número>, \"reason\": \"...\"}."
             ),
             len(options),
