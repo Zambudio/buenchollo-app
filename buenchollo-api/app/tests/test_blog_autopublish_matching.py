@@ -1,6 +1,6 @@
 """Emparejado de productos con Amazon, categorías y poda de productos retirados."""
 
-from app.modules.blog_autopublish.domain.article import Paragraph, parse_article, plain
+from app.modules.blog_autopublish.domain.article import BulletList, Paragraph, Table, parse_article, plain
 from app.modules.blog_autopublish.domain.matching import (
     article_topic,
     best_candidates,
@@ -167,3 +167,100 @@ def test_mencion_por_codigo_del_producto_cambiado():
     )
     assert mentions("la **Anker 20000mAh 87W** es la apuesta más razonable", terms, None)
     assert not mentions("la **Anker Zolo** es la apuesta más razonable", terms, None)
+
+
+WITH_LIST_AND_TABLE = """# Mejores SAI
+
+Intro.
+
+## Cómo elegir
+
+- El **APC BR1600SI** es el más completo.
+- Mira siempre los vatios reales.
+
+| Modelo | Potencia |
+|---|---|
+| APC BR1600SI | 960 W |
+| Eaton 5E | 900 W |
+
+| Uso | Potencia mínima |
+|---|---|
+| Router y NAS | 300 W |
+| PC gaming | 900 W |
+
+### APC BR1600SI: el más completo
+
+Texto.
+
+**Ventajas:**
+
+- Onda pura.
+
+### Eaton 5E: el más barato
+
+Texto.
+
+**Ventajas:**
+
+- Barato.
+
+### CyberPower CP1500: para gaming
+
+Texto.
+
+**Ventajas:**
+
+- Pantalla.
+"""
+
+
+def test_quitar_un_producto_quita_las_tablas_que_lo_nombran_y_marca_sus_items_de_lista():
+    article = prune(parse_article(WITH_LIST_AND_TABLE), ["APC BR1600SI"])
+    tables = [b for b in article.blocks if isinstance(b, Table)]
+    assert len(tables) == 1 and plain(tables[0].rows[0][0]) == "Uso"
+    slots = fragments_to_rewrite(article, ["APC BR1600SI"], 3)
+    assert [(s.kind, s.item) for s, _ in slots] == [("list", 0)]
+
+
+def test_un_item_de_lista_reescrito_o_vaciado():
+    article = prune(parse_article(WITH_LIST_AND_TABLE), ["APC BR1600SI"])
+    slot, _ = fragments_to_rewrite(article, ["APC BR1600SI"], 3)[0]
+    rewritten = apply_rewrites(article, [(slot, "El **Eaton 5E** es el más barato.")])
+    lists = [b for b in rewritten.blocks if isinstance(b, BulletList)]
+    assert [plain(i) for i in lists[0].items] == ["El Eaton 5E es el más barato.", "Mira siempre los vatios reales."]
+    emptied = apply_rewrites(article, [(slot, "")])
+    lists = [b for b in emptied.blocks if isinstance(b, BulletList)]
+    assert [plain(i) for i in lists[0].items] == ["Mira siempre los vatios reales."]
+
+
+def test_vaciar_un_item_padre_conserva_sus_subitems_y_el_anidado():
+    md = """# T
+
+## S
+
+- El **APC BR1600SI** como base:
+  - Onda pura.
+- Mira los vatios.
+
+### APC BR1600SI: el más completo
+
+Texto.
+
+### Eaton 5E: el más barato
+
+Texto.
+
+### CyberPower CP1500: para gaming
+
+Texto.
+"""
+    article = prune(parse_article(md), ["APC BR1600SI"])
+    slots = fragments_to_rewrite(article, ["APC BR1600SI"], 3)
+    assert [(s.kind, s.item) for s, _ in slots] == [("list", 0)]
+    emptied = apply_rewrites(article, [(slots[0][0], "")])
+    lst = next(b for b in emptied.blocks if isinstance(b, BulletList))
+    assert [plain(i) for i in lst.items] == ["Onda pura.", "Mira los vatios."]
+    assert lst.depths == (1, 0)
+    rewritten = apply_rewrites(article, [(slots[0][0], "El **Eaton 5E** como base:")])
+    lst = next(b for b in rewritten.blocks if isinstance(b, BulletList))
+    assert lst.depths == (0, 1, 0)
