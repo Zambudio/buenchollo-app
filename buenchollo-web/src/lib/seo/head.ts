@@ -39,7 +39,7 @@ export interface PageSeo {
 }
 
 export function absoluteUrl(path: string): string {
-  if (/^https?:\/\//.test(path)) return path;
+  if (/^https?:\/\//i.test(path)) return path;
   return `${SITE_URL}${path.startsWith("/") ? path : `/${path}`}`;
 }
 

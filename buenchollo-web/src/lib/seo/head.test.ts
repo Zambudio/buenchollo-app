@@ -89,6 +89,13 @@ describe("head", () => {
     });
   });
 
+  it("pageHead conserva HTTPS en mayúsculas en canonical y og:url", () => {
+    const url = "HTTPS://buenchollotech.com/blog";
+    const head = pageHead({ title: "Blog", description: "Artículos", path: url });
+    expect(head.links).toEqual([{ rel: "canonical", href: url }]);
+    expect(metaValue(head, "og:url")).toBe(url);
+  });
+
   it("pageHead con noindex, imagen propia y sin JSON-LD", () => {
     const head = pageHead({
       title: "X",
