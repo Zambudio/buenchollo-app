@@ -62,7 +62,12 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
     foto, que sustituye al del Markdown. La imagen se pide a 1536 × 1024 con dos portadas publicadas como
     referencia de estilo (`app/assets/images/blog_cover_refs/`, endpoint de edición) y se recorta a 16:9.
     **Coste**: unos 0,02-0,03 USD por portada en calidad `medium`, solo en los artículos sin foto.
-  - Si la generación falla, el artículo se queda **en borrador** sin portada y llega el aviso al canal Admin.
+  - Si la generación falla, el artículo se queda **en borrador** sin portada y llega el aviso al canal Admin con el
+    motivo (paso que falló, tipo de error y mensaje recortado; nunca la traza ni la clave).
+  - Ese borrador **no se reintenta solo**: la carpeta queda registrada (`needs_review`) y las pasadas siguientes la
+    saltan, así que no se generan más imágenes por ella. Se arregla subiendo una portada en el panel y programando el
+    post, o borrando el post y su fila de `blog_drive_imports` para que la próxima pasada lo importe de nuevo (una
+    generación más).
   - La portada se sube en WebP (máx. 1600 px de ancho) a `blog-images/autopublish/<slug>/`.
 - **Categoría**: la del Markdown si existe; si no, la IA elige la más parecida (y lo anota).
 - **IA**: el modelo más barato de OpenAI (`gpt-5-nano`) para todo, por decisión del dueño. La descripción del PR del publicador explica la

@@ -52,6 +52,7 @@ from app.modules.blog_autopublish.domain.ports import (
     ArticleSource,
     NO_PHOTO,
     BackgroundRemover,
+    CoverGenerationError,
     CoverGenerator,
     EditorialAssistant,
     FileRef,
@@ -231,9 +232,13 @@ class ArticleBuilder:
                 built.notes.append(f"Portada elegida con IA: {candidates[index].name}")
             return self._upload_cover(slug, images[index]), None
 
-        generated = self._covers.generate(article.title, self._cover_context(article)) if self._covers else None
-        if generated is None:
-            built.missing.append("La carpeta no trae ninguna foto de portada y no se pudo generar una")
+        if self._covers is None:
+            built.missing.append("La carpeta no trae ninguna foto de portada y no hay generador (falta OPENAI_API_KEY)")
+            return None, None
+        try:
+            generated = self._covers.generate(article.title, self._cover_context(article))
+        except CoverGenerationError as exc:
+            built.missing.append(f"La carpeta no trae ninguna foto de portada y no se pudo generar una: {exc}")
             return None, None
         built.notes.append("Portada generada con IA (la carpeta no traía ninguna foto)")
         return self._upload_cover(slug, generated.image), generated.alt

@@ -1,15 +1,18 @@
 """Portadas del publicador: solo fotos; sin foto en la carpeta se genera una con
 IA y, si eso falla, el artículo se queda en borrador. Sin OpenAI real."""
 
+import asyncio
 import base64
 import io
 import json
+import logging
+from datetime import datetime, timezone
 
 import pytest
 from PIL import Image
 
 from app.modules.blog_autopublish.application.builder import ArticleBuilder, cover_files
-from app.modules.blog_autopublish.domain.ports import NO_PHOTO, FileRef, GeneratedCover
+from app.modules.blog_autopublish.domain.ports import NO_PHOTO, CoverGenerationError, FileRef, GeneratedCover
 from app.modules.blog_autopublish.infrastructure import openai_cover_generator
 from app.modules.blog_autopublish.infrastructure.image_tools import crop_to_cover
 from app.modules.blog_autopublish.infrastructure.openai_assistant import OpenAIEditorialAssistant
@@ -53,6 +56,8 @@ class FakeCovers:
 
     def generate(self, title, context):
         self.calls.append((title, context))
+        if self.result is None:
+            raise CoverGenerationError("la API de imágenes no la generó (HTTPError: 400)")
         return self.result
 
 
@@ -108,13 +113,18 @@ def test_si_la_ia_ve_que_todas_son_ilustraciones_se_genera_una_foto():
     assert any("son ilustraciones" in n for n in built.notes)
 
 
-@pytest.mark.parametrize("covers", [FakeCovers(None), None], ids=["falla la generacion", "sin generador"])
-def test_sin_foto_y_sin_portada_generada_queda_en_borrador(covers):
+@pytest.mark.parametrize(
+    ("covers", "reason"),
+    [(FakeCovers(None), "no se pudo generar una: la API de imágenes no la generó"), (None, "no hay generador")],
+    ids=["falla la generacion", "sin generador"],
+)
+def test_sin_foto_y_sin_portada_generada_queda_en_borrador_con_el_motivo(covers, reason):
     built, store = _build(FolderSource({"portada-opcion-1.svg": SVG}), FakeAssistant(), covers)
 
     assert not built.complete
     assert built.fields["cover_image_url"] is None
-    assert any("no se pudo generar" in m for m in built.missing)
+    # El motivo va en `missing`, que es lo que manda el AdminAlert del servicio.
+    assert any(reason in m for m in built.missing), built.missing
     assert not any("portada" in path for path, _ in store.uploads)
 
 
@@ -177,15 +187,100 @@ def test_generador_describe_la_escena_y_pinta_con_referencias(monkeypatch):
     assert len(kwargs["files"]) == 2, "dos portadas del blog como referencia de estilo"
 
 
-@pytest.mark.parametrize("failing", ["chat", "image"])
-def test_generador_devuelve_none_si_algo_falla(monkeypatch, failing):
+@pytest.mark.parametrize(
+    ("failing", "step"),
+    [("chat", "la IA no describió la escena"), ("empty", "la IA no describió la escena"),
+     ("image", "la API de imágenes no la generó")],
+)
+def test_generador_lanza_el_motivo_si_algo_falla(monkeypatch, failing, step):
     def fake_post(url, **kwargs):
         if url.endswith("/chat/completions"):
-            return FakeResponse({}, 500) if failing == "chat" else _chat({"subject": "s", "alt": "a"})
+            if failing == "chat":
+                return FakeResponse({}, 500)
+            return _chat({"subject": "", "alt": ""} if failing == "empty" else {"subject": "s", "alt": "a"})
         return FakeResponse({}, 400)
 
     monkeypatch.setattr(openai_cover_generator.requests, "post", fake_post)
-    assert OpenAICoverGenerator("sk-test", "m", "t").generate("Destructoras", "") is None
+    with pytest.raises(CoverGenerationError, match=step):
+        OpenAICoverGenerator("sk-test", "m", "t").generate("Destructoras", "")
+
+
+SECRET = "sk-proj-SECRETO123"
+
+
+class LeakyError(Exception):
+    """Una excepción HTTP cuyo texto arrastra la petición (cabecera con la clave)."""
+
+
+def test_la_clave_nunca_aparece_en_logs_ni_en_el_motivo(monkeypatch, caplog):
+    def fake_post(url, **kwargs):
+        raise LeakyError(f"fallo enviando Authorization: {kwargs['headers']['Authorization']}")
+
+    monkeypatch.setattr(openai_cover_generator.requests, "post", fake_post)
+    caplog.set_level(logging.DEBUG)
+    with pytest.raises(CoverGenerationError) as error:
+        OpenAICoverGenerator(SECRET, "m", "t").generate("Destructoras", "")
+
+    assert SECRET not in str(error.value)
+    assert "LeakyError" in str(error.value)
+    assert caplog.records, "el fallo se registra"
+    for record in caplog.records:
+        assert SECRET not in record.getMessage()
+        assert record.exc_info is None, "sin traza completa en el log"
+    assert error.value.__cause__ is None and error.value.__suppress_context__
+
+
+# ── la carpeta que se quedó en borrador no se vuelve a importar ───────────────
+
+
+class FakeImports:
+    def __init__(self, known):
+        self.known = set(known)
+        self.session = self
+
+    async def scheduled_between(self, start, end):
+        return False
+
+    async def known_folder_ids(self):
+        return self.known
+
+    async def commit(self):
+        pass
+
+
+class FakeService:
+    def __init__(self, known):
+        self.imports = FakeImports(known)
+        self.imported = []
+
+    async def sync_published(self):
+        return 0
+
+    async def import_folder(self, folder, publish_at):
+        from app.modules.blog_autopublish.application.service import ImportResult
+
+        self.imported.append(folder.id)
+        return ImportResult(folder, "scheduled")
+
+
+def test_un_borrador_por_fallo_de_portada_no_se_reintenta_en_la_siguiente_pasada(monkeypatch):
+    """La carpeta queda registrada (`needs_review`) y el job la salta: no se
+    generan más portadas por ella; se corrige a mano en el panel (guía)."""
+    from app.modules.blog_autopublish.application import job
+    from app.modules.blog_autopublish.domain.ports import FolderRef
+
+    monkeypatch.setattr(job, "publishes_today", lambda day, pending: True)
+    failed = FolderRef("sin-portada", "Claude - Cámaras", datetime(2026, 12, 1, tzinfo=timezone.utc))
+    other = FolderRef("otra", "[ChatGPT] - Ratones", datetime(2026, 12, 2, tzinfo=timezone.utc))
+
+    class Source:
+        def list_pending_folders(self):
+            return [failed, other]
+
+    service = FakeService(known={"sin-portada"})
+    asyncio.run(job.run_cycle(service, Source(), datetime(2026, 12, 8, 9, 0, tzinfo=timezone.utc)))
+
+    assert service.imported == ["otra"]
 
 
 def test_elegir_portada_devuelve_no_photo_si_la_ia_responde_0(monkeypatch):

@@ -83,11 +83,15 @@ class GeneratedCover:
     alt: str
 
 
+class CoverGenerationError(Exception):
+    """No se pudo generar la portada; el mensaje es el motivo, sin secretos."""
+
+
 class CoverGenerator(Protocol):
     """Portada fotográfica generada con IA cuando la carpeta no trae ninguna foto."""
 
-    def generate(self, title: str, context: str) -> GeneratedCover | None:
-        """`None` si no se pudo generar."""
+    def generate(self, title: str, context: str) -> GeneratedCover:
+        """Lanza `CoverGenerationError` si no se pudo generar."""
         ...
 
 
