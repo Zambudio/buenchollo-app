@@ -156,6 +156,13 @@ describe("blogPostSeo", () => {
     expect(seo.extraMeta).toContainEqual({ property: "article:section", content: "Guías" });
   });
 
+  it("un canonical que es solo un slug se ignora y se usa la URL del artículo", () => {
+    expect(blogPostSeo(post({ canonical_url: "mejores-auriculares-2026" })).path).toBe(
+      "/blog/mejores-auriculares",
+    );
+    expect(blogPostSeo(post({ canonical_url: "/blog/otro" })).path).toBe("/blog/otro");
+  });
+
   it("usa los campos SEO propios y la organización como autor por defecto", () => {
     const seo = blogPostSeo(
       post({

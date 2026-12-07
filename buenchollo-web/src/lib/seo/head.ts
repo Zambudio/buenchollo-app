@@ -44,8 +44,12 @@ export function absoluteUrl(path: string): string {
 }
 
 /** «Título | BuenChollo Tech», sin duplicar la marca. */
+/** Marca al final («… | BuenChollo» o «… - BuenChollo Tech») que ya traiga el título. */
+const TRAILING_BRAND = /\s*[|–—-]\s*BuenChollo(?:\s*Tech)?\s*$/i;
+
 export function withBrand(title: string): string {
-  return title.includes(SITE_NAME) ? title : `${title} | ${SITE_NAME}`;
+  if (title.includes(SITE_NAME) && !TRAILING_BRAND.test(title)) return title;
+  return `${title.replace(TRAILING_BRAND, "")} | ${SITE_NAME}`;
 }
 
 export function pageHead(seo: PageSeo) {

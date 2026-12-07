@@ -13,6 +13,7 @@ const CALLOUT_STYLES: Record<string, { border: string; label: string }> = {
   tip: { border: "#4ade80", label: "Consejo" },
   warning: { border: "#f87171", label: "Advertencia" },
   verdict: { border: "#a78bfa", label: "Veredicto" },
+  summary: { border: "#22d3ee", label: "Resumen rápido" },
 };
 
 function renderMarks(text: string, marks: JSONContent["marks"], key: string): ReactNode {
@@ -115,11 +116,19 @@ function renderNode(node: JSONContent, ctx: RenderCtx): ReactNode {
       return <Tag id={id}>{renderChildren(node.content, ctx)}</Tag>;
     }
     case "bulletList":
-      return <ul>{renderChildren(node.content, ctx)}</ul>;
+      return (
+        <ul className="my-5 list-disc space-y-2 pl-6 marker:text-cyan-glow">
+          {renderChildren(node.content, ctx)}
+        </ul>
+      );
     case "orderedList":
-      return <ol>{renderChildren(node.content, ctx)}</ol>;
+      return (
+        <ol className="my-5 list-decimal space-y-2 pl-6 marker:font-semibold marker:text-cyan-glow">
+          {renderChildren(node.content, ctx)}
+        </ol>
+      );
     case "listItem":
-      return <li>{renderChildren(node.content, ctx)}</li>;
+      return <li className="pl-1 leading-relaxed">{renderChildren(node.content, ctx)}</li>;
     case "taskList":
       return <ul className="not-prose list-none pl-0">{renderChildren(node.content, ctx)}</ul>;
     case "taskItem":
@@ -163,8 +172,8 @@ function renderNode(node: JSONContent, ctx: RenderCtx): ReactNode {
     }
     case "table":
       return (
-        <div className="overflow-x-auto not-prose my-4">
-          <table className="w-full border-collapse border border-surface-700 text-sm">
+        <div className="overflow-x-auto not-prose my-6 rounded-xl border border-surface-700">
+          <table className="w-full min-w-[32rem] border-collapse text-left text-sm">
             <tbody>{renderChildren(node.content, ctx)}</tbody>
           </table>
         </div>
@@ -173,13 +182,16 @@ function renderNode(node: JSONContent, ctx: RenderCtx): ReactNode {
       return <tr>{renderChildren(node.content, ctx)}</tr>;
     case "tableHeader":
       return (
-        <th className="border border-surface-700 px-2 py-1.5 bg-surface-800 text-left">
+        <th
+          scope="col"
+          className="border-b border-surface-700 bg-surface-800 px-4 py-3 font-semibold text-foreground"
+        >
           {renderChildren(node.content, ctx)}
         </th>
       );
     case "tableCell":
       return (
-        <td className="border border-surface-700 px-2 py-1.5">
+        <td className="border-t border-surface-700/70 px-4 py-3 align-top">
           {renderChildren(node.content, ctx)}
         </td>
       );
@@ -188,7 +200,7 @@ function renderNode(node: JSONContent, ctx: RenderCtx): ReactNode {
       const style = CALLOUT_STYLES[variant] ?? CALLOUT_STYLES.info;
       return (
         <div
-          className="not-prose my-4 border-l-4 rounded-r px-4 py-3 bg-surface-800/60"
+          className={`not-prose my-6 rounded-xl border px-5 py-4 ${variant === "verdict" ? "bg-violet-500/10 shadow-sm" : variant === "tip" ? "bg-emerald-500/10" : variant === "warning" ? "bg-rose-500/10" : "bg-cyan-500/10"}`}
           style={{ borderColor: style!.border }}
           role="note"
           aria-label={style!.label}
