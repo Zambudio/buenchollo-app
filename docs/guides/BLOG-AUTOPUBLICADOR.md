@@ -29,14 +29,21 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   Lee la ficha de metadatos (título y descripción SEO, slug, extracto, categoría, tags, alt de portada, destacado),
   el `# Título`, las secciones `##` → H3 y cada producto `###` con «Ventajas» → H4. No publica las líneas de
   «Comprobar precio», los marcadores de afiliado, el aviso de afiliados (la web ya lo pone) ni nada desde
-  «## Recursos gráficos». La conclusión pasa a «Conclusión: veredicto BuenChollo Tech».
+  «## Recursos gráficos». La conclusión pasa a «Conclusión: veredicto BuenChollo Tech». Sus párrafos van en el
+  recuadro «Veredicto» (`callout`, solo párrafos: una lista o tabla de la conclusión va detrás). Las listas y tablas
+  del Markdown salen como listas y tablas del editor (las listas sangradas, anidadas; las filas de una tabla
+  se igualan a la más ancha sin perder celdas), y las «Ventajas» y «A tener en cuenta» de cada producto, como
+  listas. Tras la intro se añade «Resumen rápido: nuestra selección», una tabla «Modelo / Por qué elegirlo» con los
+  productos que tienen ficha (si son al menos 2). El título SEO se guarda sin «| BuenChollo» al final: la web ya lo
+  añade.
 - **Productos**: búsqueda en Amazon (Creators API). Solo se acepta un anuncio cuyo título nombra la marca y el código
   de modelo, sin packs ni recambios, preferiblemente con stock. Si hay duda, decide la IA. Foto: la de Amazon, sin
   fondo (rembg, modelo `isnet-general-use`), centrada en un lienzo PNG transparente de 600 × 600, igual para todas. Bajo la foto, la ficha «Producto manual» con el enlace
   largo `https://www.amazon.es/dp/<ASIN>?tag=<tag>` y el botón «Ver en Amazon».
 - **Producto que no está en Amazon.es**: se busca un **sustituto** del mismo tipo y papel en la comparativa. La IA
   reescribe su sección (H4, análisis, ventajas y «a tener en cuenta») solo con datos de su ficha, y ajusta sus
-  menciones en el resto del texto. Si no hay sustituto, se quita el producto y sus menciones. Con menos de 2
+  menciones en el resto del texto. Si no hay sustituto, se quita el producto y sus menciones. Una tabla del Markdown que
+  nombra un producto quitado o sustituido se quita entera (la IA no reescribe celdas). Con menos de 2
   productos válidos, el artículo se queda en borrador. Todo queda anotado en `notes` del registro.
 - **Comprobación de datos** (no hay revisión humana): tras reescribir, la sección se parte en afirmaciones (cada
   frase de los párrafos y cada ventaja o contra) y `gpt-5-nano` juzga dos veces, por separado, si cada una consta

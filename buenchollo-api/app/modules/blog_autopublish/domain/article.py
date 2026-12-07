@@ -42,6 +42,25 @@ class Paragraph:
     runs: Inline
 
 
+@dataclass(frozen=True)
+class BulletList:
+    """Ítems en orden; `depths[i]` es el nivel de anidado del ítem i (0 = raíz).
+    Sin `depths`, todos en la raíz."""
+
+    items: tuple[Inline, ...]
+    depths: tuple[int, ...] = ()
+
+    def depth(self, index: int) -> int:
+        return self.depths[index] if index < len(self.depths) else 0
+
+
+@dataclass(frozen=True)
+class Table:
+    """Tabla del Markdown: la primera fila es la cabecera."""
+
+    rows: tuple[tuple[Inline, ...], ...]
+
+
 @dataclass
 class ProductSection:
     name: str
@@ -56,7 +75,7 @@ class ProductSection:
         return f"{self.name}: {self.reason}" if self.reason else self.name
 
 
-Block = Heading | Paragraph | ProductSection
+Block = Heading | Paragraph | BulletList | Table | ProductSection
 
 
 @dataclass
@@ -194,6 +213,8 @@ def parse_meta(lines: list[str]) -> ArticleMeta:
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _LIST_ITEM = re.compile(r"^(?:[-*+]|\d+[.)])\s+(.*)$")
 _RULE = re.compile(r"^(?:-{3,}|\*{3,}|_{3,})$")
+_TABLE_ROW = re.compile(r"^\|.*\|$")
+_TABLE_SEPARATOR = re.compile(r"^\|[\s:|-]+\|$")
 
 _PROS_LABELS = {"ventajas", "pros", "lo mejor", "puntos fuertes", "a favor"}
 _CONS_LABELS = {
@@ -207,9 +228,9 @@ CONCLUSION_HEADING = "Conclusión: veredicto BuenChollo Tech"
 
 @dataclass(frozen=True)
 class _Token:
-    kind: str  # "h" | "p" | "li"
+    kind: str  # "h" | "p" | "li" | "row" | "end" (línea en blanco tras una fila: cierra la tabla)
     text: str
-    level: int = 0
+    level: int = 0  # "h": nivel del encabezado; "li": sangrado en espacios
 
 
 def _tokenize(lines: list[str]) -> list[_Token]:
@@ -225,6 +246,13 @@ def _tokenize(lines: list[str]) -> list[_Token]:
         stripped = line.strip()
         if not stripped or _RULE.match(stripped):
             flush()
+            if tokens and tokens[-1].kind == "row":
+                tokens.append(_Token("end", ""))
+            continue
+        if _TABLE_ROW.match(stripped):
+            flush()
+            if not _TABLE_SEPARATOR.match(stripped):
+                tokens.append(_Token("row", stripped))
             continue
         heading = _HEADING.match(stripped)
         if heading:
@@ -234,7 +262,8 @@ def _tokenize(lines: list[str]) -> list[_Token]:
         item = _LIST_ITEM.match(stripped)
         if item:
             flush()
-            tokens.append(_Token("li", item.group(1)))
+            indent = line.expandtabs(4)
+            tokens.append(_Token("li", item.group(1), len(indent) - len(indent.lstrip())))
             continue
         buffer.append(stripped)
     flush()
@@ -300,7 +329,7 @@ def _product(heading: str, tokens: list[_Token]) -> ProductSection:
         if label:
             target = label
             continue
-        if _is_cta(token):
+        if _is_cta(token) or token.kind in ("row", "end"):
             continue
         runs = parse_inline(_strip_trailing_cta(token.text))
         if not runs:
@@ -355,10 +384,62 @@ def parse_article(markdown: str) -> Article:
             if normalize_key(text).startswith(("conclusion", "veredicto")):
                 text = CONCLUSION_HEADING
             blocks.append(Heading(heading.level, text))
-        for token in tokens:
-            if _is_cta(token, in_product=False) or _is_affiliate_disclosure(token):
-                continue
-            runs = parse_inline(token.text)
-            if runs:
-                blocks.append(Paragraph(runs))
+        blocks.extend(_section_blocks(tokens))
     return Article(title=title, meta=meta, blocks=blocks)
+
+
+def _cells(row: str) -> tuple[Inline, ...]:
+    return tuple(parse_inline(cell.strip()) for cell in row.strip().strip("|").split("|"))
+
+
+def _section_blocks(tokens: list[_Token]) -> list[Block]:
+    """Párrafos, listas (ítems seguidos) y tablas (filas seguidas) de una sección."""
+    blocks: list[Block] = []
+    items: list[Inline] = []
+    depths: list[int] = []
+    indents: list[int] = []  # sangrado de cada nivel abierto de la lista
+    rows: list[tuple[Inline, ...]] = []
+
+    def flush() -> None:
+        if items:
+            blocks.append(BulletList(tuple(items), tuple(depths)))
+            items.clear()
+            depths.clear()
+            indents.clear()
+        if rows:
+            # Todas las filas a la anchura de la más ancha: nunca se pierde una celda.
+            width = max(len(r) for r in rows)
+            blocks.append(Table(tuple(r + ((),) * (width - len(r)) for r in rows)))
+            rows.clear()
+
+    def item_depth(indent: int) -> int:
+        while indents and indent < indents[-1]:
+            indents.pop()
+        if not indents or indent > indents[-1]:
+            indents.append(indent)
+        return len(indents) - 1
+
+    for token in tokens:
+        if token.kind == "end":
+            flush()
+            continue
+        if token.kind == "row":
+            if items:
+                flush()
+            rows.append(_cells(token.text))
+            continue
+        if _is_cta(token, in_product=False) or _is_affiliate_disclosure(token):
+            continue
+        runs = parse_inline(token.text)
+        if not runs:
+            continue
+        if token.kind == "li":
+            if rows:
+                flush()
+            items.append(runs)
+            depths.append(item_depth(token.level))
+            continue
+        flush()
+        blocks.append(Paragraph(runs))
+    flush()
+    return blocks
