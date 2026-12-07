@@ -68,16 +68,17 @@ class DriveImportRepository:
     async def claim_move(self, record_id: str, status: str) -> bool:
         """Reserva el movimiento a «Publicados» de una fila que sigue en el
         estado leído (o cuya reserva caducó): solo la pasada que la obtiene
-        mueve la carpeta. Se confirma enseguida para que la otra lo vea."""
-        stale = datetime.now(timezone.utc) - CLAIM_TTL
+        mueve la carpeta. Una reserva `moving` vigente nunca se quita: solo se
+        reclama pasado `CLAIM_TTL` (con el reloj de la BD, dentro del UPDATE).
+        Se confirma enseguida para que la otra pasada lo vea."""
+        expired_move = and_(
+            BlogDriveImport.status == "moving", BlogDriveImport.updated_at < func.now() - CLAIM_TTL
+        )
         stmt = (
             update(BlogDriveImport)
             .where(
                 BlogDriveImport.id == record_id,
-                or_(
-                    BlogDriveImport.status == status,
-                    and_(BlogDriveImport.status == "moving", BlogDriveImport.updated_at < stale),
-                ),
+                expired_move if status == "moving" else or_(BlogDriveImport.status == status, expired_move),
             )
             .values(status="moving", updated_at=func.now())
             .returning(BlogDriveImport.id)

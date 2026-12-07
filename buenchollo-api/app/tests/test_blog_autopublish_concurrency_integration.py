@@ -13,12 +13,12 @@ de integración del CI, nunca contra Supabase.
 import asyncio
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import get_settings
@@ -170,16 +170,22 @@ async def test_si_falla_se_libera_la_reserva_y_se_reintenta(engine, ctx):
     assert await _count(engine, BlogDriveImport, BlogDriveImport.drive_folder_id, tag) == 1
 
 
-async def _published_import(engine, tag, user_id, name="mesh"):
+async def _published_import(engine, tag, user_id, name="mesh", status="scheduled", age=None):
     async with AsyncSession(engine, expire_on_commit=False) as session:
         post = BlogPost(title="Publicado", slug=f"it-{tag}-{name}", status="published", author_id=user_id,
                         published_at=NOW)
         session.add(post)
         await session.flush()
-        record = BlogDriveImport(drive_folder_id=f"it-{tag}-{name}", folder_name=name, status="scheduled",
+        record = BlogDriveImport(drive_folder_id=f"it-{tag}-{name}", folder_name=name, status=status,
                                  post_id=post.id, scheduled_for=NOW)
         session.add(record)
         await session.commit()
+        if age is not None:
+            await session.execute(
+                update(BlogDriveImport).where(BlogDriveImport.id == record.id)
+                .values(updated_at=func.now() - age)
+            )
+            await session.commit()
         return record.id
 
 
@@ -228,6 +234,26 @@ async def test_si_falla_el_movimiento_vuelve_a_su_estado_y_se_reintenta(engine, 
     assert (await _status(engine, record_id)).status == "scheduled"
 
     mover = _Mover()
+    assert await _sync(engine, mover, user_id) == 1
+    assert mover.moved == [f"it-{tag}-mesh"]
+    assert (await _status(engine, record_id)).status == "published"
+
+
+async def test_una_reserva_moving_vigente_no_se_roba(engine, ctx):
+    tag, user_id = ctx
+    record_id = await _published_import(engine, tag, user_id, status="moving", age=timedelta(minutes=5))
+    mover = _Mover()
+
+    assert await _sync(engine, mover, user_id) == 0
+    assert mover.moved == []
+    assert (await _status(engine, record_id)).status == "moving"
+
+
+async def test_una_reserva_moving_caducada_se_recupera(engine, ctx):
+    tag, user_id = ctx
+    record_id = await _published_import(engine, tag, user_id, status="moving", age=timedelta(hours=3))
+    mover = _Mover()
+
     assert await _sync(engine, mover, user_id) == 1
     assert mover.moved == [f"it-{tag}-mesh"]
     assert (await _status(engine, record_id)).status == "published"
