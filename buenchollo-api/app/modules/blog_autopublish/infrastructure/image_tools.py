@@ -1,5 +1,5 @@
-"""Tratamiento de imágenes con Pillow: foto de producto sin fondo en un lienzo fijo, portada a WebP
-y rasterizado de las portadas SVG del formato antiguo."""
+"""Tratamiento de imágenes con Pillow: foto de producto sin fondo en un lienzo fijo, recorte de la
+portada generada a 16:9 y portada a WebP."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from PIL import Image
 PRODUCT_CANVAS = 600
 PRODUCT_PADDING = 24
 COVER_MAX_WIDTH = 1600
+COVER_RATIO = (16, 9)
 PREVIEW_MAX_SIDE = 512
 # Un recorte que deja menos de esto del lienzo es que rembg se ha comido el producto.
 MIN_SUBJECT_RATIO = 0.08
@@ -41,11 +42,21 @@ def product_canvas(png: bytes) -> bytes:
     return out.getvalue()
 
 
-def rasterize_svg(svg: bytes, width: int = COVER_MAX_WIDTH) -> bytes:
-    import resvg_py  # import diferido: solo lo usan las portadas SVG del formato antiguo
-
-    data = resvg_py.svg_to_bytes(svg_string=svg.decode("utf-8"), width=width)
-    return bytes(data)
+def crop_to_cover(image: bytes) -> bytes:
+    """Recorte centrado al formato 16:9 de las portadas del blog (PNG)."""
+    picture = Image.open(io.BytesIO(image)).convert("RGB")
+    width, height = picture.width, picture.height
+    if width * COVER_RATIO[1] > height * COVER_RATIO[0]:
+        new_width = round(height * COVER_RATIO[0] / COVER_RATIO[1])
+        left = (width - new_width) // 2
+        picture = picture.crop((left, 0, left + new_width, height))
+    else:
+        new_height = round(width * COVER_RATIO[1] / COVER_RATIO[0])
+        top = (height - new_height) // 2
+        picture = picture.crop((0, top, width, top + new_height))
+    out = io.BytesIO()
+    picture.save(out, format="PNG")
+    return out.getvalue()
 
 
 def to_cover_webp(image: bytes) -> bytes:

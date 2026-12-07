@@ -10,6 +10,7 @@ from app.modules.blog_autopublish.domain.ports import ArticleSource, ImageStore
 from app.modules.blog_autopublish.infrastructure.amazon_catalog import AmazonCatalog
 from app.modules.blog_autopublish.infrastructure.google_drive import GoogleDriveSource
 from app.modules.blog_autopublish.infrastructure.openai_assistant import OpenAIEditorialAssistant
+from app.modules.blog_autopublish.infrastructure.openai_cover_generator import OpenAICoverGenerator
 from app.modules.blog_autopublish.infrastructure.rembg_client import RembgClient
 from app.modules.blog_autopublish.infrastructure.storage import BlogImageStore
 
@@ -51,10 +52,21 @@ def build_builder(settings: Settings, source: ArticleSource, store: ImageStore |
         if settings.openai_api_key
         else None
     )
+    covers = (
+        OpenAICoverGenerator(
+            settings.openai_api_key,
+            settings.blog_autopublish_cover_model,
+            settings.blog_autopublish_ai_model,
+            settings.blog_autopublish_cover_quality,
+        )
+        if settings.openai_api_key
+        else None
+    )
     return ArticleBuilder(
         source=source,
         catalog=AmazonCatalog(settings),
         remover=RembgClient(settings.rembg_url),
         store=store or build_image_store(settings),
         assistant=assistant,
+        covers=covers,
     )

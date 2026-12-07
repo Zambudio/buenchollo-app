@@ -1,5 +1,6 @@
 """Monta un artículo a partir de una carpeta de Drive: lee el Markdown, busca
-cada producto en Amazon, le quita el fondo a su foto, elige la portada y
+cada producto en Amazon, le quita el fondo a su foto, elige la portada (o la
+genera con IA si la carpeta no trae ninguna foto) y
 devuelve los campos del post más la lista de lo que falta.
 
 No escribe en la base de datos: eso lo hace `AutopublishService`.
@@ -49,19 +50,22 @@ from app.modules.blog_autopublish.domain.pruning import (
 )
 from app.modules.blog_autopublish.domain.ports import (
     ArticleSource,
+    NO_PHOTO,
     BackgroundRemover,
+    CoverGenerator,
     EditorialAssistant,
     FileRef,
     FolderRef,
     ImageStore,
     ProductCatalog,
 )
-from app.modules.blog_autopublish.infrastructure.image_tools import product_canvas, rasterize_svg, to_cover_webp
+from app.modules.blog_autopublish.infrastructure.image_tools import product_canvas, to_cover_webp
 
 logger = logging.getLogger(__name__)
 
 SUBSTITUTE_ATTEMPTS = 2
-_COVER_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".svg")
+# Solo fotos: las SVG son ilustraciones y nunca se usan de portada.
+_COVER_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
 # Límites de los campos del post (BlogPostCreate).
 _LIMITS = {"title": 180, "excerpt": 500, "seo_title": 200, "seo_description": 320, "cover_image_alt": 300}
 
@@ -132,12 +136,14 @@ class ArticleBuilder:
         remover: BackgroundRemover,
         store: ImageStore,
         assistant: EditorialAssistant | None,
+        covers: CoverGenerator | None = None,
     ) -> None:
         self._source = source
         self._catalog = catalog
         self._remover = remover
         self._store = store
         self._assistant = assistant
+        self._covers = covers
         self._reasons: list[str] = []
 
     def read_article(self, folder: FolderRef) -> tuple[Article, list[FileRef]]:
@@ -156,7 +162,7 @@ class ArticleBuilder:
         meta = article.meta
 
         category_id = self._category(article, categories, built)
-        cover_url = self._cover(article, files, slug, built)
+        cover_url, generated_alt = self._cover(article, files, slug, built)
         article, assets = self._resolve_products(article, slug, built)
         meta = article.meta
         if not article.products:
@@ -168,7 +174,7 @@ class ArticleBuilder:
             "excerpt": (meta.excerpt or "")[: _LIMITS["excerpt"]] or None,
             "content": build_document(article, assets),
             "cover_image_url": cover_url,
-            "cover_image_alt": (meta.cover_alt or "")[: _LIMITS["cover_image_alt"]] or None,
+            "cover_image_alt": (generated_alt or meta.cover_alt or "")[: _LIMITS["cover_image_alt"]] or None,
             "category_id": category_id,
             "tags": meta.tags,
             "seo_title": clean_seo_title(meta.seo_title or "")[: _LIMITS["seo_title"]] or None,
@@ -205,26 +211,41 @@ class ArticleBuilder:
             return None
         return categories[index].id
 
-    def _cover(self, article: Article, files: list[FileRef], slug: str, built: BuiltArticle) -> str | None:
+    def _cover(self, article: Article, files: list[FileRef], slug: str, built: BuiltArticle) -> tuple[str | None, str | None]:
+        """URL de la portada y, si se generó, su alt. Solo fotos: sin ninguna en
+        la carpeta (o si la IA ve que todas son ilustraciones) se genera una;
+        si eso falla, no hay portada y el artículo se queda en borrador."""
         candidates = cover_files(files)
-        if not candidates:
-            built.missing.append("La carpeta no trae portadas")
-            return None
-        images: list[bytes] = []
-        for candidate in candidates:
-            data = self._source.download(candidate.id)
-            images.append(rasterize_svg(data) if candidate.name.lower().endswith(".svg") else data)
+        images = [self._source.download(candidate.id) for candidate in candidates]
         index = None
-        if len(images) > 1 and self._assistant:
+        if images and self._assistant:
             index = self._assistant.choose_cover(article.title, images)
-        if index is None:
-            index = self._fallback_cover(article, candidates)
-            if len(images) > 1:
-                built.notes.append("Portada elegida sin IA (la del Open Graph o la primera)")
-        else:
-            built.notes.append(f"Portada elegida con IA: {candidates[index].name}")
+        if index == NO_PHOTO:
+            built.notes.append("Las portadas de la carpeta son ilustraciones: se descartan")
+        elif images:
+            if index is None:
+                index = self._fallback_cover(article, candidates)
+                if len(images) > 1:
+                    built.notes.append("Portada elegida sin IA (la del Open Graph o la primera)")
+            else:
+                built.notes.append(f"Portada elegida con IA: {candidates[index].name}")
+            return self._upload_cover(slug, images[index]), None
+
+        generated = self._covers.generate(article.title, self._cover_context(article)) if self._covers else None
+        if generated is None:
+            built.missing.append("La carpeta no trae ninguna foto de portada y no se pudo generar una")
+            return None, None
+        built.notes.append("Portada generada con IA (la carpeta no traía ninguna foto)")
+        return self._upload_cover(slug, generated.image), generated.alt
+
+    def _upload_cover(self, slug: str, image: bytes) -> str:
         path = f"autopublish/{slug}/portada-{uuid.uuid4().hex[:10]}.webp"
-        return self._store.upload(path, to_cover_webp(images[index]), "image/webp")
+        return self._store.upload(path, to_cover_webp(image), "image/webp")
+
+    @staticmethod
+    def _cover_context(article: Article) -> str:
+        products = ", ".join(p.name for p in article.products)
+        return f"{article.meta.excerpt or ''}\nProductos que compara: {products}".strip()
 
     @staticmethod
     def _fallback_cover(article: Article, candidates: list[FileRef]) -> int:

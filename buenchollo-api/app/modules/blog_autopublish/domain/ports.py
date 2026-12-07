@@ -1,4 +1,4 @@
-"""Puertos del publicador: origen de artículos, Amazon, quitafondos, Storage e IA."""
+"""Puertos del publicador: origen de artículos, Amazon, quitafondos, Storage, portadas e IA."""
 
 from __future__ import annotations
 
@@ -77,10 +77,30 @@ class ImageStore(Protocol):
         ...
 
 
+@dataclass(frozen=True)
+class GeneratedCover:
+    image: bytes  # PNG ya recortado a 16:9
+    alt: str
+
+
+class CoverGenerator(Protocol):
+    """Portada fotográfica generada con IA cuando la carpeta no trae ninguna foto."""
+
+    def generate(self, title: str, context: str) -> GeneratedCover | None:
+        """`None` si no se pudo generar."""
+        ...
+
+
+# `choose_cover`: ninguna candidata es una foto realista (son ilustraciones).
+NO_PHOTO = -1
+
+
 class EditorialAssistant(Protocol):
     """Decisiones con IA (modelo barato). `None` = no hay respuesta fiable."""
 
-    def choose_cover(self, title: str, images: list[bytes]) -> int | None: ...
+    def choose_cover(self, title: str, images: list[bytes]) -> int | None:
+        """Índice de la mejor foto realista, `NO_PHOTO` si todas son ilustraciones."""
+        ...
 
     def choose_product(self, name: str, context: str, candidates: list[AmazonCandidate]) -> int | None: ...
 
