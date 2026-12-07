@@ -169,6 +169,8 @@ valores de Telegram; sin ellos la programación queda en `error` y no se activa.
 | `BLOG_AUTOPUBLISH_AUTHOR_ID` | (vacío) | UUID del perfil que firma los artículos |
 | `BLOG_AUTOPUBLISH_AI_MODEL` | `gpt-5-nano` | Decisiones (portada, producto, categoría); usa `OPENAI_API_KEY` |
 | `BLOG_AUTOPUBLISH_WRITER_MODEL` | `gpt-5-nano` | Redacción de sustitutos y ajuste de menciones |
+| `BLOG_AUTOPUBLISH_COVER_MODEL` | `gpt-image-2.5-flare` | Portada generada cuando la carpeta no trae ninguna foto (las SVG nunca se usan) |
+| `BLOG_AUTOPUBLISH_COVER_QUALITY` | `medium` | Calidad de esa portada (~0,02-0,03 USD) |
 | `REMBG_URL` | `http://buenchollo-rembg:7000` | Servicio que quita el fondo a las fotos |
 | `GOOGLE_DRIVE_CLIENT_ID` / `GOOGLE_DRIVE_CLIENT_SECRET` / `GOOGLE_DRIVE_REFRESH_TOKEN` | (vacío) | OAuth de Drive («App de escritorio»); el token sale de `scripts/blog_autopublish.py authorize-drive` |
 | `BLOG_DRIVE_PENDING_FOLDER_ID` / `BLOG_DRIVE_PUBLISHED_FOLDER_ID` | carpetas reales | «Sin publicar» y «Publicados» |
