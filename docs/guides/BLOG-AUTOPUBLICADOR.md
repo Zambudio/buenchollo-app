@@ -77,8 +77,10 @@ El permiso es `drive` completo, porque hay que leer las carpetas y moverlas entr
 
 ## Despliegue
 
-- `docker-compose.yml` añade `buenchollo-rembg` (imagen `danielgatis/rembg:2.0.89`, amd64, sin puerto publicado). La
-  primera petición descarga el modelo (~170 MB) al volumen `rembg-models`.
+- `docker-compose.yml` añade `buenchollo-rembg` (imagen `danielgatis/rembg:2.0.88`, amd64, sin puerto publicado). La
+  primera petición descarga el modelo (~170 MB) al volumen `rembg-models`. Tarda unos 2 minutos en escuchar tras
+  arrancar y unos 25 s por foto en el NAS. La 2.0.89 devuelve 500 en cada petición (FastAPI 0.165.1 con
+  OpenTelemetry 1.46.0): antes de subir el tag, pruébalo con un contenedor temporal en la red del compose.
 - Dependencia nueva de la API: `resvg-py` (requiere **rebuild** de la imagen).
 - Migración `20261207120000` (tabla `blog_drive_imports`); se aplica sola al arrancar `buenchollo-api`.
 - Orden: rebuild de `buenchollo-api` y `buenchollo-scheduler`, `up -d buenchollo-rembg`, variables en el `.env`, y
