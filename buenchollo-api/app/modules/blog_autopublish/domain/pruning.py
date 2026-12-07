@@ -55,9 +55,11 @@ def _words(text: str) -> list[str]:
 
 def mention_terms(removed: list[str], kept: list[str]) -> list[list[str]]:
     """Secuencias de palabras que delatan una mención a un producto quitado:
-    el nombre completo, el nombre sin marca y la marca sola si ningún producto
-    que se queda la comparte."""
+    el nombre completo, el nombre sin marca, la marca sola si ningún producto
+    que se queda la comparte y sus códigos con cifras que no tenga otro
+    («Anker 20000mAh 87W» cuando se queda el «Anker Zolo»)."""
     kept_brands = {_words(name)[0] for name in kept if _words(name)}
+    kept_words = {w for name in kept for w in _words(name)}
     terms: list[list[str]] = []
     for name in removed:
         words = _words(name)
@@ -68,6 +70,7 @@ def mention_terms(removed: list[str], kept: list[str]) -> list[list[str]]:
             terms.append(words[1:])
         if words[0] not in kept_brands:
             terms.append(words[:1])
+        terms += [[w] for w in words[1:] if any(c.isdigit() for c in w) and w not in kept_words]
     return terms
 
 

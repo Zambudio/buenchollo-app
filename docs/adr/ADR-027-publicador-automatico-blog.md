@@ -44,5 +44,6 @@ Opción 3.
 
 - Un contenedor más (`buenchollo-rembg`, ~1 GB de imagen) y una dependencia nueva (`resvg-py`).
 - Drive necesita un refresh token OAuth con permiso `drive` en el `.env` del NAS.
-- La calidad de los textos de sustitutos depende del modelo barato; queda en borrador lo que no se puede confirmar,
-  pero un texto reescrito con errores sí puede salir. Se revisa en el admin antes de las 21:00 si hace falta.
+- La calidad de los textos de sustitutos depende del modelo barato. Como no hay revisión humana, cada sección
+  reescrita pasa una segunda comprobación de nano contra la ficha y un filtro determinista (cifras que no constan
+  en la ficha y frases sobre «la ficha» fuera). Una afirmación sin cifras que nano no detecte aún puede salir.

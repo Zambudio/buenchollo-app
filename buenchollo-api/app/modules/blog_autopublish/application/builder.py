@@ -22,6 +22,7 @@ from app.modules.blog_autopublish.domain.article import (
     plain,
 )
 from app.modules.blog_autopublish.domain.editor_doc import ProductAssets, build_document
+from app.modules.blog_autopublish.domain.grounding import ground_section, grounded_text
 from app.modules.blog_autopublish.domain.matching import (
     article_topic,
     best_candidates,
@@ -267,13 +268,16 @@ class ArticleBuilder:
         return article, assets
 
     def _rewrite(self, article: Article, fragments: list[tuple[Slot, str]], instruction: str,
-                 built: BuiltArticle) -> Article:
+                 built: BuiltArticle, sources: list[str] | None = None) -> Article:
         if not fragments:
             return article
         texts = self._assistant.rewrite_fragments([text for _, text in fragments], instruction)
         if texts is None:
             built.missing.append("No se pudieron ajustar las menciones al producto cambiado")
             return article
+        if sources is not None:
+            # Cifras solo del fragmento original o de la ficha del sustituto.
+            texts = [grounded_text(new, [old, *sources]) for (_, old), new in zip(fragments, texts)]
         return apply_rewrites(article, [(slot, text) for (slot, _), text in zip(fragments, texts)])
 
     def _remove(self, article: Article, removed: list[str], built: BuiltArticle) -> Article:
@@ -322,6 +326,13 @@ class ArticleBuilder:
         data = self._assistant.write_section(article.title, section, chosen)
         if data is None:
             return None
+        # Sin revisión humana: segunda pasada de la IA contra la ficha y, después,
+        # fuera toda frase con cifras que no constan o que habla de la ficha.
+        sources = [chosen.title, *chosen.features]
+        data = ground_section(self._assistant.verify_section(chosen, data) or data, sources)
+        if data is None:
+            built.notes.append(f"«{chosen.title[:60]}»: su sección no superó la comprobación de datos")
+            return None
         new = ProductSection(
             name=short_name(data["name"].strip()),
             reason=(data.get("reason") or "").strip() or None,
@@ -343,7 +354,8 @@ class ArticleBuilder:
             f"cambies nada de lo que se dice de los demás productos: "
             f"{', '.join(p.name for p in article.products if p.name != new.name)}."
         )
-        article = self._rewrite(article, fragments_to_rewrite(article, [product.name], 0), instruction, built)
+        article = self._rewrite(article, fragments_to_rewrite(article, [product.name], 0), instruction, built,
+                                sources=sources)
 
         report = ProductReport(name=new.name, asin=chosen.asin, amazon_title=chosen.title)
         report.affiliate_url = self._catalog.affiliate_url(chosen.asin)

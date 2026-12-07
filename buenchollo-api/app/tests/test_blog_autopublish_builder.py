@@ -140,9 +140,11 @@ class FakeStore:
 
 
 class FakeAssistant:
-    def __init__(self, substitute=True):
+    def __init__(self, substitute=True, invent=False):
         self.substitute = substitute
+        self.invent = invent
         self.rewrites = []
+        self.verified = []
 
     def choose_cover(self, title, images):
         return 1
@@ -164,6 +166,18 @@ class FakeAssistant:
         return 0
 
     def write_section(self, article_title, section, product):
+        if self.invent:
+            # Fallos reales de gpt-5-nano/mini al reescribir la 12Ms.
+            return {
+                "name": "Fellowes Powershred 12Ms",
+                "reason": "minicorte para casa",
+                "paragraphs": [
+                    "Tritura **12 hojas** en partículas de 4x12 mm. Necesita pausas largas entre tandas.",
+                    "Diseñada para 1-3 usuarios.",
+                ],
+                "pros": ["Partículas de 4x12 mm.", "Papelera de 25 litros."],
+                "cons": ["Capacidad de 12 hojas.", "La ficha no indica el nivel de ruido."],
+            }
         return {
             "name": "Fellowes Powershred 12Ms",
             "reason": "minicorte para casa",
@@ -172,9 +186,15 @@ class FakeAssistant:
             "cons": ["Capacidad de 12 hojas."],
         }
 
+    def verify_section(self, product, data):
+        self.verified.append(data)
+        # La segunda pasada quita lo que no consta en la ficha… aunque no todo.
+        return {**data, "paragraphs": [p.replace(" Necesita pausas largas entre tandas.", "") for p in data["paragraphs"]]}
+
     def rewrite_fragments(self, fragments, instruction):
         self.rewrites.append((fragments, instruction))
-        return [f.replace("Hama Premium M10", "Fellowes Powershred 12Ms") for f in fragments]
+        extra = " Aguanta 35 horas seguidas." if self.invent else ""
+        return [f.replace("Hama Premium M10", "Fellowes Powershred 12Ms") + extra for f in fragments]
 
 
 FOLDER = FolderRef("folder-1", "Destructoras", "2026-12-01T10:00:00Z")
@@ -223,6 +243,22 @@ def test_articulo_completo_con_sustituto():
         "https://www.amazon.es/dp/B012MS?tag=test-21",
     ]
     assert all(path.startswith("autopublish/mejores-destructoras-de-papel-de-2026/") for path, _ in store.uploads)
+
+
+def test_la_seccion_del_sustituto_se_queda_solo_con_datos_de_la_ficha():
+    assistant = FakeAssistant(invent=True)
+    builder, _ = _builder(assistant)
+    built = builder.build(FOLDER, CATEGORIES)
+
+    assert built.complete, built.missing
+    assert assistant.verified, "hay segunda pasada contra la ficha"
+    texts = _texts(built.fields["content"])
+    joined = " ".join(texts)
+    assert "Tritura 12 hojas en partículas de 4x12 mm." in texts
+    for invented in ("pausas largas", "1-3 usuarios", "25 litros", "La ficha", "35 horas"):
+        assert invented not in joined, invented
+    assert "Partículas de 4x12 mm." in texts
+    assert "Capacidad de 12 hojas." in texts
 
 
 def test_sin_sustituto_se_quita_el_producto_y_se_ajustan_menciones():

@@ -189,7 +189,7 @@ class OpenAIEditorialAssistant:
             "bien escrita (p. ej. «Fellowes Powershred 8Cd»; nunca una referencia de catálogo como "
             "«2104571EU»), y el motivo, de 3 a 8 palabras en minúscula, resume su papel en la "
             "comparativa sin decir que es un sustituto. Los puntos «a tener en cuenta» hablan del "
-            "producto, nunca de la ficha («la ficha no indica…» no vale): si la ficha no da "
+            "producto, nunca de la ficha («la ficha no indica…» o «no se especifica…» no valen): si la ficha no da "
             "limitaciones, usa las que se deducen de sus datos (tamaño, formato, capacidad). "
             "Responde solo JSON: {\"name\": \"...\", \"reason\": \"...\", "
             "\"paragraphs\": [\"...\"], \"pros\": [\"...\"], \"cons\": [\"...\"]}.",
@@ -204,6 +204,33 @@ class OpenAIEditorialAssistant:
             for k in lists
         )
         return answer if valid else None
+
+    def verify_section(self, product: ProductFacts, data: dict) -> dict | None:
+        """Segunda pasada: cada afirmación técnica de la sección se compara con
+        la ficha; las que no constan se quitan o se reescriben con el dato real."""
+        facts = "\n".join(f"- {f}" for f in product.features) or "- (sin viñetas)"
+        section = json.dumps(
+            {k: data.get(k, []) for k in ("paragraphs", "pros", "cons")}, ensure_ascii=False
+        )
+        answer = self._ask(
+            f"Ficha de Amazon.es del producto:\nTítulo: {product.title}\nMarca: {product.brand}\n"
+            f"Características:\n{facts}\n\nSección escrita sobre él (JSON):\n{section}\n\n"
+            "Revisa frase a frase. Cada afirmación técnica (cifras, medidas, autonomía, potencia, "
+            "versiones, compatibilidades, funciones, número de usuarios, uso recomendado, "
+            "comparaciones) tiene que constar en la ficha. Si no consta, quítala; si la ficha da "
+            "otro dato, corrígelo con el de la ficha. No añadas nada nuevo. Ninguna frase puede "
+            "hablar de la ficha («la ficha no indica…», «no se especifica…»): habla del producto o "
+            "quita la frase. Conserva el tono, el formato Markdown y las frases correctas tal cual. "
+            "Responde solo JSON: {\"paragraphs\": [\"...\"], \"pros\": [\"...\"], \"cons\": [\"...\"]}.",
+            effort="medium",
+            writer=True,
+        )
+        if not answer or not all(
+            isinstance(answer.get(k), list) and all(isinstance(x, str) for x in answer[k])
+            for k in ("paragraphs", "pros", "cons")
+        ):
+            return None
+        return {**data, **{k: answer[k] for k in ("paragraphs", "pros", "cons")}}
 
     def rewrite_fragments(self, fragments: list[str], instruction: str) -> list[str] | None:
         numbered = "\n".join(f"{i}. {text}" for i, text in enumerate(fragments, start=1))

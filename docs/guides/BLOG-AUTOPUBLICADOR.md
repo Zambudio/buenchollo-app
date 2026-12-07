@@ -36,6 +36,12 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   reescribe su sección (H4, análisis, ventajas y «a tener en cuenta») solo con datos de su ficha, y ajusta sus
   menciones en el resto del texto. Si no hay sustituto, se quita el producto y sus menciones. Con menos de 2
   productos válidos, el artículo se queda en borrador. Todo queda anotado en `notes` del registro.
+- **Comprobación de datos** (no hay revisión humana): tras reescribir, una segunda pasada de `gpt-5-nano`
+  compara cada afirmación técnica de la sección con la ficha y quita o corrige lo que no consta. Después, un
+  filtro determinista (`domain/grounding.py`) quita toda frase o punto con una cifra que no aparece en la ficha
+  (p. ej. «4 × 12 mm» si la ficha dice 4 × 40, «35 horas de batería», «USB-C 3.2») y toda frase que hable de
+  «la ficha» o de lo que «no se especifica». Lo mismo vale para las menciones reescritas en el resto del
+  artículo. Si la sección se queda sin análisis o sin ventajas, el sustituto se descarta.
 - **Portada**: entre los ficheros `*portada*` (PNG, JPG, WebP o SVG, que se rasteriza), la IA elige una; se sube en WebP.
 - **Categoría**: la del Markdown si existe; si no, la IA elige la más parecida (y lo anota).
 - **IA**: el modelo más barato de OpenAI (`gpt-5-nano`) para todo, por decisión del dueño. La descripción del PR del publicador explica la

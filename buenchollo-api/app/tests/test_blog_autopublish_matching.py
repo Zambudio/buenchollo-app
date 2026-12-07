@@ -13,6 +13,8 @@ from app.modules.blog_autopublish.domain.pruning import (
     Slot,
     apply_rewrites,
     fragments_to_rewrite,
+    mention_terms,
+    mentions,
     prune,
     short_name,
 )
@@ -156,3 +158,12 @@ def test_nombre_de_sustituto_corto():
         short_name("RENPHO Balanza Peso Corporal con Pantalla Grande 7 Datos Corporales")
         == "RENPHO Balanza Peso Corporal"
     )
+
+
+def test_mencion_por_codigo_del_producto_cambiado():
+    terms = mention_terms(
+        ["Anker Power Bank 20000mAh 87W"],
+        ["Anker Zolo Power Bank", "Xiaomi HyperCharge 25000mAh 212W"],
+    )
+    assert mentions("la **Anker 20000mAh 87W** es la apuesta más razonable", terms, None)
+    assert not mentions("la **Anker Zolo** es la apuesta más razonable", terms, None)
