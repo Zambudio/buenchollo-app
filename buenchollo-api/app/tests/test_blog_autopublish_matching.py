@@ -231,3 +231,36 @@ def test_un_item_de_lista_reescrito_o_vaciado():
     emptied = apply_rewrites(article, [(slot, "")])
     lists = [b for b in emptied.blocks if isinstance(b, BulletList)]
     assert [plain(i) for i in lists[0].items] == ["Mira siempre los vatios reales."]
+
+
+def test_vaciar_un_item_padre_conserva_sus_subitems_y_el_anidado():
+    md = """# T
+
+## S
+
+- El **APC BR1600SI** como base:
+  - Onda pura.
+- Mira los vatios.
+
+### APC BR1600SI: el más completo
+
+Texto.
+
+### Eaton 5E: el más barato
+
+Texto.
+
+### CyberPower CP1500: para gaming
+
+Texto.
+"""
+    article = prune(parse_article(md), ["APC BR1600SI"])
+    slots = fragments_to_rewrite(article, ["APC BR1600SI"], 3)
+    assert [(s.kind, s.item) for s, _ in slots] == [("list", 0)]
+    emptied = apply_rewrites(article, [(slots[0][0], "")])
+    lst = next(b for b in emptied.blocks if isinstance(b, BulletList))
+    assert [plain(i) for i in lst.items] == ["Onda pura.", "Mira los vatios."]
+    assert lst.depths == (1, 0)
+    rewritten = apply_rewrites(article, [(slots[0][0], "El **Eaton 5E** como base:")])
+    lst = next(b for b in rewritten.blocks if isinstance(b, BulletList))
+    assert lst.depths == (0, 1, 0)

@@ -31,7 +31,8 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   «Comprobar precio», los marcadores de afiliado, el aviso de afiliados (la web ya lo pone) ni nada desde
   «## Recursos gráficos». La conclusión pasa a «Conclusión: veredicto BuenChollo Tech». Sus párrafos van en el
   recuadro «Veredicto» (`callout`, solo párrafos: una lista o tabla de la conclusión va detrás). Las listas y tablas
-  del Markdown salen como listas y tablas del editor, y las «Ventajas» y «A tener en cuenta» de cada producto, como
+  del Markdown salen como listas y tablas del editor (las listas sangradas, anidadas; las filas de una tabla
+  se igualan a la más ancha sin perder celdas), y las «Ventajas» y «A tener en cuenta» de cada producto, como
   listas. Tras la intro se añade «Resumen rápido: nuestra selección», una tabla «Modelo / Por qué elegirlo» con los
   productos que tienen ficha (si son al menos 2). El título SEO se guarda sin «| BuenChollo» al final: la web ya lo
   añade.

@@ -44,7 +44,14 @@ class Paragraph:
 
 @dataclass(frozen=True)
 class BulletList:
+    """Ítems en orden; `depths[i]` es el nivel de anidado del ítem i (0 = raíz).
+    Sin `depths`, todos en la raíz."""
+
     items: tuple[Inline, ...]
+    depths: tuple[int, ...] = ()
+
+    def depth(self, index: int) -> int:
+        return self.depths[index] if index < len(self.depths) else 0
 
 
 @dataclass(frozen=True)
@@ -223,7 +230,7 @@ CONCLUSION_HEADING = "Conclusión: veredicto BuenChollo Tech"
 class _Token:
     kind: str  # "h" | "p" | "li" | "row" | "end" (línea en blanco tras una fila: cierra la tabla)
     text: str
-    level: int = 0
+    level: int = 0  # "h": nivel del encabezado; "li": sangrado en espacios
 
 
 def _tokenize(lines: list[str]) -> list[_Token]:
@@ -255,7 +262,8 @@ def _tokenize(lines: list[str]) -> list[_Token]:
         item = _LIST_ITEM.match(stripped)
         if item:
             flush()
-            tokens.append(_Token("li", item.group(1)))
+            indent = line.expandtabs(4)
+            tokens.append(_Token("li", item.group(1), len(indent) - len(indent.lstrip())))
             continue
         buffer.append(stripped)
     flush()
@@ -388,17 +396,28 @@ def _section_blocks(tokens: list[_Token]) -> list[Block]:
     """Párrafos, listas (ítems seguidos) y tablas (filas seguidas) de una sección."""
     blocks: list[Block] = []
     items: list[Inline] = []
+    depths: list[int] = []
+    indents: list[int] = []  # sangrado de cada nivel abierto de la lista
     rows: list[tuple[Inline, ...]] = []
 
     def flush() -> None:
         if items:
-            blocks.append(BulletList(tuple(items)))
+            blocks.append(BulletList(tuple(items), tuple(depths)))
             items.clear()
+            depths.clear()
+            indents.clear()
         if rows:
-            width = len(rows[0])
-            if len(rows) > 1 and width > 1:
-                blocks.append(Table(tuple(r[:width] + ((),) * (width - len(r)) for r in rows)))
+            # Todas las filas a la anchura de la más ancha: nunca se pierde una celda.
+            width = max(len(r) for r in rows)
+            blocks.append(Table(tuple(r + ((),) * (width - len(r)) for r in rows)))
             rows.clear()
+
+    def item_depth(indent: int) -> int:
+        while indents and indent < indents[-1]:
+            indents.pop()
+        if not indents or indent > indents[-1]:
+            indents.append(indent)
+        return len(indents) - 1
 
     for token in tokens:
         if token.kind == "end":
@@ -418,6 +437,7 @@ def _section_blocks(tokens: list[_Token]) -> list[Block]:
             if rows:
                 flush()
             items.append(runs)
+            depths.append(item_depth(token.level))
             continue
         flush()
         blocks.append(Paragraph(runs))

@@ -190,7 +190,7 @@ def apply_rewrites(article: Article, rewrites: list[tuple[Slot, str]]) -> Articl
         if slot.kind == "list":
             items = list(blocks[slot.index].items)
             items[slot.item] = runs
-            blocks[slot.index] = BulletList(tuple(items))
+            blocks[slot.index] = replace(blocks[slot.index], items=tuple(items))
             continue
         section: ProductSection = blocks[slot.index]
         target = {"body": section.body, "pros": section.pros, "cons": section.cons, "extra": section.extra}[slot.kind]
@@ -198,7 +198,8 @@ def apply_rewrites(article: Article, rewrites: list[tuple[Slot, str]]) -> Articl
 
     for i, block in enumerate(blocks):
         if isinstance(block, BulletList):
-            blocks[i] = BulletList(tuple(r for j, r in enumerate(block.items) if ("list", i, j) not in drops))
+            kept = [j for j in range(len(block.items)) if ("list", i, j) not in drops]
+            blocks[i] = BulletList(tuple(block.items[j] for j in kept), tuple(block.depth(j) for j in kept))
         if isinstance(block, ProductSection):
             block.body = [p for j, p in enumerate(block.body) if ("body", i, j) not in drops]
             block.pros = [p for j, p in enumerate(block.pros) if ("pros", i, j) not in drops]

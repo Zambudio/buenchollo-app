@@ -71,8 +71,22 @@ def heading(level: int, text: str) -> dict:
     }
 
 
-def bullet_list(items: list[Inline] | tuple[Inline, ...]) -> dict:
-    return {"type": "bulletList", "content": [{"type": "listItem", "content": [paragraph(i)]} for i in items]}
+def bullet_list(items: list[Inline] | tuple[Inline, ...], depths: tuple[int, ...] = ()) -> dict:
+    """Con `depths`, cada ítem más hondo que el anterior abre una sublista dentro
+    de él (`listItem` admite `paragraph block*`); un salto de más de un nivel
+    se queda en el siguiente."""
+    root: dict = {"type": "bulletList", "content": []}
+    stack = [root]  # listas abiertas, de la raíz a la más honda
+    for i, runs in enumerate(items):
+        depth = depths[i] if i < len(depths) else 0
+        while len(stack) - 1 > depth:
+            stack.pop()
+        if depth > len(stack) - 1 and stack[-1]["content"]:
+            sublist: dict = {"type": "bulletList", "content": []}
+            stack[-1]["content"][-1]["content"].append(sublist)
+            stack.append(sublist)
+        stack[-1]["content"].append({"type": "listItem", "content": [paragraph(runs)]})
+    return root
 
 
 def table(rows: list[tuple[Inline, ...]] | tuple[tuple[Inline, ...], ...]) -> dict:
@@ -159,7 +173,7 @@ def _block_node(block: Paragraph | BulletList | Table) -> dict:
     if isinstance(block, Paragraph):
         return paragraph(block.runs)
     if isinstance(block, BulletList):
-        return bullet_list(block.items)
+        return bullet_list(block.items, block.depths)
     return table(block.rows)
 
 

@@ -168,3 +168,74 @@ def test_el_recuadro_veredicto_solo_lleva_parrafos():
     box = doc["content"][2]
     assert all(n["type"] == "paragraph" for n in box["content"])
     assert [_text(n) for n in box["content"]] == ["Elige según tu uso."]
+
+
+IRREGULAR_TABLE = """# Mejores SAI
+
+## Comparativa
+
+| Modelo | Potencia |
+|---|---|
+| APC | 960 W | Onda pura | Con USB |
+| Eaton |
+
+| Solo cabecera |
+"""
+
+
+def test_tabla_irregular_sin_perder_celdas():
+    doc = build_document(parse_article(IRREGULAR_TABLE), {})
+    validate_document(doc, allowed_affiliate_domains=ALLOWED)
+    tables = [n for n in doc["content"] if n["type"] == "table"]
+    assert [_cells(r) for r in tables[0]["content"]] == [
+        ["Modelo", "Potencia", "", ""],
+        ["APC", "960 W", "Onda pura", "Con USB"],
+        ["Eaton", "", "", ""],
+    ]
+    assert [_cells(r) for r in tables[1]["content"]] == [["Solo cabecera"]]
+
+
+NESTED_LIST = """# Mejores SAI
+
+## Cómo elegir
+
+- Potencia:
+  - Para el router, 300 W.
+    - Con NAS, algo más.
+  - Para el PC, 900 W.
+- Onda:
+\t- Sinusoidal pura.
+- Autonomía.
+"""
+
+
+def _tree(node):
+    """[(texto, [subítems…])] de un `bulletList`."""
+    out = []
+    for item in node["content"]:
+        assert item["type"] == "listItem"
+        sub = [_tree(child) for child in item["content"][1:] if child["type"] == "bulletList"]
+        out.append((_text(item["content"][0]), sub[0] if sub else []))
+    return out
+
+
+def test_listas_anidadas_por_sangrado():
+    doc = build_document(parse_article(NESTED_LIST), {})
+    validate_document(doc, allowed_affiliate_domains=ALLOWED)
+    lists = [n for n in doc["content"] if n["type"] == "bulletList"]
+    assert len(lists) == 1
+    assert _tree(lists[0]) == [
+        ("Potencia:", [
+            ("Para el router, 300 W.", [("Con NAS, algo más.", [])]),
+            ("Para el PC, 900 W.", []),
+        ]),
+        ("Onda:", [("Sinusoidal pura.", [])]),
+        ("Autonomía.", []),
+    ]
+
+
+def test_un_salto_de_sangrado_sin_padre_no_pierde_texto():
+    doc = build_document(parse_article("# T\n\n## S\n\n    - Hondo.\n- Raíz.\n        - Muy hondo.\n"), {})
+    validate_document(doc, allowed_affiliate_domains=ALLOWED)
+    lists = [n for n in doc["content"] if n["type"] == "bulletList"]
+    assert _tree(lists[0]) == [("Hondo.", []), ("Raíz.", [("Muy hondo.", [])])]
