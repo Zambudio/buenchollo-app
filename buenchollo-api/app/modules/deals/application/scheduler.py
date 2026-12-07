@@ -21,6 +21,7 @@ from app.modules.facebook.application.publisher import run_facebook_queue
 from app.modules.instagram.application.publisher import run_instagram_queue
 from app.modules.whatsapp.application.publisher import run_whatsapp_queue
 from app.modules.categories.application.cover_job import run_category_cover_refresh
+from app.modules.blog_autopublish.application.job import run_blog_autopublisher
 
 from app.core.jobs import SCHEDULER_TIMEZONE
 
@@ -154,6 +155,17 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute=23,
         args=[settings],
         id="refresh_category_covers",
+        max_instances=1,
+        coalesce=True,
+    )
+    # Publicador automático del blog desde Drive: si hoy toca, programa el
+    # artículo pendiente más antiguo para las 21:00. Sin BLOG_AUTOPUBLISH_ENABLED no hace nada.
+    scheduler.add_job(
+        run_blog_autopublisher,
+        "cron",
+        minute=40,
+        args=[settings],
+        id="blog_autopublisher",
         max_instances=1,
         coalesce=True,
     )

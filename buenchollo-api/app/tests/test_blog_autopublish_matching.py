@@ -1,0 +1,169 @@
+"""Emparejado de productos con Amazon, categorías y poda de productos retirados."""
+
+from app.modules.blog_autopublish.domain.article import Paragraph, parse_article, plain
+from app.modules.blog_autopublish.domain.matching import (
+    article_topic,
+    best_candidates,
+    exact_name_match,
+    is_bundle_or_accessory,
+    match_category,
+    title_names_model,
+)
+from app.modules.blog_autopublish.domain.pruning import (
+    Slot,
+    apply_rewrites,
+    fragments_to_rewrite,
+    mention_terms,
+    mentions,
+    prune,
+    short_name,
+)
+
+
+def test_el_titulo_debe_nombrar_marca_y_codigo():
+    assert title_names_model("Leitz IQ Home Office P4", "Leitz IQ Home Office P-4 Destructora")
+    assert title_names_model("Fellowes LX85", "Fellowes LX85 - Trituradora de papel")
+    assert not title_names_model("Fellowes LX85", "Fellowes LX65 - Trituradora")
+    assert not title_names_model("Fellowes LX85", "Rexel LX85 compatible")
+    # Sin código de modelo, todas las palabras del nombre.
+    assert title_names_model("Echo Show", "Amazon Echo Show 8")
+    assert not title_names_model("Echo Show", "Amazon Echo Dot")
+
+
+def test_packs_y_recambios_no_cuentan():
+    assert is_bundle_or_accessory("Fellowes LX85 + pack de 10 hojas lubricantes")
+    assert is_bundle_or_accessory("Recambio de bolsas para destructora")
+    assert not is_bundle_or_accessory("Fellowes LX85 - Trituradora de papel")
+
+
+def test_con_varias_palabras_de_serie_gana_la_mayor_cobertura():
+    titles = [
+        "Leitz IQ Slim Home Office P4 destructora",
+        "Leitz IQ Home Office P4 destructora",
+        "Leitz IQ Home Office P4 + lote de bolsas",
+    ]
+    assert best_candidates("Leitz IQ Home Office P4", titles) == [0, 1]
+    assert exact_name_match("Leitz IQ Home Office P4", titles) == 1
+
+
+def test_coincidencia_exacta_al_inicio_sin_variante():
+    titles = ["Fellowes LX85 Slim", "Fellowes LX85 - Trituradora P-4", "Otra cosa"]
+    assert exact_name_match("Fellowes Powershred LX85", titles) == 1
+    assert exact_name_match("Fellowes Powershred LX85", ["Fellowes LX85 Slim"]) is None
+
+
+def test_tema_del_articulo_y_categoria():
+    assert article_topic("Mejores destructoras de papel de 2026") == "destructoras de papel"
+    assert article_topic("Las mejores gafas VR en 2026: guía") == "gafas VR"
+    assert match_category("Informática", ["Audio", "informatica"]) == 1
+    assert match_category("Hogar inteligente y oficina", ["Audio"]) is None
+    assert match_category(None, ["Audio"]) is None
+
+
+ARTICLE = """# Mejores destructoras
+
+Hemos comparado cuatro modelos P-4.
+
+Si quieres algo barato, la Hama Premium M10 cumple.
+
+### Fellowes LX85
+
+Más capacidad que la Hama Premium M10.
+
+Ventajas:
+
+- Ciclo largo.
+
+### Rexel Momentum X410
+
+Equilibrada.
+
+Ventajas:
+
+- Papelera grande.
+
+### Leitz IQ P4
+
+Silenciosa.
+
+Ventajas:
+
+- Silencio.
+
+### Hama Premium M10
+
+Barata.
+
+Ventajas:
+
+- Precio.
+"""
+
+
+def test_poda_y_menciones_a_reescribir():
+    article = parse_article(ARTICLE)
+    pruned = prune(article, ["Hama Premium M10"])
+    assert [p.name for p in pruned.products] == ["Fellowes LX85", "Rexel Momentum X410", "Leitz IQ P4"]
+    fragments = fragments_to_rewrite(pruned, ["Hama Premium M10"], old_count=4)
+    texts = [text for _, text in fragments]
+    assert texts == [
+        "Hemos comparado cuatro modelos P-4.",
+        "Si quieres algo barato, la Hama Premium M10 cumple.",
+        "Más capacidad que la Hama Premium M10.",
+    ]
+    assert fragments[2][0] == Slot("body", 2, 0)
+
+
+def test_aplicar_reescrituras_y_vacio_elimina():
+    pruned = prune(parse_article(ARTICLE), ["Hama Premium M10"])
+    fragments = fragments_to_rewrite(pruned, ["Hama Premium M10"], old_count=4)
+    result = apply_rewrites(pruned, [
+        (fragments[0][0], "Hemos comparado tres modelos P-4."),
+        (fragments[1][0], ""),
+        (fragments[2][0], "Más capacidad que el resto."),
+    ])
+    paragraphs = [plain(b.runs) for b in result.blocks if isinstance(b, Paragraph)]
+    assert paragraphs == ["Hemos comparado tres modelos P-4."]
+    assert plain(result.products[0].body[0].runs) == "Más capacidad que el resto."
+
+
+def test_variante_tras_el_modelo_completo_no_cuenta():
+    titles = ["Xiaomi Smart Band 9 Active, Schermo TFT", "Xiaomi Smart Band 9, pantalla AMOLED"]
+    assert exact_name_match("Xiaomi Smart Band 9", titles) == 1
+    assert exact_name_match("Xiaomi Smart Band 9", titles[:1]) is None
+
+
+def test_los_tags_siguen_al_producto():
+    from app.modules.blog_autopublish.domain.pruning import swap_tag
+
+    assert swap_tag(["ANC", "Sony WF-C700N"], "Sony WF-C700N", "Sony WH-CH720N") == ["ANC", "Sony WH-CH720N"]
+    assert swap_tag(["ANC", "sony wf-c700n"], "Sony WF-C700N", None) == ["ANC"]
+
+
+def test_variante_del_nombre_es_obligatoria_en_el_titulo():
+    assert not title_names_model("Crucial X9 Pro", "Crucial X9 SSD 1TB Portátil")
+    assert title_names_model("Crucial X9 Pro", "Crucial X9 Pro SSD 1TB Portátil")
+    assert title_names_model("Amazfit Active MAX", "Amazfit Active MAX Reloj 48mm")
+
+
+def test_sin_codigo_un_numero_tras_el_nombre_es_otro_modelo():
+    titles = ["Logitech MX Brio 705 for Business, Cámara Web 4K", "Logitech MX Brio, webcam 4K"]
+    assert exact_name_match("Logitech MX Brio", titles) == 1
+
+
+def test_nombre_de_sustituto_corto():
+    assert short_name("Sony WH-CH720N") == "Sony WH-CH720N"
+    assert short_name("SANDISK Portable SSD 1 TB") == "SANDISK Portable SSD 1 TB"
+    assert (
+        short_name("RENPHO Balanza Peso Corporal con Pantalla Grande 7 Datos Corporales")
+        == "RENPHO Balanza Peso Corporal"
+    )
+
+
+def test_mencion_por_codigo_del_producto_cambiado():
+    terms = mention_terms(
+        ["Anker Power Bank 20000mAh 87W"],
+        ["Anker Zolo Power Bank", "Xiaomi HyperCharge 25000mAh 212W"],
+    )
+    assert mentions("la **Anker 20000mAh 87W** es la apuesta más razonable", terms, None)
+    assert not mentions("la **Anker Zolo** es la apuesta más razonable", terms, None)
