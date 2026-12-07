@@ -1,8 +1,9 @@
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.blog.domain.models import BlogPost
 from app.modules.blog_autopublish.domain.models import BlogDriveImport
 
 
@@ -33,10 +34,15 @@ class DriveImportRepository:
         return list(result.scalars().all())
 
     async def scheduled_between(self, start: datetime, end: datetime) -> bool:
+        """Hay un artículo del blog programado o publicado ese día, sea del
+        publicador o puesto a mano en el panel."""
         result = await self.session.execute(
-            select(BlogDriveImport.id).where(
-                BlogDriveImport.scheduled_for >= start, BlogDriveImport.scheduled_for < end
-            )
+            select(BlogPost.id).where(
+                or_(
+                    and_(BlogPost.status == "scheduled", BlogPost.scheduled_for >= start, BlogPost.scheduled_for < end),
+                    and_(BlogPost.status == "published", BlogPost.published_at >= start, BlogPost.published_at < end),
+                )
+            ).limit(1)
         )
         return result.first() is not None
 
