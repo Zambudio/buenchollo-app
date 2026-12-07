@@ -22,7 +22,8 @@ Navegador ── HTTPS ──> Cloudflare Worker (frontend SSR)
                                               └─> Amazon · Keepa · IA · Telegram · Sentry
 ```
 
-Contenedores del stack: `buenchollo-api`, `buenchollo-scheduler` y `cloudflared`. El NAS no
+Contenedores del stack: `buenchollo-api`, `buenchollo-scheduler`, `cloudflared`, `buenchollo-rembg` (quitafondos
+del publicador del blog), `buenchollo-whatsapp` y `db-backup`. El NAS no
 sirve el frontend ni abre puertos en el router.
 
 ---

@@ -71,8 +71,10 @@ services:
   # scheduler por la red interna (REMBG_URL=http://buenchollo-rembg:7000). Sin
   # secretos ni .env. Los modelos se descargan la primera vez y quedan en el
   # volumen rembg-models. Versión fijada: actualizar = cambiar el tag y recrear.
+  # 2.0.89 no sirve: su FastAPI 0.165.1 falla en cada petición con la telemetría
+  # de OpenTelemetry 1.46.0 (500 en /api/remove). Probar antes de subir el tag.
   buenchollo-rembg:
-    image: danielgatis/rembg:2.0.89
+    image: danielgatis/rembg:2.0.88
     container_name: buenchollo-rembg
     restart: always
     command: s --host 0.0.0.0 --port 7000 --no-ui
