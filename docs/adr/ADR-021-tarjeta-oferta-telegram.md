@@ -28,6 +28,12 @@ Opciones para generarla:
 
 - **Positivas:** el canal tiene un formato fijo (siempre 3:2) y el precio, el descuento y el ahorro se leen en la imagen. Sin dependencias ni servicios nuevos.
 - **Negativas:** cambiar el diseño exige tocar Python (y sus tests), no un HTML. Cada tienda nueva necesita su logo para verse completa.
-- **A vigilar:** la descarga y la composición ocurren dentro de la transacción del worker de programadas, con la fila bloqueada; alargan ese bloqueo unos segundos. El logo del canal (`app/assets/images/logo-bctech.png`) es provisional.
+- **A vigilar:** la descarga y la composición ocurren dentro de la transacción del worker de programadas, con la fila bloqueada; alargan ese bloqueo unos segundos (desde el 2026-12-09, como mucho unos 15 s de descarga y 30 s de envío por los plazos totales). El logo del canal (`app/assets/images/logo-bctech.png`) es provisional.
+
+## Revisión 2026-12-09 · reintentos sin duplicar (PR #173)
+
+- **Motivo:** de vez en cuando un chollo con rebaja salía con la foto original y las líneas de precio (4 casos desde el 2026-11-24, ~1,5 %). El caso del 2026-12-09 a las 20:00 fue un `ConnectionResetError` al subir la tarjeta, tratado como rechazo; la foto original salió 3 s después, así que un reintento lo habría resuelto. Detalle en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md).
+- **Decisión:** cada fallo del envío se clasifica en reintento (seguro que no llegó), entrega dudosa (se da por enviada, para no duplicar un post en el canal público) o rechazo (foto original), con plazos totales reales (punto 3 de la decisión). La conexión reiniciada o rota se reintenta (`RESET_IS_RETRYABLE = True`, decisión de Pedro). No hay aviso por Telegram al salir con la foto original: el canal Admin es el público; queda un único `warning` en el log.
+- **Coste:** un 5xx o un error de transporte desconocido ya no provocan la foto original. Si de verdad no llegó, ese chollo no se publica en ese momento y hay que publicarlo a mano. Se prefiere a arriesgar un post duplicado.
 
 Guía operativa: [`docs/guides/TELEGRAM-TARJETA-OFERTA.md`](../guides/TELEGRAM-TARJETA-OFERTA.md).

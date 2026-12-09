@@ -15,7 +15,8 @@ Decisión y alternativas: [ADR-021](../adr/ADR-021-tarjeta-oferta-telegram.md).
 | Logos de tiendas | `buenchollo-api/app/assets/images/stores/<clave>.png` |
 | Tipografía | `buenchollo-api/app/assets/fonts/SpaceGrotesk-latin.woff2` |
 | Especificación y referencia visual | `_handoff/plantilla-telegram-oferta/` (raíz de WEB-Buenchollo) |
-| Tests | `app/tests/test_deal_card.py`, `test_deal_photo.py` |
+| Envío y clasificación de fallos (reintento, entrega dudosa, rechazo) | `buenchollo-api/app/modules/telegram/infrastructure/telegram_bot.py` |
+| Tests | `app/tests/test_deal_card.py`, `test_deal_photo.py`, `test_telegram_bot_safety.py` |
 
 ## Qué envíos la llevan
 
@@ -42,9 +43,10 @@ margen. El worker de programaciones publica de uno en uno y no se queda atascado
   - **Seguro que no llegó** → se reintenta la tarjeta (hasta 2 veces, dentro del plazo):
     no se pudo conectar (`ConnectTimeout`, DNS, conexión rechazada) y 429 con un
     `retry_after` de hasta 10 s. La conexión reiniciada (`ConnectionResetError`) o rota
-    (`BrokenPipeError`), como el fallo real del 2026-12-09, se reintenta mientras
-    `RESET_IS_RETRYABLE = True` (`telegram_bot.py`, único sitio donde se decide; con
-    `False` pasa a entrega dudosa).
+    (`BrokenPipeError`), como el fallo real del 2026-12-09, también se reintenta:
+    `RESET_IS_RETRYABLE = True` en `telegram_bot.py`, único sitio donde se decide
+    (decisión de Pedro del 2026-12-09; con `False` pasaría a entrega dudosa y ese chollo
+    no se publicaría).
   - **Entrega dudosa** → se da por enviada, sin reintento ni foto original, para no
     duplicar el post: tiempo de lectura agotado, respuesta cortada, cierre sin respuesta,
     5xx y cualquier error de transporte desconocido.
@@ -54,8 +56,25 @@ margen. El worker de programaciones publica de uno en uno y no se queda atascado
 Cada post que **debía** llevar tarjeta (había rebaja) y sale con la foto original deja un
 único `warning` en el log («Post publicado con la foto original en vez de la tarjeta: …»)
 con el motivo; los pasos intermedios (reintentos, cada descarga fallida, foto rechazada o
-demasiado grande) van como `info`. No se
-avisa por Telegram: el canal Admin es el canal público de chollos.
+demasiado grande) van como `info`. No se avisa por Telegram: el canal Admin es el canal
+público de chollos (allí salen las publicaciones programadas), así que un aviso técnico lo
+verían los suscriptores. Se probó y se retiró en el mismo PR #173.
+
+### Diagnóstico: un chollo salió con el formato antiguo
+
+Formato antiguo = foto simple del producto y, en el texto, «💶 Precio … (antes …)» y
+«💰 Ahorro …». Si había rebaja, es que no salió la tarjeta:
+
+1. Logs del contenedor que publicó (`buenchollo-scheduler` para las programadas,
+   `buenchollo-api` para el panel), alrededor de la hora del post (están en UTC):
+   `Post publicado con la foto original en vez de la tarjeta: <motivo>` dice por qué.
+   Los `info` anteriores muestran los reintentos.
+2. Frecuencia, en la BD: publicaciones con `text ~ 'Precio:'` y `previous_price > price`
+   en `telegram_publications` (sin rebaja, la foto original es lo esperado).
+3. Para corregir el post, se vuelve a publicar desde el panel.
+
+Incidente que motivó los reintentos (2026-12-09): [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)
+(entrada del 2026-12-09).
 
 ## Texto del post: sin precio ni ahorro (2026-11-23)
 
