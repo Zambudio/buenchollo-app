@@ -1,5 +1,6 @@
 """Seguridad del cliente de Telegram: el token no se filtra y la descarga de
 imágenes no puede apuntar a la red interna (SSRF)."""
+import json
 import logging
 from unittest.mock import MagicMock, patch
 
@@ -143,3 +144,48 @@ def test_entrega_dudosa_solo_si_la_peticion_pudo_llegar(error, unknown):
     with patch.object(tb.requests, "post", side_effect=error):
         assert bot.send_photo_bytes(b"jpg", chat_id="-100") is False
     assert bot.last_delivery_unknown is unknown
+
+
+def _aborted(cause):
+    # Así envuelve requests un corte de la conexión: ProtocolError de urllib3 con la causa dentro.
+    from urllib3.exceptions import ProtocolError
+
+    return requests.exceptions.ConnectionError(ProtocolError("Connection aborted.", cause))
+
+
+@pytest.mark.parametrize(
+    ("error", "unknown", "retry"),
+    [
+        (_aborted(ConnectionResetError(104, "Connection reset by peer")), False, True),
+        (requests.exceptions.ConnectTimeout("no conecta"), False, True),
+        (_aborted(tb.RemoteDisconnected("cerró sin responder")), True, False),  # pudo llegar
+        (requests.exceptions.ReadTimeout("sin respuesta"), True, False),
+        (requests.exceptions.ConnectionError("otra cosa"), False, False),
+    ],
+)
+def test_reintento_solo_si_es_seguro_que_no_llego(error, unknown, retry):
+    bot = TelegramBot("tok")
+    with patch.object(tb.requests, "post", side_effect=error):
+        assert bot.send_photo_bytes(b"jpg", chat_id="-100") is False
+    assert bot.last_delivery_unknown is unknown
+    assert (bot.last_retry_after is not None) is retry
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "retry_after"),
+    [
+        (429, {"ok": False, "description": "Too Many Requests", "parameters": {"retry_after": 3}}, 3.0),
+        (429, {"ok": False, "parameters": {"retry_after": 60}}, None),  # demasiado: no se espera
+        (502, {"ok": False, "description": "Bad Gateway"}, tb.TRANSIENT_RETRY_SECONDS),
+        (400, {"ok": False, "description": "Bad Request: PHOTO_INVALID_DIMENSIONS"}, None),
+    ],
+)
+def test_reintento_segun_la_respuesta_de_telegram(status, body, retry_after):
+    resp = requests.Response()
+    resp.status_code = status
+    resp._content = json.dumps(body).encode()
+    bot = TelegramBot("tok")
+    with patch.object(tb.requests, "post", return_value=resp):
+        assert bot.send_photo_bytes(b"jpg", chat_id="-100") is False
+    assert bot.last_delivery_unknown is False
+    assert bot.last_retry_after == retry_after

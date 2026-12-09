@@ -2,10 +2,12 @@
 
 import json
 import logging
+from http.client import RemoteDisconnected
 from typing import Any
 from urllib.parse import urljoin, urlparse
 
 import requests
+from urllib3.exceptions import NewConnectionError
 
 from app.core.ssrf import resolves_to_private_ip
 
@@ -16,6 +18,25 @@ _BASE = "https://api.telegram.org/bot{token}/{method}"
 # Límite de Telegram para fotos subidas por multipart.
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_REDIRECTS = 3
+
+# Reintentos de envíos que fallan por un problema transitorio.
+TRANSIENT_RETRY_SECONDS = 2.0
+MAX_RETRY_AFTER_SECONDS = 10.0
+
+
+def _causes(exc: BaseException) -> list[BaseException]:
+    """La excepción y las que envuelve: `requests` guarda la causa real
+    (p. ej. `ConnectionResetError`) dentro de las de urllib3."""
+    seen: list[BaseException] = []
+    pending = [exc]
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.append(current)
+        nested = [current.__cause__, current.__context__, getattr(current, "reason", None), *current.args]
+        pending.extend(e for e in nested if isinstance(e, BaseException))
+    return seen
 
 
 class TelegramBot:
@@ -205,10 +226,13 @@ class TelegramBot:
         self.last_error = None
         self.last_message_id = None
         # True si la petición salió pero no hubo respuesta (tiempo de lectura
-        # agotado, respuesta cortada): la foto pudo llegar, así que quien llama no
-        # debe reenviarla. Si ni siquiera conectó (DNS, conexión rechazada,
-        # tiempo de conexión), no llegó: False y se puede reintentar.
+        # agotado, respuesta cortada, el servidor cerró sin responder): la foto
+        # pudo llegar, así que quien llama no debe reenviarla.
         self.last_delivery_unknown = False
+        # Segundos a esperar antes de reintentar si el fallo es transitorio y
+        # seguro que no llegó nada (conexión reiniciada o sin conectar, 429, 5xx);
+        # None si no tiene sentido reintentar.
+        self.last_retry_after = None
         chat = self._resolve_chat(chat_id)
         data: dict[str, Any] = {"chat_id": chat, "caption": caption}
         if entities:
@@ -224,15 +248,39 @@ class TelegramBot:
                 self.last_message_id = self._message_id(resp)
                 return True
             self.last_error = self._extract_error(resp)
+            self.last_retry_after = self._retry_after(resp)
             logger.error("Telegram sendPhoto (imagen generada) falló: %s", self.last_error)
             return False
         except Exception as exc:
             self.last_error = self._redact(exc)
-            self.last_delivery_unknown = isinstance(
-                exc, (requests.exceptions.ReadTimeout, requests.exceptions.ChunkedEncodingError)
+            causes = _causes(exc)
+            self.last_delivery_unknown = any(
+                isinstance(c, (requests.exceptions.ReadTimeout, requests.exceptions.ChunkedEncodingError,
+                               RemoteDisconnected))
+                for c in causes
             )
+            if not self.last_delivery_unknown and any(
+                isinstance(c, (requests.exceptions.ConnectTimeout, ConnectionResetError, BrokenPipeError,
+                               NewConnectionError))
+                for c in causes
+            ):
+                self.last_retry_after = TRANSIENT_RETRY_SECONDS
             logger.error("Telegram sendPhoto (imagen generada) falló: %s", self.last_error)
             return False
+
+    @staticmethod
+    def _retry_after(resp: requests.Response) -> float | None:
+        """Espera antes de reintentar una respuesta de error: 429 con su
+        `retry_after` (si no es excesivo) y 5xx; None si Telegram la rechazó."""
+        if resp.status_code >= 500:
+            return TRANSIENT_RETRY_SECONDS
+        if resp.status_code != 429:
+            return None
+        try:
+            wait = float(resp.json()["parameters"]["retry_after"])
+        except Exception:
+            return TRANSIENT_RETRY_SECONDS
+        return wait if wait <= MAX_RETRY_AFTER_SECONDS else None
 
     # ── Envío de post formateado (panel Telegram) ──────────────────────────────
 

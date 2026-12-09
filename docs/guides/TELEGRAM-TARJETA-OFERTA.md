@@ -29,6 +29,17 @@ Sin precio anterior, con anterior ≤ actual, si la foto no se descarga o no se 
 la composición, si Telegram rechaza la tarjeta o con `DEAL_CARD_ENABLED=false`. Nunca
 bloquea una publicación. Los fallos se registran como `warning` en los logs de la API.
 
+Reintentos (2026-12-09): la descarga de la foto se reintenta 2 veces (1 s entre intentos).
+Si el envío de la tarjeta falla por algo transitorio y es seguro que no llegó (conexión
+reiniciada o sin conectar, HTTP 429 con su `retry_after` de hasta 10 s, 5xx), se reintenta
+la tarjeta hasta 2 veces antes de pasar a la foto original. Si Telegram no responde tras
+recibirla (tiempo de lectura agotado, conexión cerrada sin respuesta), se da por enviada:
+ni reintento ni foto original, para no duplicar el post. Un rechazo 4xx (p. ej.
+`PHOTO_INVALID_DIMENSIONS`) pasa directo a la foto original.
+
+Cuando un post que **debía** llevar tarjeta (había rebaja) sale con la foto original, se
+avisa al canal Admin (`TELEGRAM_ADMIN_CHANNEL_ID`) con el producto, el motivo y el enlace.
+
 ## Texto del post: sin precio ni ahorro (2026-11-23)
 
 La tarjeta ya muestra el precio, el anterior y el ahorro, así que el texto no repite las

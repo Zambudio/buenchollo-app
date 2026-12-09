@@ -323,3 +323,131 @@ def test_whatsapp_copy_with_card_drops_its_price_lines():
     wa = "🔥 *Webcam*\n\n🏷️ *Precio: 18,51 €*\n💸 *Ahorro: 11,48 €*\n\n👉 https://amzn.to/x"
     send_whatsapp_copy(bot, chat_id="admin", telegram_text="x", whatsapp_text=wa, image_bytes=b"T")
     assert bot.calls[0][2] == "🔥 *Webcam*\n\n👉 https://amzn.to/x"
+
+
+# ── Reintentos y aviso al canal Admin ───────────────────────────────────────
+
+class ScriptedBot(FakeBot):
+    """Cada envío de la tarjeta toma el siguiente resultado del guion:
+    True (llega), "retry" (transitorio, seguro que no llegó), "unknown"
+    (sin respuesta: pudo llegar) o "reject" (4xx)."""
+
+    def __init__(self, outcomes, *, images=None):
+        super().__init__()
+        self.outcomes = list(outcomes)
+        self.images = list(images) if images is not None else None
+        self.admin = []
+
+    def download_image(self, url):
+        self.calls.append(("download", url))
+        return self.images.pop(0) if self.images is not None else self.image
+
+    def send_photo_bytes(self, content, chat_id=None, caption="", entities=None):
+        self.calls.append(("bytes", content, caption))
+        outcome = self.outcomes.pop(0)
+        self.last_delivery_unknown = outcome == "unknown"
+        self.last_retry_after = 1.5 if outcome == "retry" else None
+        self.last_error = None if outcome is True else f"error {outcome}"
+        return outcome is True
+
+    def send_admin_notification(self, text, chat_id=None):
+        self.admin.append((chat_id, text))
+        return True
+
+
+@pytest.fixture(autouse=True)
+def sleeps(monkeypatch):
+    waits = []
+    monkeypatch.setattr(deal_photo.time, "sleep", waits.append)
+    return waits
+
+
+@pytest.fixture
+def admin_channel(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_ENABLED", "true")
+    monkeypatch.setenv("TELEGRAM_ADMIN_CHANNEL_ID", "-100admin")
+    get_settings.cache_clear()
+    yield "-100admin"
+    get_settings.cache_clear()
+
+
+def _send(bot, card=b"T"):
+    return send_deal_post(bot, text=POST, entities_for=_no_entities, image_url="u", chat_id="c",
+                          card=card, data=DealCardData(18.51, 29.99, "Amazon", 38))
+
+
+def test_card_is_sent_after_a_transient_failure(sleeps, admin_channel):
+    bot = ScriptedBot(["retry", True])
+    assert _send(bot) == POST_SIN_PRECIO
+    assert [c[0] for c in bot.calls] == ["bytes", "bytes"]
+    assert sleeps == [1.5]
+    assert bot.admin == []
+
+
+def test_card_rejected_with_4xx_falls_back_without_retrying(sleeps, admin_channel):
+    bot = ScriptedBot(["reject"])
+    assert _send(bot) == POST
+    assert [c[0] for c in bot.calls] == ["bytes", "url"]
+    assert sleeps == []
+
+
+def test_card_falls_back_when_every_retry_fails(sleeps, admin_channel):
+    bot = ScriptedBot(["retry", "retry", "retry"])
+    assert _send(bot) == POST
+    assert [c[0] for c in bot.calls] == ["bytes", "bytes", "bytes", "url"]
+    assert sleeps == [1.5, 1.5]
+    assert len(bot.admin) == 1
+
+
+def test_unknown_delivery_after_a_retry_is_not_duplicated(sleeps, admin_channel):
+    bot = ScriptedBot(["retry", "unknown"])
+    assert _send(bot) == POST_SIN_PRECIO
+    assert [c[0] for c in bot.calls] == ["bytes", "bytes"]
+    assert bot.admin == []
+
+
+def test_fallback_to_the_original_photo_alerts_the_admin_channel(sleeps, admin_channel):
+    bot = ScriptedBot(["reject"])
+    _send(bot)
+    (chat, text), = bot.admin
+    assert chat == "-100admin"
+    assert "🍄 Webcam UGREEN" in text
+    assert "error reject" in text
+    assert "https://amzn.to/x" in text
+
+
+def test_card_that_could_not_be_rendered_alerts_the_admin_channel(sleeps, admin_channel):
+    bot = ScriptedBot([])
+    assert _send(bot, card=None) == POST
+    assert len(bot.admin) == 1 and "no se pudo generar la tarjeta" in bot.admin[0][1]
+
+
+def test_no_alert_when_the_deal_has_no_card(sleeps, admin_channel):
+    bot = ScriptedBot([])
+    send_deal_post(bot, text=POST, entities_for=_no_entities, image_url="u", chat_id="c",
+                   card=None, data=DealCardData(18.51, None, "Amazon"))
+    assert bot.admin == []
+
+
+def test_no_alert_without_admin_channel(sleeps, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_ADMIN_CHANNEL_ID", "")
+    get_settings.cache_clear()
+    bot = ScriptedBot(["reject"])
+    try:
+        _send(bot)
+    finally:
+        get_settings.cache_clear()
+    assert bot.admin == []
+
+
+def test_render_card_retries_the_photo_download(sleeps):
+    bot = ScriptedBot([], images=[None, b"foto"])
+    assert render_card(bot, "https://img/x.jpg", _data()) == b"TARJETA"
+    assert [c[0] for c in bot.calls] == ["download", "download"]
+    assert sleeps == [deal_photo.DOWNLOAD_RETRY_SECONDS]
+
+
+def test_render_card_gives_up_after_the_download_retries(sleeps):
+    bot = ScriptedBot([], images=[None] * (deal_photo.DOWNLOAD_RETRIES + 1))
+    assert render_card(bot, "https://img/x.jpg", _data()) is None
+    assert len(bot.calls) == deal_photo.DOWNLOAD_RETRIES + 1
