@@ -17,14 +17,13 @@ de pasar a la foto original. Si Telegram no responde (tiempo de lectura
 agotado, conexión cerrada sin respuesta), la foto pudo llegar igualmente: se da
 por enviada y no se reintenta, para no duplicar un post en el canal público.
 
-Cuando un post que debía llevar tarjeta sale con la foto original, se avisa al
-canal Admin (producto, motivo y enlace).
+Cuando un post que debía llevar tarjeta sale con la foto original, queda un
+`warning` en el log con el motivo.
 """
 
 from __future__ import annotations
 
 import logging
-import re
 import time
 from collections.abc import Callable
 from decimal import Decimal
@@ -41,8 +40,6 @@ Number = float | Decimal | int | None
 DOWNLOAD_RETRIES = 2
 DOWNLOAD_RETRY_SECONDS = 1.0
 CARD_SEND_RETRIES = 2
-
-_URL = re.compile(r"https?://\S+")
 
 
 def store_name_of(deal) -> str | None:
@@ -159,23 +156,7 @@ def send_deal_post(
     caption = caption_for(text, card_sent=False, data=data)
     if bot.send_preformatted(text=caption, entities=entities_for(caption), image_url=image_url, chat_id=chat_id):
         if reason:
-            _alert_original_photo(bot, text, reason)
+            logger.warning("Post publicado con la foto original en vez de la tarjeta: %s", reason)
         return caption
     return None
 
-
-def _alert_original_photo(bot, text: str, reason: str) -> None:
-    """Aviso al canal Admin: un post que debía llevar tarjeta salió con la foto
-    original (y las líneas de precio). Nunca lanza."""
-    admin_chat = (get_settings().telegram_admin_channel_id or "").strip()
-    if not admin_chat:
-        return
-    product = next((line.strip() for line in text.splitlines() if line.strip()), "chollo")
-    link = _URL.search(text)
-    message = f"⚠️ Publicado con la foto original (sin tarjeta): {product}\nMotivo: {reason}"
-    if link:
-        message += f"\n{link.group(0)}"
-    try:
-        bot.send_admin_notification(message, chat_id=admin_chat)
-    except Exception:
-        logger.warning("No se pudo avisar al canal Admin de la foto original", exc_info=True)

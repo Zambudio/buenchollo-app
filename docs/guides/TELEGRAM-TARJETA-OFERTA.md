@@ -37,8 +37,9 @@ recibirla (tiempo de lectura agotado, conexión cerrada sin respuesta), se da po
 ni reintento ni foto original, para no duplicar el post. Un rechazo 4xx (p. ej.
 `PHOTO_INVALID_DIMENSIONS`) pasa directo a la foto original.
 
-Cuando un post que **debía** llevar tarjeta (había rebaja) sale con la foto original, se
-avisa al canal Admin (`TELEGRAM_ADMIN_CHANNEL_ID`) con el producto, el motivo y el enlace.
+Cuando un post que **debía** llevar tarjeta (había rebaja) sale con la foto original, queda
+un `warning` en el log («Post publicado con la foto original en vez de la tarjeta: …») con
+el motivo. No se avisa por Telegram: el canal Admin es el canal público de chollos.
 
 ## Texto del post: sin precio ni ahorro (2026-11-23)
 

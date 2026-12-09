@@ -325,7 +325,7 @@ def test_whatsapp_copy_with_card_drops_its_price_lines():
     assert bot.calls[0][2] == "🔥 *Webcam*\n\n👉 https://amzn.to/x"
 
 
-# ── Reintentos y aviso al canal Admin ───────────────────────────────────────
+# ── Reintentos ──────────────────────────────────────────────────────────────
 
 class ScriptedBot(FakeBot):
     """Cada envío de la tarjeta toma el siguiente resultado del guion:
@@ -336,7 +336,6 @@ class ScriptedBot(FakeBot):
         super().__init__()
         self.outcomes = list(outcomes)
         self.images = list(images) if images is not None else None
-        self.admin = []
 
     def download_image(self, url):
         self.calls.append(("download", url))
@@ -350,10 +349,6 @@ class ScriptedBot(FakeBot):
         self.last_error = None if outcome is True else f"error {outcome}"
         return outcome is True
 
-    def send_admin_notification(self, text, chat_id=None):
-        self.admin.append((chat_id, text))
-        return True
-
 
 @pytest.fixture(autouse=True)
 def sleeps(monkeypatch):
@@ -362,82 +357,44 @@ def sleeps(monkeypatch):
     return waits
 
 
-@pytest.fixture
-def admin_channel(monkeypatch):
-    monkeypatch.setenv("TELEGRAM_ENABLED", "true")
-    monkeypatch.setenv("TELEGRAM_ADMIN_CHANNEL_ID", "-100admin")
-    get_settings.cache_clear()
-    yield "-100admin"
-    get_settings.cache_clear()
-
-
 def _send(bot, card=b"T"):
     return send_deal_post(bot, text=POST, entities_for=_no_entities, image_url="u", chat_id="c",
                           card=card, data=DealCardData(18.51, 29.99, "Amazon", 38))
 
 
-def test_card_is_sent_after_a_transient_failure(sleeps, admin_channel):
+def test_card_is_sent_after_a_transient_failure(sleeps):
     bot = ScriptedBot(["retry", True])
     assert _send(bot) == POST_SIN_PRECIO
     assert [c[0] for c in bot.calls] == ["bytes", "bytes"]
     assert sleeps == [1.5]
-    assert bot.admin == []
 
 
-def test_card_rejected_with_4xx_falls_back_without_retrying(sleeps, admin_channel):
+def test_card_rejected_with_4xx_falls_back_without_retrying(sleeps):
     bot = ScriptedBot(["reject"])
     assert _send(bot) == POST
     assert [c[0] for c in bot.calls] == ["bytes", "url"]
     assert sleeps == []
 
 
-def test_card_falls_back_when_every_retry_fails(sleeps, admin_channel):
+def test_card_falls_back_when_every_retry_fails(sleeps):
     bot = ScriptedBot(["retry", "retry", "retry"])
     assert _send(bot) == POST
     assert [c[0] for c in bot.calls] == ["bytes", "bytes", "bytes", "url"]
     assert sleeps == [1.5, 1.5]
-    assert len(bot.admin) == 1
 
 
-def test_unknown_delivery_after_a_retry_is_not_duplicated(sleeps, admin_channel):
+def test_unknown_delivery_after_a_retry_is_not_duplicated(sleeps):
     bot = ScriptedBot(["retry", "unknown"])
     assert _send(bot) == POST_SIN_PRECIO
     assert [c[0] for c in bot.calls] == ["bytes", "bytes"]
-    assert bot.admin == []
 
 
-def test_fallback_to_the_original_photo_alerts_the_admin_channel(sleeps, admin_channel):
+def test_fallback_to_the_original_photo_is_logged(sleeps, caplog):
     bot = ScriptedBot(["reject"])
-    _send(bot)
-    (chat, text), = bot.admin
-    assert chat == "-100admin"
-    assert "🍄 Webcam UGREEN" in text
-    assert "error reject" in text
-    assert "https://amzn.to/x" in text
-
-
-def test_card_that_could_not_be_rendered_alerts_the_admin_channel(sleeps, admin_channel):
-    bot = ScriptedBot([])
-    assert _send(bot, card=None) == POST
-    assert len(bot.admin) == 1 and "no se pudo generar la tarjeta" in bot.admin[0][1]
-
-
-def test_no_alert_when_the_deal_has_no_card(sleeps, admin_channel):
-    bot = ScriptedBot([])
-    send_deal_post(bot, text=POST, entities_for=_no_entities, image_url="u", chat_id="c",
-                   card=None, data=DealCardData(18.51, None, "Amazon"))
-    assert bot.admin == []
-
-
-def test_no_alert_without_admin_channel(sleeps, monkeypatch):
-    monkeypatch.setenv("TELEGRAM_ADMIN_CHANNEL_ID", "")
-    get_settings.cache_clear()
-    bot = ScriptedBot(["reject"])
-    try:
+    with caplog.at_level("WARNING", logger=deal_photo.logger.name):
         _send(bot)
-    finally:
-        get_settings.cache_clear()
-    assert bot.admin == []
+    assert "Post publicado con la foto original en vez de la tarjeta" in caplog.text
+    assert "error reject" in caplog.text
 
 
 def test_render_card_retries_the_photo_download(sleeps):
