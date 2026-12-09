@@ -27,11 +27,11 @@ class FakeBot:
         self.last_delivery_unknown = False
         self.last_error = None
 
-    def download_image(self, url):
+    def download_image(self, url, deadline=None):
         self.calls.append(("download", url))
         return self.image
 
-    def send_photo_bytes(self, content, chat_id=None, caption="", entities=None):
+    def send_photo_bytes(self, content, chat_id=None, caption="", entities=None, deadline=None):
         self.calls.append(("bytes", content, caption))
         self.last_delivery_unknown = self.unknown
         return self.photo_ok
@@ -94,7 +94,7 @@ def test_render_card_when_the_photo_does_not_download():
 
 def test_render_card_never_raises():
     class Broken(FakeBot):
-        def download_image(self, url):
+        def download_image(self, url, deadline=None):
             raise RuntimeError("red caída")
 
     assert render_card(Broken(), "https://img/x.jpg", _data()) is None
@@ -337,11 +337,11 @@ class ScriptedBot(FakeBot):
         self.outcomes = list(outcomes)
         self.images = list(images) if images is not None else None
 
-    def download_image(self, url):
+    def download_image(self, url, deadline=None):
         self.calls.append(("download", url))
         return self.images.pop(0) if self.images is not None else self.image
 
-    def send_photo_bytes(self, content, chat_id=None, caption="", entities=None):
+    def send_photo_bytes(self, content, chat_id=None, caption="", entities=None, deadline=None):
         self.calls.append(("bytes", content, caption))
         outcome = self.outcomes.pop(0)
         self.last_delivery_unknown = outcome == "unknown"
@@ -418,23 +418,130 @@ def test_unrendered_card_logs_a_single_warning(sleeps, caplog):
     assert "no se pudo generar la tarjeta" in warning
 
 
-def test_card_retries_stop_at_the_time_budget(sleeps, monkeypatch):
-    # Primer intento: 8 s; el segundo acaba en 19 s y otro (1,5 s de espera) ya no cabe en 20 s.
-    clock = iter([0.0, 8.0, 19.0])
-    monkeypatch.setattr(deal_photo.time, "monotonic", lambda: next(clock))
-    bot = ScriptedBot(["retry", "retry", "retry"])
+class FakeClock:
+    """Reloj simulado para `deal_photo.time` (y `telegram_bot.time`, el mismo
+    módulo): `sleep` y cada petición hacen avanzar el tiempo."""
+
+    def __init__(self, monkeypatch):
+        self.now = 1000.0
+        self.waits = []
+        monkeypatch.setattr(deal_photo.time, "monotonic", lambda: self.now)
+        monkeypatch.setattr(deal_photo.time, "sleep", self.sleep)
+
+    def sleep(self, seconds):
+        self.waits.append(seconds)
+        self.now += seconds
+
+
+class SlowBot(ScriptedBot):
+    """Cada intento tarda `cost` segundos, pero respeta el plazo que recibe
+    (como el cliente real, que ajusta su timeout al tiempo que queda)."""
+
+    def __init__(self, clock, cost, outcomes=(), images=None):
+        super().__init__(outcomes, images=images)
+        self.clock = clock
+        self.cost = cost
+        self.deadlines = []
+
+    def _spend(self, deadline):
+        self.deadlines.append(deadline)
+        self.clock.now += min(self.cost, max(deadline - self.clock.now, 0))
+
+    def download_image(self, url, deadline=None):
+        self._spend(deadline)
+        return super().download_image(url)
+
+    def send_photo_bytes(self, content, chat_id=None, caption="", entities=None, deadline=None):
+        self._spend(deadline)
+        return super().send_photo_bytes(content, chat_id, caption, entities)
+
+
+@pytest.mark.parametrize("cost", [5.0, 12.0, 25.0, 60.0])
+def test_card_send_never_exceeds_its_deadline(monkeypatch, cost):
+    clock = FakeClock(monkeypatch)
+    start = clock.now
+    bot = SlowBot(clock, cost, outcomes=["retry"] * (deal_photo.CARD_SEND_RETRIES + 1))
+    assert _send(bot) == POST  # al final, foto original
+    assert clock.now - start <= deal_photo.CARD_SEND_BUDGET_SECONDS
+    assert set(bot.deadlines) == {start + deal_photo.CARD_SEND_BUDGET_SECONDS}
+
+
+def test_card_send_does_not_start_an_attempt_without_margin(monkeypatch):
+    clock = FakeClock(monkeypatch)
+    # 27 s el primero: quedan 3 s, menos la espera de 1,5 s no llega al margen mínimo.
+    bot = SlowBot(clock, 27.0, outcomes=["retry", True])
     assert _send(bot) == POST
-    assert [c[0] for c in bot.calls] == ["bytes", "bytes", "url"]
-    assert sleeps == [1.5]
+    assert [c[0] for c in bot.calls] == ["bytes", "url"]
+    assert clock.waits == []
 
 
-def test_download_retries_stop_at_the_time_budget(sleeps, monkeypatch):
-    clock = iter([0.0, 14.5])
-    monkeypatch.setattr(deal_photo.time, "monotonic", lambda: next(clock))
-    bot = ScriptedBot([], images=[None, b"foto"])
+@pytest.mark.parametrize("cost", [3.0, 7.0, 14.0, 60.0])
+def test_photo_download_never_exceeds_its_deadline(monkeypatch, cost):
+    clock = FakeClock(monkeypatch)
+    start = clock.now
+    bot = SlowBot(clock, cost, images=[None] * (deal_photo.DOWNLOAD_RETRIES + 1))
     assert render_card(bot, "https://img/x.jpg", _data()) is None
-    assert [c[0] for c in bot.calls] == ["download"]
-    assert sleeps == []
+    assert clock.now - start <= deal_photo.DOWNLOAD_BUDGET_SECONDS
+    assert set(bot.deadlines) == {start + deal_photo.DOWNLOAD_BUDGET_SECONDS}
+
+
+def test_real_client_adjusts_each_request_to_the_deadline(monkeypatch):
+    """Con el `TelegramBot` real: cada petición agota su tiempo de conexión y
+    falla de forma reintentable. Cada petición recibe un timeout que cabe en lo
+    que queda de plazo y el total no lo pasa, en la descarga y en el envío."""
+    import requests
+
+    from app.modules.telegram.infrastructure import telegram_bot as tb
+
+    clock = FakeClock(monkeypatch)
+    timeouts = []
+
+    def hang(url, **kwargs):
+        connect, read = kwargs["timeout"]
+        timeouts.append((clock.now, connect + read))
+        clock.now += connect
+        raise requests.exceptions.ConnectTimeout("no conecta")
+
+    monkeypatch.setattr(tb.requests, "get", hang)
+    monkeypatch.setattr(tb.requests, "post", hang)
+    monkeypatch.setattr(tb.TelegramBot, "_is_downloadable", staticmethod(lambda url: True))
+    bot = tb.TelegramBot("tok")
+    monkeypatch.setattr(bot, "send_preformatted", lambda **kw: True)
+
+    start = clock.now
+    assert render_card(bot, "https://img/x.jpg", _data()) is None
+    assert clock.now - start <= deal_photo.DOWNLOAD_BUDGET_SECONDS
+    assert all(at + total <= start + deal_photo.DOWNLOAD_BUDGET_SECONDS for at, total in timeouts)
+
+    start = clock.now
+    timeouts.clear()
+    assert _send(bot) == POST
+    assert clock.now - start <= deal_photo.CARD_SEND_BUDGET_SECONDS
+    assert len(timeouts) >= 2  # hubo reintento dentro del plazo
+    assert all(at + total <= start + deal_photo.CARD_SEND_BUDGET_SECONDS for at, total in timeouts)
+
+
+def test_real_client_failed_downloads_leave_a_single_warning(sleeps, monkeypatch, caplog):
+    import requests
+
+    from app.modules.telegram.infrastructure import telegram_bot as tb
+
+    calls = []
+
+    def fail(url, **kwargs):
+        calls.append(url)
+        raise requests.exceptions.ConnectionError("CDN caída")
+
+    monkeypatch.setattr(tb.requests, "get", fail)
+    monkeypatch.setattr(tb.TelegramBot, "_is_downloadable", staticmethod(lambda url: True))
+    bot = tb.TelegramBot("tok")
+    monkeypatch.setattr(bot, "send_preformatted", lambda **kw: True)
+    with caplog.at_level("INFO"):
+        card = render_card(bot, "https://img/x.jpg", _data())
+        assert _send(bot, card=card) == POST
+    assert len(calls) == deal_photo.DOWNLOAD_RETRIES + 1
+    (warning,) = _warnings(caplog)
+    assert "Post publicado con la foto original" in warning
 
 
 # ── No duplicar el post: con el cliente real de Telegram ────────────────────

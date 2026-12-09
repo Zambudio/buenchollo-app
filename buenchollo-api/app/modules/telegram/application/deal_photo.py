@@ -13,8 +13,9 @@ producto tal cual, como siempre. Nunca bloquea una publicación:
 
 Si el envío de la tarjeta falla y es seguro que no llegó (no se pudo conectar;
 conexión reiniciada o rota mientras `RESET_IS_RETRYABLE`; 429 con su
-`retry_after`), se reintenta la tarjeta, dentro de un presupuesto de tiempo,
-antes de pasar a la foto original. Con cualquier otro fallo (tiempo de lectura
+`retry_after`), se reintenta la tarjeta, dentro de un plazo total real (cada
+petición ajusta su timeout al tiempo que quede), antes de pasar a la foto
+original. Con cualquier otro fallo (tiempo de lectura
 agotado, conexión cerrada sin respuesta, 5xx, error de transporte desconocido)
 la foto pudo llegar: se da por enviada, sin reintento ni foto original, para no
 duplicar un post en el canal público.
@@ -39,14 +40,16 @@ logger = logging.getLogger(__name__)
 Number = float | Decimal | int | None
 
 # Intentos extra (tras el primero) de la descarga de la foto y del envío de la
-# tarjeta. Solo se empieza otro intento si cabe en el presupuesto (segundos
-# desde el primero, contando la espera): el worker de programaciones publica de
-# uno en uno y no debe quedarse atascado en un chollo.
+# tarjeta, dentro de un plazo total: cada intento recibe ese plazo y el cliente
+# ajusta su timeout al tiempo que quede, y no se empieza un intento con menos
+# margen que `MIN_ATTEMPT_SECONDS`. El worker de programaciones publica de uno
+# en uno y no debe quedarse atascado en un chollo.
 DOWNLOAD_RETRIES = 2
 DOWNLOAD_RETRY_SECONDS = 1.0
 DOWNLOAD_BUDGET_SECONDS = 15.0
 CARD_SEND_RETRIES = 2
-CARD_SEND_BUDGET_SECONDS = 20.0
+CARD_SEND_BUDGET_SECONDS = 30.0
+MIN_ATTEMPT_SECONDS = 2.0
 
 
 def store_name_of(deal) -> str | None:
@@ -102,15 +105,20 @@ def render_card(bot, image_url: str | None, data: DealCardData | None) -> bytes 
         return None
 
 
+def _has_room(deadline: float, wait: float = 0.0) -> bool:
+    """¿Cabe otro intento (tras esperar `wait`) antes del plazo?"""
+    return deadline - time.monotonic() - wait >= MIN_ATTEMPT_SECONDS
+
+
 def _download_with_retries(bot, image_url: str) -> bytes | None:
-    start = time.monotonic()
+    deadline = time.monotonic() + DOWNLOAD_BUDGET_SECONDS
     for attempt in range(DOWNLOAD_RETRIES + 1):
         if attempt:
-            if time.monotonic() - start + DOWNLOAD_RETRY_SECONDS > DOWNLOAD_BUDGET_SECONDS:
+            if not _has_room(deadline, DOWNLOAD_RETRY_SECONDS):
                 break
             time.sleep(DOWNLOAD_RETRY_SECONDS)
         try:
-            image = bot.download_image(image_url)
+            image = bot.download_image(image_url, deadline=deadline)
         except Exception:
             logger.info("Tarjeta de oferta: fallo al descargar la foto (intento %d)", attempt + 1, exc_info=True)
             image = None
@@ -148,18 +156,17 @@ def send_deal_post(
     reason = None
     if card:
         caption = caption_for(text, card_sent=True, data=data)
-        start = time.monotonic()
+        deadline = time.monotonic() + CARD_SEND_BUDGET_SECONDS
         for attempt in range(CARD_SEND_RETRIES + 1):
-            if bot.send_photo_bytes(card, chat_id=chat_id, caption=caption, entities=entities_for(caption)):
+            if bot.send_photo_bytes(card, chat_id=chat_id, caption=caption, entities=entities_for(caption),
+                                    deadline=deadline):
                 return caption
             if getattr(bot, "last_delivery_unknown", False):
                 logger.warning("Entrega de la tarjeta dudosa (%s); se da por enviada para no duplicar",
                                getattr(bot, "last_error", None))
                 return caption
             wait = getattr(bot, "last_retry_after", None)
-            if wait is None or attempt == CARD_SEND_RETRIES:
-                break
-            if time.monotonic() - start + wait > CARD_SEND_BUDGET_SECONDS:
+            if wait is None or attempt == CARD_SEND_RETRIES or not _has_room(deadline, wait):
                 break
             logger.info("Fallo transitorio al enviar la tarjeta (%s); reintento en %.1f s",
                         getattr(bot, "last_error", None), wait)

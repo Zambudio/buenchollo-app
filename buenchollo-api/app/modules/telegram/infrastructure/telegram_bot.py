@@ -2,6 +2,7 @@
 
 import json
 import logging
+import time
 from http.client import RemoteDisconnected
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -26,8 +27,10 @@ MAX_RETRY_AFTER_SECONDS = 10.0
 # Tiempos (conexión, lectura) del envío de la tarjeta y de la descarga de fotos:
 # conexión corta, porque un fallo de conexión se reintenta y el worker de
 # programaciones publica de uno en uno.
-SEND_PHOTO_TIMEOUT = (5, 30)
+SEND_PHOTO_TIMEOUT = (5, 25)
 DOWNLOAD_TIMEOUT = (5, 10)
+# Con un plazo (`deadline`), no se empieza una petición con menos margen que este.
+MIN_REQUEST_SECONDS = 1.0
 
 # ¿Se reintenta la tarjeta tras una conexión reiniciada (`ConnectionResetError`)
 # o una tubería rota (`BrokenPipeError`)? Normalmente la subida se cortó antes de
@@ -50,6 +53,18 @@ def _causes(exc: BaseException) -> list[BaseException]:
         nested = [current.__cause__, current.__context__, getattr(current, "reason", None), *current.args]
         pending.extend(e for e in nested if isinstance(e, BaseException))
     return seen
+
+
+def _timeout_until(deadline: float | None, default: tuple[float, float]) -> tuple[float, float] | None:
+    """(conexión, lectura) que caben antes de `deadline` (instante de
+    `time.monotonic()`), sin pasar de `default`; None si no queda margen."""
+    if deadline is None:
+        return default
+    remaining = deadline - time.monotonic()
+    if remaining < MIN_REQUEST_SECONDS:
+        return None
+    connect = min(default[0], remaining / 2)
+    return connect, min(default[1], remaining - connect)
 
 
 def _never_sent(exc: BaseException) -> bool:
@@ -118,7 +133,7 @@ class TelegramBot:
         return parsed.scheme in ("http", "https") and bool(parsed.hostname) and not resolves_to_private_ip(url)
 
     @classmethod
-    def _download_image(cls, url: str) -> tuple[bytes, str] | None:
+    def _download_image(cls, url: str, deadline: float | None = None) -> tuple[bytes, str] | None:
         """Descarga la imagen con cabeceras de navegador para subirla como binario a Telegram.
         Evita que Telegram falle con 'failed to get HTTP URL content' en CDNs con protección.
 
@@ -129,6 +144,9 @@ class TelegramBot:
         Las cookies que pone un salto se envían en el siguiente: algunas CDN
         (Coolmod) redirigen a la misma URL para fijar una cookie y, sin ella,
         entran en bucle.
+
+        Con `deadline` (instante de `time.monotonic()`), cada petición usa el
+        tiempo que quede y la descarga se abandona al llegar al plazo.
         """
         headers = {
             "User-Agent": (
@@ -142,10 +160,14 @@ class TelegramBot:
         try:
             for _ in range(MAX_IMAGE_REDIRECTS + 1):
                 if not cls._is_downloadable(current):
-                    logger.warning("Imagen para Telegram rechazada: destino no permitido")
+                    logger.info("Imagen para Telegram rechazada: destino no permitido")
+                    return None
+                timeout = _timeout_until(deadline, DOWNLOAD_TIMEOUT)
+                if timeout is None:
+                    logger.info("Imagen para Telegram: sin tiempo para descargarla")
                     return None
                 with requests.get(
-                    current, headers=headers, timeout=DOWNLOAD_TIMEOUT, stream=True, allow_redirects=False,
+                    current, headers=headers, timeout=timeout, stream=True, allow_redirects=False,
                     cookies=cookies,
                 ) as resp:
                     if resp.is_redirect:
@@ -163,14 +185,17 @@ class TelegramBot:
                     for chunk in resp.iter_content(64 * 1024):
                         content.extend(chunk)
                         if len(content) > MAX_IMAGE_BYTES:
-                            logger.warning("Imagen para Telegram demasiado grande; se envía por URL")
+                            logger.info("Imagen para Telegram demasiado grande; se envía por URL")
+                            return None
+                        if deadline is not None and time.monotonic() >= deadline:
+                            logger.info("Imagen para Telegram: plazo de descarga agotado")
                             return None
                     if not content:
                         return None
                     content_type = resp.headers.get("content-type", "image/jpeg").split(";")[0].strip()
                     return bytes(content), content_type
         except Exception as exc:
-            logger.warning("No se pudo pre-descargar la imagen %s para Telegram: %s", url, exc)
+            logger.info("No se pudo pre-descargar la imagen %s para Telegram: %s", url, exc)
         return None
 
     def _send_photo(
@@ -237,9 +262,10 @@ class TelegramBot:
             logger.error("Telegram sendPhoto con URL falló: %s", self.last_error)
             return False
 
-    def download_image(self, url: str) -> bytes | None:
-        """Descarga una imagen con las mismas defensas que los envíos (SSRF, tamaño)."""
-        downloaded = self._download_image(url)
+    def download_image(self, url: str, deadline: float | None = None) -> bytes | None:
+        """Descarga una imagen con las mismas defensas que los envíos (SSRF,
+        tamaño); con `deadline`, sin pasar de ese instante de `time.monotonic()`."""
+        downloaded = self._download_image(url, deadline)
         return downloaded[0] if downloaded else None
 
     def send_photo_bytes(
@@ -248,9 +274,12 @@ class TelegramBot:
         chat_id: str | None = None,
         caption: str = "",
         entities: list[dict] | None = None,
+        deadline: float | None = None,
     ) -> bool:
         """Envía una imagen generada en memoria (p. ej. el collage del resumen
-        semanal), con pie de foto y entidades (emojis premium, negrita, enlaces)."""
+        semanal), con pie de foto y entidades (emojis premium, negrita, enlaces).
+        Con `deadline` (instante de `time.monotonic()`), la petición usa el tiempo
+        que quede y, si no queda margen, no se envía (False, sin reintento)."""
         self.last_error = None
         self.last_message_id = None
         # True si la foto pudo llegar aunque no haya confirmación (tiempo de
@@ -266,12 +295,17 @@ class TelegramBot:
         data: dict[str, Any] = {"chat_id": chat, "caption": caption}
         if entities:
             data["caption_entities"] = json.dumps(entities)
+        timeout = _timeout_until(deadline, SEND_PHOTO_TIMEOUT)
+        if timeout is None:
+            self.last_error = "Sin tiempo para enviar la imagen"
+            logger.info("Telegram sendPhoto (imagen generada) no enviado: plazo agotado")
+            return False
         try:
             resp = requests.post(
                 self._url("sendPhoto"),
                 data=data,
                 files={"photo": ("collage.jpg", content, "image/jpeg")},
-                timeout=SEND_PHOTO_TIMEOUT,
+                timeout=timeout,
             )
             if resp.ok:
                 self.last_message_id = self._message_id(resp)
