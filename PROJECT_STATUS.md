@@ -3,6 +3,31 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-09 · Tarjeta de oferta: reintentos sin duplicar posts (PR #173, pendiente de fusionar y desplegar)
+
+- **Síntoma**: de vez en cuando un chollo con rebaja salía en el canal con el formato antiguo: foto simple del producto y, en el texto, «💶 Precio: 24,85 € (antes 28,99 €)» y «💰 Ahorro: 4,14 € | -14 %». El 2026-12-09 le pasó a «Rii RT721S Teclado Inalámbrico con Panel Táctil» (20:00, programada); Pedro lo volvió a publicar desde el panel a las 20:13 y salió bien.
+- **Causa raíz** (logs de `buenchollo-scheduler`, hora UTC):
+  ```
+  19:00:10 ERROR   telegram_bot  Telegram sendPhoto (imagen generada) falló: ('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer'))
+  19:00:10 WARNING deal_photo    Telegram rechazó la tarjeta (...ConnectionResetError...); se envía la foto original
+  ```
+  La tarjeta se generó bien; lo que falló fue la red al subirla. `send_deal_post` trataba cualquier fallo que no fuese un tiempo de lectura agotado como un rechazo de Telegram: pasaba a la foto original, que vuelve a poner las líneas de precio. La foto original salió 3 s después (19:00:13), así que un reintento lo habría resuelto. Descartado código viejo: el contenedor ejecutaba lo mismo que `main` (md5 de `deal_photo.py` y `telegram_bot.py`), y las tres rutas que publican chollos (programadas, panel y reactivación) pasan por `send_deal_post`.
+- **Frecuencia** (`telegram_publications` desde el 2026-11-24, cuando entró la tarjeta): 5 de 285 publicaciones con «Precio:». 4 tenían rebaja y son este fallo, ~1,5 %, una cada 2-3 días, todas programadas: 2026-12-02 22:00 (cable UGREEN USB C 60W, 6,59 €), 2026-12-05 16:00 (calefactor eléctrico 1500W, 47,02 €), 2026-12-06 15:00 (cámara instantánea HiMont para niños, 34,29 €) y 2026-12-09 20:00 (Rii RT721S, 24,85 €). La quinta (2026-12-03, Nilox, desde el panel) no tenía precio anterior: la foto original era lo esperado. Solo el caso del 9-dic tiene logs; los anteriores se perdieron al recrear los contenedores el 2026-12-07 (también pudo fallar la descarga de la foto).
+- **Arreglo** (PR #173, revisado y aprobado por Codex en `272258f`):
+  - `telegram_bot.send_photo_bytes` clasifica cada fallo en tres casos:
+    - **Reintento** (seguro que no llegó): `ConnectTimeout`, `NewConnectionError`, 429 con `retry_after` de hasta 10 s y, con `RESET_IS_RETRYABLE = True`, `ConnectionResetError`/`BrokenPipeError`.
+    - **Entrega dudosa** (se da por enviada, ni reintento ni foto original, para no duplicar el post): `ReadTimeout`, respuesta cortada, `RemoteDisconnected`, 5xx y cualquier error de transporte desconocido.
+    - **Rechazo** (foto original): 4xx y 429 largo.
+  - `deal_photo` reintenta hasta 2 veces el envío de la tarjeta y la descarga de la foto, con plazos totales reales: 30 s el envío y 15 s la descarga. Cada petición ajusta su timeout al tiempo que quede, con 5 s como mucho para conectar. El worker de programaciones es secuencial y no se atasca.
+  - Cada salida con la foto original deja un único `warning` («Post publicado con la foto original en vez de la tarjeta: <motivo>»); los pasos intermedios van como `info`.
+- **Decisiones**:
+  - Se probó un aviso al canal Admin al salir con la foto original y se **retiró**: en producción el canal Admin es el canal público de chollos (283 de las 287 publicaciones desde el 24-nov salen allí), así que el aviso lo verían los suscriptores. Queda solo el `warning` del log.
+  - `RESET_IS_RETRYABLE` se queda en **True** (decisión de Pedro): el fallo real era un reset, y tratarlo como dudoso habría dejado ese chollo sin publicar. Se cambia en un solo sitio (`telegram_bot.py`).
+  - Coste aceptado: un 5xx o un error de transporte desconocido ya no provocan la foto original. Si de verdad no llegó, el chollo no sale en ese momento y hay que publicarlo a mano, en vez de arriesgar un post duplicado. Afecta también al resumen semanal y a la copia de WhatsApp, que usan el mismo envío.
+- **Tests**: 131 en la selección ampliada: `test_deal_photo` 53, `test_telegram_bot_safety` 31, `test_weekly_digest` 28 y `test_scheduled_publication_worker` 19. Cubren la clasificación de cada fallo, la no duplicación con el cliente real, el interruptor en sus dos valores, el límite total de los plazos y el warning único. CI completo en verde.
+- **Docs**: [`TELEGRAM-TARJETA-OFERTA.md`](docs/guides/TELEGRAM-TARJETA-OFERTA.md) (reglas y diagnóstico), [ADR-021](docs/adr/ADR-021-tarjeta-oferta-telegram.md) (revisión del 2026-12-09), [`09-troubleshooting.md`](docs/project/09-troubleshooting.md) y [`11-current-state.md`](docs/project/11-current-state.md).
+- **Despliegue pendiente**: fusionar el PR #173 en `main` y, en el NAS, `docker restart buenchollo-api buenchollo-scheduler` (sin migraciones ni dependencias nuevas).
+
 ## 2026-12-07 · Portadas del blog siempre fotográficas (item 33, desplegado)
 
 - **Datos en producción**: 10 de los 15 artículos programados del 7 al 21-dic llevaban de portada una ilustración (SVG de las carpetas «Claude - …» o renders planos). Se generaron portadas nuevas con `gpt-image-2.5-flare` en el estilo del blog (foto realista, fondo oscuro, luz azul/cian) y se cambió solo `cover_image_url` (y el alt de 6 que describían la ilustración); fechas y texto intactos. Las imágenes antiguas siguen en Storage.

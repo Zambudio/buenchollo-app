@@ -336,6 +336,12 @@ Cuando el backend le pasa una URL a la Bot API de Telegram (`sendPhoto` con `{"p
 
 ---
 
+### 🖼️ Un chollo sale en Telegram con el formato antiguo (foto simple + «Precio» y «Ahorro»)
+
+**Causa**: no salió la tarjeta de oferta y se publicó la foto original, que vuelve a poner las líneas de precio. Si el chollo no tenía rebaja, es lo esperado. Si la tenía, el motivo está en el log del contenedor que publicó (`buenchollo-scheduler` para las programadas, `buenchollo-api` para el panel): `Post publicado con la foto original en vez de la tarjeta: <motivo>`. Desde el PR #173 (2026-12-09), los fallos de red en los que es seguro que no llegó nada se reintentan antes de llegar ahí.
+
+**Solución**: vuelve a publicar el chollo desde el panel. Diagnóstico y reglas de reintento: [`TELEGRAM-TARJETA-OFERTA.md`](../guides/TELEGRAM-TARJETA-OFERTA.md#diagnóstico-un-chollo-salió-con-el-formato-antiguo).
+
 ### 🚫 Bloqueo al guardar/programar en Telegram: "No se encontró la categoría y subcategoría Varios"
 
 **Síntoma:** Al usar "Pegar y rellenar" desde Amazon, se abre el panel de Telegram. Si la IA no asigna categoría y el campo se queda vacío, al pulsar "Programar" o "Guardar" la validación muestra un toast de error y no deja continuar, forzando a salir al formulario web.
