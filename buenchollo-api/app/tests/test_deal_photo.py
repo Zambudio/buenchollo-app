@@ -389,12 +389,135 @@ def test_unknown_delivery_after_a_retry_is_not_duplicated(sleeps):
     assert [c[0] for c in bot.calls] == ["bytes", "bytes"]
 
 
-def test_fallback_to_the_original_photo_is_logged(sleeps, caplog):
+def _warnings(caplog):
+    return [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+
+
+def test_fallback_to_the_original_photo_logs_a_single_warning(sleeps, caplog):
     bot = ScriptedBot(["reject"])
-    with caplog.at_level("WARNING", logger=deal_photo.logger.name):
+    with caplog.at_level("INFO"):
         _send(bot)
-    assert "Post publicado con la foto original en vez de la tarjeta" in caplog.text
-    assert "error reject" in caplog.text
+    (warning,) = _warnings(caplog)
+    assert "Post publicado con la foto original en vez de la tarjeta" in warning
+    assert "error reject" in warning
+
+
+def test_fallback_after_every_retry_logs_a_single_warning(sleeps, caplog):
+    bot = ScriptedBot(["retry", "retry", "retry"])
+    with caplog.at_level("INFO"):
+        _send(bot)
+    assert len(_warnings(caplog)) == 1
+
+
+def test_unrendered_card_logs_a_single_warning(sleeps, caplog):
+    bot = ScriptedBot([], images=[None] * (deal_photo.DOWNLOAD_RETRIES + 1))
+    with caplog.at_level("INFO"):
+        card = render_card(bot, "https://img/x.jpg", _data())
+        _send(bot, card=card)
+    (warning,) = _warnings(caplog)
+    assert "no se pudo generar la tarjeta" in warning
+
+
+def test_card_retries_stop_at_the_time_budget(sleeps, monkeypatch):
+    # Primer intento: 8 s; el segundo acaba en 19 s y otro (1,5 s de espera) ya no cabe en 20 s.
+    clock = iter([0.0, 8.0, 19.0])
+    monkeypatch.setattr(deal_photo.time, "monotonic", lambda: next(clock))
+    bot = ScriptedBot(["retry", "retry", "retry"])
+    assert _send(bot) == POST
+    assert [c[0] for c in bot.calls] == ["bytes", "bytes", "url"]
+    assert sleeps == [1.5]
+
+
+def test_download_retries_stop_at_the_time_budget(sleeps, monkeypatch):
+    clock = iter([0.0, 14.5])
+    monkeypatch.setattr(deal_photo.time, "monotonic", lambda: next(clock))
+    bot = ScriptedBot([], images=[None, b"foto"])
+    assert render_card(bot, "https://img/x.jpg", _data()) is None
+    assert [c[0] for c in bot.calls] == ["download"]
+    assert sleeps == []
+
+
+# ── No duplicar el post: con el cliente real de Telegram ────────────────────
+
+def _telegram_bot(monkeypatch, outcome):
+    """`TelegramBot` real con `requests.post` simulado: `outcome` es la
+    respuesta (status, cuerpo) o la excepción de cada envío de la tarjeta."""
+    import json
+
+    import requests
+
+    from app.modules.telegram.infrastructure import telegram_bot as tb
+
+    calls = []
+
+    def fake_post(url, **kwargs):
+        calls.append(url.rsplit("/", 1)[-1])
+        if isinstance(outcome, BaseException):
+            raise outcome
+        status, body = outcome
+        resp = requests.Response()
+        resp.status_code = status
+        resp._content = json.dumps(body).encode()
+        return resp
+
+    monkeypatch.setattr(tb.requests, "post", fake_post)
+    bot = tb.TelegramBot("tok")
+    original = []
+    monkeypatch.setattr(bot, "send_preformatted", lambda **kw: original.append(kw) or True)
+    return bot, calls, original
+
+
+def _transport_errors():
+    import requests
+    from urllib3.exceptions import ProtocolError
+
+    return {
+        "broken_pipe": requests.exceptions.ConnectionError(ProtocolError("Connection aborted.", BrokenPipeError())),
+        "unknown_transport": requests.exceptions.ConnectionError("transporte desconocido"),
+        "read_timeout": requests.exceptions.ReadTimeout("sin respuesta"),
+    }
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        (502, {"ok": False, "description": "Bad Gateway"}),
+        (500, {"ok": False, "description": "Internal Server Error"}),
+        _transport_errors()["unknown_transport"],
+        _transport_errors()["read_timeout"],
+    ],
+    ids=["502", "500", "transporte_desconocido", "read_timeout"],
+)
+def test_doubtful_delivery_neither_retries_nor_sends_the_original_photo(sleeps, monkeypatch, outcome):
+    bot, calls, original = _telegram_bot(monkeypatch, outcome)
+    assert _send(bot) == POST_SIN_PRECIO
+    assert calls == ["sendPhoto"]
+    assert original == []
+    assert sleeps == []
+
+
+@pytest.mark.parametrize("retryable", [True, False])
+def test_broken_pipe_follows_the_reset_switch(sleeps, monkeypatch, retryable):
+    from app.modules.telegram.infrastructure import telegram_bot as tb
+
+    monkeypatch.setattr(tb, "RESET_IS_RETRYABLE", retryable)
+    bot, calls, original = _telegram_bot(monkeypatch, _transport_errors()["broken_pipe"])
+    _send(bot)
+    if retryable:  # se reintenta y, si nunca sale, foto original
+        assert calls == ["sendPhoto"] * (deal_photo.CARD_SEND_RETRIES + 1)
+        assert len(original) == 1
+    else:  # entrega dudosa: un solo intento y nada más
+        assert calls == ["sendPhoto"]
+        assert original == []
+
+
+def test_explicit_4xx_rejection_sends_the_original_photo_once(sleeps, monkeypatch):
+    bot, calls, original = _telegram_bot(
+        monkeypatch, (400, {"ok": False, "description": "Bad Request: PHOTO_INVALID_DIMENSIONS"})
+    )
+    assert _send(bot) == POST
+    assert calls == ["sendPhoto"]
+    assert len(original) == 1
 
 
 def test_render_card_retries_the_photo_download(sleeps):

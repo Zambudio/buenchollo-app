@@ -27,19 +27,29 @@ semanal tiene su propio collage (`weekly_collage.py`).
 
 Sin precio anterior, con anterior ≤ actual, si la foto no se descarga o no se lee, si falla
 la composición, si Telegram rechaza la tarjeta o con `DEAL_CARD_ENABLED=false`. Nunca
-bloquea una publicación. Los fallos se registran como `warning` en los logs de la API.
+bloquea una publicación.
 
-Reintentos (2026-12-09): la descarga de la foto se reintenta 2 veces (1 s entre intentos).
-Si el envío de la tarjeta falla por algo transitorio y es seguro que no llegó (conexión
-reiniciada o sin conectar, HTTP 429 con su `retry_after` de hasta 10 s, 5xx), se reintenta
-la tarjeta hasta 2 veces antes de pasar a la foto original. Si Telegram no responde tras
-recibirla (tiempo de lectura agotado, conexión cerrada sin respuesta), se da por enviada:
-ni reintento ni foto original, para no duplicar el post. Un rechazo 4xx (p. ej.
-`PHOTO_INVALID_DIMENSIONS`) pasa directo a la foto original.
+Reintentos (2026-12-09), en `deal_photo.py` y `telegram_bot.py`:
 
-Cuando un post que **debía** llevar tarjeta (había rebaja) sale con la foto original, queda
-un `warning` en el log («Post publicado con la foto original en vez de la tarjeta: …») con
-el motivo. No se avisa por Telegram: el canal Admin es el canal público de chollos.
+- **Descarga de la foto**: hasta 2 reintentos (1 s entre intentos) dentro de un presupuesto
+  de 15 s; cada petición tiene 5 s para conectar y 10 s de lectura.
+- **Envío de la tarjeta**: 5 s para conectar y 30 s de lectura. Según el fallo:
+  - **Seguro que no llegó** → se reintenta la tarjeta (hasta 2 veces, presupuesto de 20 s):
+    no se pudo conectar (`ConnectTimeout`, DNS, conexión rechazada) y 429 con un
+    `retry_after` de hasta 10 s. La conexión reiniciada (`ConnectionResetError`) o rota
+    (`BrokenPipeError`), como el fallo real del 2026-12-09, se reintenta mientras
+    `RESET_IS_RETRYABLE = True` (`telegram_bot.py`, único sitio donde se decide; con
+    `False` pasa a entrega dudosa).
+  - **Entrega dudosa** → se da por enviada, sin reintento ni foto original, para no
+    duplicar el post: tiempo de lectura agotado, respuesta cortada, cierre sin respuesta,
+    5xx y cualquier error de transporte desconocido.
+  - **Rechazo explícito** → foto original: 4xx (p. ej. `PHOTO_INVALID_DIMENSIONS`), 429
+    con una espera de más de 10 s o reintentos agotados.
+
+Cada post que **debía** llevar tarjeta (había rebaja) y sale con la foto original deja un
+único `warning` en el log («Post publicado con la foto original en vez de la tarjeta: …»)
+con el motivo; los pasos intermedios (reintentos, descarga fallida) van como `info`. No se
+avisa por Telegram: el canal Admin es el canal público de chollos.
 
 ## Texto del post: sin precio ni ahorro (2026-11-23)
 

@@ -8,16 +8,18 @@ producto tal cual, como siempre. Nunca bloquea una publicación:
 - sin precio anterior, o anterior ≤ actual → foto original;
 - la foto no se descarga (tras reintentar) o no se puede leer → foto original;
 - falla la composición → foto original;
-- Telegram rechaza la tarjeta (4xx) → se envía la foto original;
+- Telegram rechaza la tarjeta (4xx, o 429 con una espera excesiva) → foto original;
 - `DEAL_CARD_ENABLED=false` → foto original.
 
-Si el envío de la tarjeta falla por algo transitorio y seguro que no llegó
-(conexión reiniciada o sin conectar, 429, 5xx), se reintenta la tarjeta antes
-de pasar a la foto original. Si Telegram no responde (tiempo de lectura
-agotado, conexión cerrada sin respuesta), la foto pudo llegar igualmente: se da
-por enviada y no se reintenta, para no duplicar un post en el canal público.
+Si el envío de la tarjeta falla y es seguro que no llegó (no se pudo conectar;
+conexión reiniciada o rota mientras `RESET_IS_RETRYABLE`; 429 con su
+`retry_after`), se reintenta la tarjeta, dentro de un presupuesto de tiempo,
+antes de pasar a la foto original. Con cualquier otro fallo (tiempo de lectura
+agotado, conexión cerrada sin respuesta, 5xx, error de transporte desconocido)
+la foto pudo llegar: se da por enviada, sin reintento ni foto original, para no
+duplicar un post en el canal público.
 
-Cuando un post que debía llevar tarjeta sale con la foto original, queda un
+Cada post que debía llevar tarjeta y sale con la foto original deja un único
 `warning` en el log con el motivo.
 """
 
@@ -36,10 +38,15 @@ logger = logging.getLogger(__name__)
 
 Number = float | Decimal | int | None
 
-# Intentos extra (tras el primero) de la descarga de la foto y del envío de la tarjeta.
+# Intentos extra (tras el primero) de la descarga de la foto y del envío de la
+# tarjeta. Solo se empieza otro intento si cabe en el presupuesto (segundos
+# desde el primero, contando la espera): el worker de programaciones publica de
+# uno en uno y no debe quedarse atascado en un chollo.
 DOWNLOAD_RETRIES = 2
 DOWNLOAD_RETRY_SECONDS = 1.0
+DOWNLOAD_BUDGET_SECONDS = 15.0
 CARD_SEND_RETRIES = 2
+CARD_SEND_BUDGET_SECONDS = 20.0
 
 
 def store_name_of(deal) -> str | None:
@@ -86,22 +93,26 @@ def render_card(bot, image_url: str | None, data: DealCardData | None) -> bytes 
     try:
         image = _download_with_retries(bot, image_url)
         if not image:
-            logger.warning("Tarjeta de oferta: no se pudo descargar la foto; se usa la original")
+            logger.info("Tarjeta de oferta: no se pudo descargar la foto")
             return None
         return build_deal_card(data, image)
     except Exception:
-        logger.warning("Tarjeta de oferta no disponible; se usa la foto original", exc_info=True)
+        # El warning de la foto original lo deja `send_deal_post`.
+        logger.info("Tarjeta de oferta no disponible", exc_info=True)
         return None
 
 
 def _download_with_retries(bot, image_url: str) -> bytes | None:
+    start = time.monotonic()
     for attempt in range(DOWNLOAD_RETRIES + 1):
         if attempt:
+            if time.monotonic() - start + DOWNLOAD_RETRY_SECONDS > DOWNLOAD_BUDGET_SECONDS:
+                break
             time.sleep(DOWNLOAD_RETRY_SECONDS)
         try:
             image = bot.download_image(image_url)
         except Exception:
-            logger.warning("Tarjeta de oferta: fallo al descargar la foto (intento %d)", attempt + 1, exc_info=True)
+            logger.info("Tarjeta de oferta: fallo al descargar la foto (intento %d)", attempt + 1, exc_info=True)
             image = None
         if image:
             return image
@@ -137,20 +148,23 @@ def send_deal_post(
     reason = None
     if card:
         caption = caption_for(text, card_sent=True, data=data)
+        start = time.monotonic()
         for attempt in range(CARD_SEND_RETRIES + 1):
             if bot.send_photo_bytes(card, chat_id=chat_id, caption=caption, entities=entities_for(caption)):
                 return caption
             if getattr(bot, "last_delivery_unknown", False):
-                logger.warning("Telegram no respondió al enviar la tarjeta; se da por enviada para no duplicar")
+                logger.warning("Entrega de la tarjeta dudosa (%s); se da por enviada para no duplicar",
+                               getattr(bot, "last_error", None))
                 return caption
             wait = getattr(bot, "last_retry_after", None)
             if wait is None or attempt == CARD_SEND_RETRIES:
                 break
-            logger.warning("Fallo transitorio al enviar la tarjeta (%s); reintento en %.0f s",
-                           getattr(bot, "last_error", None), wait)
+            if time.monotonic() - start + wait > CARD_SEND_BUDGET_SECONDS:
+                break
+            logger.info("Fallo transitorio al enviar la tarjeta (%s); reintento en %.1f s",
+                        getattr(bot, "last_error", None), wait)
             time.sleep(wait)
         reason = f"Telegram no aceptó la tarjeta: {getattr(bot, 'last_error', None) or 'error desconocido'}"
-        logger.warning("%s; se envía la foto original", reason)
     elif image_url and data is not None and card_is_applicable(data) and get_settings().deal_card_enabled:
         reason = "no se pudo generar la tarjeta (foto del producto no disponible o ilegible)"
     caption = caption_for(text, card_sent=False, data=data)

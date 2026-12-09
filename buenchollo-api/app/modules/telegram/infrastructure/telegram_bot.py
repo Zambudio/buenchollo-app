@@ -23,6 +23,19 @@ MAX_IMAGE_REDIRECTS = 3
 TRANSIENT_RETRY_SECONDS = 2.0
 MAX_RETRY_AFTER_SECONDS = 10.0
 
+# Tiempos (conexión, lectura) del envío de la tarjeta y de la descarga de fotos:
+# conexión corta, porque un fallo de conexión se reintenta y el worker de
+# programaciones publica de uno en uno.
+SEND_PHOTO_TIMEOUT = (5, 30)
+DOWNLOAD_TIMEOUT = (5, 10)
+
+# ¿Se reintenta la tarjeta tras una conexión reiniciada (`ConnectionResetError`)
+# o una tubería rota (`BrokenPipeError`)? Normalmente la subida se cortó antes de
+# que Telegram la recibiera entera (el caso real del 2026-12-09), pero no está
+# garantizado. True: se reintenta; False: entrega dudosa (ni reintento ni foto
+# original). Único sitio donde se decide.
+RESET_IS_RETRYABLE = True
+
 
 def _causes(exc: BaseException) -> list[BaseException]:
     """La excepción y las que envuelve: `requests` guarda la causa real
@@ -37,6 +50,21 @@ def _causes(exc: BaseException) -> list[BaseException]:
         nested = [current.__cause__, current.__context__, getattr(current, "reason", None), *current.args]
         pending.extend(e for e in nested if isinstance(e, BaseException))
     return seen
+
+
+def _never_sent(exc: BaseException) -> bool:
+    """True solo si es seguro que la petición no llegó a Telegram: no se pudo
+    conectar (tiempo de conexión, DNS, conexión rechazada) o, si
+    `RESET_IS_RETRYABLE`, la conexión se reinició o se rompió. Cualquier otro
+    error (respuesta cortada, cierre sin respuesta, transporte desconocido)
+    deja la entrega en duda."""
+    causes = _causes(exc)
+    doubtful = (requests.exceptions.ReadTimeout, requests.exceptions.ChunkedEncodingError, RemoteDisconnected)
+    if any(isinstance(c, doubtful) for c in causes):
+        return False
+    if any(isinstance(c, (requests.exceptions.ConnectTimeout, NewConnectionError)) for c in causes):
+        return True
+    return RESET_IS_RETRYABLE and any(isinstance(c, (ConnectionResetError, BrokenPipeError)) for c in causes)
 
 
 class TelegramBot:
@@ -117,7 +145,7 @@ class TelegramBot:
                     logger.warning("Imagen para Telegram rechazada: destino no permitido")
                     return None
                 with requests.get(
-                    current, headers=headers, timeout=12, stream=True, allow_redirects=False,
+                    current, headers=headers, timeout=DOWNLOAD_TIMEOUT, stream=True, allow_redirects=False,
                     cookies=cookies,
                 ) as resp:
                     if resp.is_redirect:
@@ -225,13 +253,14 @@ class TelegramBot:
         semanal), con pie de foto y entidades (emojis premium, negrita, enlaces)."""
         self.last_error = None
         self.last_message_id = None
-        # True si la petición salió pero no hubo respuesta (tiempo de lectura
-        # agotado, respuesta cortada, el servidor cerró sin responder): la foto
-        # pudo llegar, así que quien llama no debe reenviarla.
+        # True si la foto pudo llegar aunque no haya confirmación (tiempo de
+        # lectura agotado, respuesta cortada, cierre sin respuesta, 5xx o un
+        # error de transporte desconocido): quien llama no debe reenviarla ni
+        # publicar otra foto.
         self.last_delivery_unknown = False
-        # Segundos a esperar antes de reintentar si el fallo es transitorio y
-        # seguro que no llegó nada (conexión reiniciada o sin conectar, 429, 5xx);
-        # None si no tiene sentido reintentar.
+        # Segundos a esperar antes de reintentar si es seguro que no llegó nada
+        # (sin conexión, 429 con `retry_after`; ver `RESET_IS_RETRYABLE`); None
+        # si no tiene sentido reintentar.
         self.last_retry_after = None
         chat = self._resolve_chat(chat_id)
         data: dict[str, Any] = {"chat_id": chat, "caption": caption}
@@ -242,38 +271,30 @@ class TelegramBot:
                 self._url("sendPhoto"),
                 data=data,
                 files={"photo": ("collage.jpg", content, "image/jpeg")},
-                timeout=30,
+                timeout=SEND_PHOTO_TIMEOUT,
             )
             if resp.ok:
                 self.last_message_id = self._message_id(resp)
                 return True
             self.last_error = self._extract_error(resp)
+            # 5xx: Telegram pudo procesarla antes de fallar. 429 y 4xx: rechazo explícito.
+            self.last_delivery_unknown = resp.status_code >= 500
             self.last_retry_after = self._retry_after(resp)
             logger.error("Telegram sendPhoto (imagen generada) falló: %s", self.last_error)
             return False
         except Exception as exc:
             self.last_error = self._redact(exc)
-            causes = _causes(exc)
-            self.last_delivery_unknown = any(
-                isinstance(c, (requests.exceptions.ReadTimeout, requests.exceptions.ChunkedEncodingError,
-                               RemoteDisconnected))
-                for c in causes
-            )
-            if not self.last_delivery_unknown and any(
-                isinstance(c, (requests.exceptions.ConnectTimeout, ConnectionResetError, BrokenPipeError,
-                               NewConnectionError))
-                for c in causes
-            ):
+            if _never_sent(exc):
                 self.last_retry_after = TRANSIENT_RETRY_SECONDS
+            else:
+                self.last_delivery_unknown = True
             logger.error("Telegram sendPhoto (imagen generada) falló: %s", self.last_error)
             return False
 
     @staticmethod
     def _retry_after(resp: requests.Response) -> float | None:
-        """Espera antes de reintentar una respuesta de error: 429 con su
-        `retry_after` (si no es excesivo) y 5xx; None si Telegram la rechazó."""
-        if resp.status_code >= 500:
-            return TRANSIENT_RETRY_SECONDS
+        """Espera antes de reintentar un 429, según su `retry_after` (si no es
+        excesivo); None con cualquier otra respuesta."""
         if resp.status_code != 429:
             return None
         try:
