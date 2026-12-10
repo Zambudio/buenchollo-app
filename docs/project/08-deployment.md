@@ -37,6 +37,8 @@ sirve el frontend ni abre puertos en el router.
   `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000`: cada reinicio aplica las migraciones pendientes sin SSH adicional.
 - `buenchollo-scheduler` usa el mismo código y `.env` con `python -m app.run_scheduler`. La API lleva `SCHEDULER_ENABLED=false` para que los jobs (revisión de precios, publicaciones programadas, resumen de alertas) no se dupliquen entre sus dos workers.
 - El contexto de build excluye `.env`, entornos virtuales y cachés.
+- **Logs**: todos los servicios usan `logging: driver json-file` con rotación (3 × 10 MB, ancla `x-logging` del compose), no el driver «db» por defecto de Synology Container Manager. El 2026-12-10 ese driver dejó de leer la salida, el scheduler se quedó colgado escribiendo un log y no salió ninguna publicación programada durante horas. Se leen con `docker logs <contenedor>`; el visor de Container Manager ya no los muestra. Además, la aplicación escribe los logs desde una cola acotada en un hilo aparte (`app/core/logging.py`), también los de `uvicorn` y `uvicorn.access`: si la salida se bloquea se pierden líneas, pero no se para nada. Las INFO/DEBUG se descartan primero (el 10 % de la cola queda reservado a WARNING o más grave) y, cuando vuelve a haber hueco, sale un `warning` «N líneas de log descartadas» (como mucho uno por minuto). `apscheduler` va en `WARNING`. El scheduler inicializa Sentry como la API (si `SENTRY_DSN` está puesto), así que sus errores llegan aunque la salida de logs esté bloqueada.
+- **Aviso de programaciones atrasadas**: la API (no el scheduler, que es lo que se vigila) revisa cada 5 min las programaciones en «programado» con más de 15 min de retraso y avisa una vez por programación a un chat **privado** de Telegram (`TELEGRAM_OPS_CHAT_ID`), nunca al canal Admin (en producción es el canal público). Con la variable vacía, o si no es un id positivo o coincide con `TELEGRAM_MAIN_CHANNEL_ID`/`TELEGRAM_ADMIN_CHANNEL_ID`, no se envía nada: el aviso queda como `warning` en el log de la API, que además avisa del motivo al arrancar. Si llega ese aviso, revisa `buenchollo-scheduler` ([`09-troubleshooting.md`](09-troubleshooting.md#-el-scheduler-no-publica-las-programaciones)).
 
 ### 🛠️ Migraciones (Alembic)
 
@@ -54,7 +56,15 @@ El `.env` del NAS es independiente del local y nunca se versiona (lista completa
 | `SENTRY_DSN` / `SENTRY_ENVIRONMENT` | DSN real / `production` |
 | `AMAZON_AFFILIATE_TAG` | Con valor. Solo un valor explícitamente vacío aborta el arranque en producción |
 | `TELEGRAM_ENABLED` | `true` (en local y en las pruebas es `false`) |
+| `TELEGRAM_OPS_CHAT_ID` | Chat privado del dueño con el bot, para avisos de operación (ver abajo). Vacío → solo log |
 | `ADMIN_NOTIFICATION_EMAIL` | Buzón que recibe el aviso de cada propuesta de chollo (requiere SMTP) |
+
+**Obtener `TELEGRAM_OPS_CHAT_ID`** (chat personal del dueño con el bot):
+
+1. En Telegram, abre el bot de BuenCholloTech, pulsa **Iniciar** y mándale cualquier mensaje (sin ese primer mensaje el bot no puede escribirte).
+2. Desde el PC: `curl -s "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/getUpdates"` y copia `result[].message.chat.id` de tu mensaje (número positivo; `chat.type` = `private`). No pegues el token en el chat ni en logs.
+3. Ponlo en el `.env` del NAS (`TELEGRAM_OPS_CHAT_ID=123456789`) y recrea la API (`docker-compose -p buenchollo-api up -d --force-recreate buenchollo-api`).
+4. Comprobación: `curl -s -X POST "https://api.telegram.org/bot<TOKEN>/sendMessage" -d chat_id=<ID> -d text=prueba` → te llega «prueba» por privado.
 
 Un `docker restart` **no** recarga el `env_file`: tras cambiar el `.env`, recrear con `docker-compose up -d --force-recreate <servicio>`.
 
@@ -101,6 +111,7 @@ El NAS ve el share de red en tiempo real y los contenedores montan esa carpeta, 
 4. **Aplicar el cambio** por SSH ([`NAS-SSH.md`](../guides/NAS-SSH.md) §1.1):
    - Sin dependencias nuevas: `docker restart buenchollo-api buenchollo-scheduler`.
    - Con cambios en `requirements.txt` o `Dockerfile`: `docker-compose build && docker-compose up -d`. Un reinicio simple no basta: la imagen antigua no tendría las dependencias nuevas y la API no arrancaría.
+   - Con cambios en `docker-compose.yml` (p. ej. el driver de logs): `docker-compose -p buenchollo-api up -d` recrea solo los servicios cuya configuración cambió. Un `docker restart` no aplica cambios del compose. Para comprobar el driver: `docker inspect -f '{{.HostConfig.LogConfig.Type}}' buenchollo-scheduler` → `json-file`.
 5. **Verificar**:
    - `https://api.buenchollotech.com/health` (200, `"environment":"production"`) y `/health/ready`.
    - `docker exec buenchollo-api alembic current` apunta a la cabeza esperada.

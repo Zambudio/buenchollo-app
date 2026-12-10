@@ -14,7 +14,13 @@ settings = get_settings()
 
 # Compatibilidad con PgBouncer en modo transacción (sin caché de sentencias
 # preparadas). Compartido con los engines de los jobs (`core/jobs.py`).
-PGBOUNCER_CONNECT_ARGS = {"server_settings": {"jit": "off"}, "statement_cache_size": 0}
+# `command_timeout` (segundos): una consulta colgada (PgBouncer, red) lanza
+# TimeoutError en vez de dejar el job o la petición esperando para siempre.
+PGBOUNCER_CONNECT_ARGS = {
+    "server_settings": {"jit": "off"},
+    "statement_cache_size": 0,
+    "command_timeout": 120,
+}
 
 # Avoid creating the engine if no database URL is provided (e.g. during simple tests)
 engine = None

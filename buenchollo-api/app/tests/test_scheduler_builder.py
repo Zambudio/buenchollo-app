@@ -110,3 +110,23 @@ def test_run_scheduler_hace_shutdown_limpio_con_sigterm():
     stop.set.assert_called_once()
     fake.start.assert_called_once()
     fake.shutdown.assert_called_once_with(wait=True)
+
+
+def test_run_scheduler_inicializa_sentry_como_la_api():
+    """Los errores del scheduler llegan a Sentry por su propio hilo HTTP aunque
+    la salida de logs del contenedor esté bloqueada."""
+    import signal
+    from unittest.mock import MagicMock, patch
+
+    import app.run_scheduler as run_scheduler
+
+    handlers = {}
+    with patch.object(run_scheduler, "build_deals_scheduler", return_value=(MagicMock(), None)), \
+         patch.object(run_scheduler, "configure_logging"), \
+         patch.object(run_scheduler, "init_sentry") as init_sentry, \
+         patch.object(run_scheduler.signal, "signal", side_effect=lambda s, h: handlers.__setitem__(s, h)), \
+         patch.object(run_scheduler.threading, "Event") as ev:
+        ev.return_value.wait.side_effect = lambda: handlers[signal.SIGTERM](signal.SIGTERM, None)
+        run_scheduler.main()
+
+    init_sentry.assert_called_once()

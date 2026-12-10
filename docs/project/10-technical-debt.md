@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -253,6 +253,13 @@
   borrada de cuenta hablan con Supabase por REST/Admin API, no con la base configurada.
   En producción da igual, pero en local obliga a mantener el scheduler apagado (su
   limpieza borraría chollos de PRODUCCIÓN). Proponer: pasar la limpieza a SQLAlchemy.
+
+## 🟠 Media — scheduler colgado (incidente 2026-12-10)
+
+Arreglado en el PR del incidente: logs en `json-file` con rotación, logging por cola que no bloquea, `apscheduler` en `WARNING`, `command_timeout` de asyncpg y aviso al canal admin de las programaciones con más de 15 min de retraso. Queda:
+
+- **TD-72 — Sin vigilancia del scheduler en sí.** El aviso solo salta si hay programaciones pendientes: si el scheduler se para un día sin programaciones, nadie se entera (revisión de precios, colas de redes, resúmenes). Opción: latido del scheduler (fichero o fila en la BD) y `healthcheck` del contenedor o aviso desde la API si no avanza.
+- **TD-73 — Timeouts por lectura, no totales.** `requests` aplica el timeout a cada lectura: un servidor que manda datos muy despacio puede alargar una llamada (Amazon, descargas de imágenes) mucho más que el timeout nominal. Los clientes de supabase-py (portadas, blog) van con el timeout por defecto de su versión. Fijar plazos totales donde importe.
 
 ## 🟡 Baja — observabilidad y hardening de cuenta
 

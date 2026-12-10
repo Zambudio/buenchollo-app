@@ -30,7 +30,12 @@ async def test_job_engine_usa_nullpool_con_opciones_de_pgbouncer_y_lo_libera(mon
 
     assert captured["url"] == _SETTINGS.database_url
     assert captured["poolclass"] is NullPool
-    assert captured["connect_args"] == {"server_settings": {"jit": "off"}, "statement_cache_size": 0}
+    assert captured["connect_args"] == {
+        "server_settings": {"jit": "off"},
+        "statement_cache_size": 0,
+        # Una consulta colgada (PgBouncer, red) no puede bloquear un job para siempre.
+        "command_timeout": 120,
+    }
     fake_engine.dispose.assert_awaited_once()
 
 

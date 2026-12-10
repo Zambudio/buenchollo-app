@@ -15,6 +15,7 @@ import threading
 from app.core.bootstrap import register_subscribers
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.core.sentry import init_sentry
 from app.modules.deals.application.scheduler import build_deals_scheduler
 
 logger = logging.getLogger(__name__)
@@ -23,6 +24,9 @@ logger = logging.getLogger(__name__)
 def main() -> None:
     settings = get_settings()
     configure_logging(settings.log_level, fmt=settings.log_format)
+    # Como en la API: los errores llegan a Sentry (si SENTRY_DSN está puesto)
+    # aunque la salida de logs del contenedor se bloquee.
+    init_sentry(settings)
     # Las publicaciones programadas emiten eventos (Instagram se suscribe).
     register_subscribers()
     scheduler, _cleaner = build_deals_scheduler(settings)
