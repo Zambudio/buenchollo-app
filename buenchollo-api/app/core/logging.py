@@ -17,7 +17,10 @@ Los logs no se escriben en el hilo que los emite: van a una cola acotada y un
 hilo aparte (`QueueListener`) los escribe en la salida. Si la salida se
 bloquea (el 2026-12-10 el driver de logs del NAS dejó de leer y el scheduler
 entero se quedó parado esperando el lock del handler), se descartan líneas en
-vez de bloquear la aplicación.
+vez de bloquear la aplicación. Los avisos y errores tienen una reserva de la
+cola que no ocupan las líneas INFO/DEBUG, y se informa periódicamente de
+cuántas líneas se descartaron. Los StreamHandler propios de otros loggers
+(uvicorn, uvicorn.access) se quitan para que también pasen por la cola.
 """
 from __future__ import annotations
 
@@ -26,7 +29,9 @@ import json
 import logging
 import logging.handlers
 import queue
+import sys
 import threading
+import time
 from typing import Any, TextIO
 
 from app.core.request_id import get_request_id
@@ -43,6 +48,10 @@ _LOGRECORD_RESERVED_ATTRS = {
 
 # Líneas pendientes de escribir. Llena = la salida no avanza: se descartan.
 LOG_QUEUE_SIZE = 10_000
+# Parte de la cola reservada a WARNING o más grave (y al aviso de descartes).
+PRIORITY_RESERVE_FRACTION = 0.1
+# Cada cuánto, como mucho, se informa de las líneas descartadas.
+DROP_REPORT_INTERVAL_SECONDS = 60.0
 LISTENER_THREAD_NAME = "log-writer"
 # Al parar, lo que se espera a que se vacíe la cola antes de abandonarla.
 STOP_TIMEOUT_SECONDS = 2.0
@@ -51,13 +60,50 @@ _listener: logging.handlers.QueueListener | None = None
 
 
 class _DroppingQueueHandler(logging.handlers.QueueHandler):
-    """Encola sin esperar nunca: con la cola llena, la línea se pierde."""
+    """Encola sin esperar nunca: con la cola llena, la línea se pierde.
+
+    INFO/DEBUG solo ocupan la cola hasta dejar libre la reserva; WARNING o más
+    grave pueden usarla entera. Se cuentan los descartes y, al volver a haber
+    hueco, se encola un aviso con el total (como mucho uno por intervalo)."""
+
+    def __init__(self, maxsize: int):
+        super().__init__(queue.Queue(maxsize=maxsize))
+        self._maxsize = maxsize
+        self._normal_limit = maxsize - max(1, int(maxsize * PRIORITY_RESERVE_FRACTION))
+        self._lock = threading.Lock()
+        self.dropped = 0
+        self._last_report: float | None = None
 
     def enqueue(self, record: logging.LogRecord) -> None:
+        limit = self._maxsize if record.levelno >= logging.WARNING else self._normal_limit
+        with self._lock:
+            size = self.queue.qsize()
+            if size >= limit:
+                self.dropped += 1
+                return
+            if self.dropped and self._report_due() and size + 2 <= self._maxsize:
+                self._put(self.prepare(self._drop_notice()))
+            self._put(record)
+
+    def _report_due(self) -> bool:
+        now = time.monotonic()
+        return self._last_report is None or now - self._last_report >= DROP_REPORT_INTERVAL_SECONDS
+
+    def _drop_notice(self) -> logging.LogRecord:
+        notice = logging.LogRecord(
+            __name__, logging.WARNING, __file__, 0,
+            "%d líneas de log descartadas: la salida de logs no avanzaba", (self.dropped,), None,
+        )
+        notice.request_id = "-"
+        self.dropped = 0
+        self._last_report = time.monotonic()
+        return notice
+
+    def _put(self, record: logging.LogRecord) -> None:
         try:
             self.queue.put_nowait(record)
         except queue.Full:
-            pass
+            self.dropped += 1
 
 
 class _NamedQueueListener(logging.handlers.QueueListener):
@@ -133,7 +179,7 @@ def configure_logging(level: str, fmt: str = "json", stream: TextIO | None = Non
 
     # El filtro y el formato se aplican al encolar, en el hilo que emite el log:
     # el request_id vive en un ContextVar de ese hilo.
-    handler = _DroppingQueueHandler(queue.Queue(maxsize=LOG_QUEUE_SIZE))
+    handler = _DroppingQueueHandler(LOG_QUEUE_SIZE)
     handler.addFilter(_RequestIdFilter())
     if fmt == "json":
         handler.setFormatter(_JsonFormatter())
@@ -154,9 +200,27 @@ def configure_logging(level: str, fmt: str = "json", stream: TextIO | None = Non
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(log_level)
+    _route_console_handlers_to_root()
     # APScheduler escribe dos líneas INFO por ejecución (miles al día): solo
     # avisos y errores (jobs saltados, perdidos o con fallo).
     logging.getLogger("apscheduler").setLevel(logging.WARNING)
+
+
+def _route_console_handlers_to_root() -> None:
+    """Quita los StreamHandler a stdout/stderr de otros loggers (uvicorn y
+    uvicorn.access los traen sin propagar al root) y los hace propagar: así
+    también pasan por la cola. Un handler de fichero no se toca."""
+    for logger in logging.Logger.manager.loggerDict.values():
+        if not isinstance(logger, logging.Logger):
+            continue
+        console = [
+            h for h in logger.handlers
+            if type(h) is logging.StreamHandler and h.stream in (sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__)
+        ]
+        if console:
+            for h in console:
+                logger.removeHandler(h)
+            logger.propagate = True
 
 
 atexit.register(stop_logging)

@@ -7,6 +7,7 @@ aparte: si la salida se bloquea, se descartan líneas, pero nadie espera.
 """
 import io
 import json
+import os
 import logging
 import logging.handlers
 import threading
@@ -111,3 +112,83 @@ def test_parar_el_logging_con_la_salida_bloqueada_no_cuelga_la_salida_del_proces
         assert done.wait(timeout=app_logging.STOP_TIMEOUT_SECONDS + 5)
     finally:
         stream.release.set()
+
+
+class _GatedStream:
+    """Bloquea las escrituras hasta `release`; después las guarda."""
+
+    def __init__(self):
+        self.release = threading.Event()
+        self.lines: list[str] = []
+
+    def write(self, text):
+        self.release.wait()
+        self.lines.append(text)
+
+    def flush(self):
+        pass
+
+
+def test_los_handlers_de_uvicorn_tambien_pasan_por_la_cola():
+    """uvicorn y uvicorn.access traen StreamHandler síncronos propios (sin
+    propagar al root): con stdout bloqueado colgarían la API igual."""
+    import sys
+
+    names = ("uvicorn", "uvicorn.access")
+    saved = {n: (logging.getLogger(n).handlers[:], logging.getLogger(n).propagate) for n in names}
+    for n in names:
+        logging.getLogger(n).handlers = [logging.StreamHandler(sys.stdout)]
+        logging.getLogger(n).propagate = False
+    file_handler = logging.FileHandler(os.devnull)
+    logging.getLogger("uvicorn").addHandler(file_handler)
+    try:
+        app_logging.configure_logging("INFO", stream=io.StringIO())
+        for n in names:
+            logger = logging.getLogger(n)
+            assert not any(type(h) is logging.StreamHandler for h in logger.handlers), n
+            assert logger.propagate is True, n
+        # Un fichero no bloquea por el pipe: se conserva.
+        assert file_handler in logging.getLogger("uvicorn").handlers
+    finally:
+        file_handler.close()
+        for n, (handlers, propagate) in saved.items():
+            logging.getLogger(n).handlers = handlers
+            logging.getLogger(n).propagate = propagate
+
+
+def test_con_la_cola_llena_los_errores_tienen_hueco_y_se_avisa_de_los_descartes(monkeypatch):
+    monkeypatch.setattr(app_logging, "LOG_QUEUE_SIZE", 50)
+    monkeypatch.setattr(app_logging, "DROP_REPORT_INTERVAL_SECONDS", 0)
+    stream = _GatedStream()
+    app_logging.configure_logging("INFO", fmt="text", stream=stream)
+    logger = logging.getLogger("app.test")
+
+    for i in range(200):
+        logger.info("relleno %d", i)
+    logger.error("error importante")
+    logger.critical("critico importante")
+
+    stream.release.set()
+    app_logging.stop_logging()
+    output = "".join(stream.lines)
+    assert "error importante" in output
+    assert "critico importante" in output
+    assert "relleno 199" not in output
+    assert "líneas de log descartadas" in output
+
+
+def test_aviso_de_descartes_espaciado_en_el_tiempo(monkeypatch):
+    monkeypatch.setattr(app_logging, "LOG_QUEUE_SIZE", 50)
+    monkeypatch.setattr(app_logging, "DROP_REPORT_INTERVAL_SECONDS", 3600)
+    stream = _GatedStream()
+    app_logging.configure_logging("INFO", fmt="text", stream=stream)
+    logger = logging.getLogger("app.test")
+
+    for _ in range(3):
+        for i in range(200):
+            logger.info("relleno %d", i)
+        logger.error("error")
+
+    stream.release.set()
+    app_logging.stop_logging()
+    assert "".join(stream.lines).count("líneas de log descartadas") == 1
