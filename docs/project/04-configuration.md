@@ -103,6 +103,7 @@ de los identificadores seudónimos, no descifra datos anteriores.
 | `TELEGRAM_BOT_TOKEN` | Token del bot (BotFather) |
 | `TELEGRAM_MAIN_CHANNEL_ID` | ID del canal público (`-100…`) |
 | `TELEGRAM_ADMIN_CHANNEL_ID` | ID de chat privado del admin o canal de pruebas; recibe cancelaciones automáticas |
+| `TELEGRAM_OPS_CHAT_ID` | Chat **privado** (p. ej. el chat personal del dueño con el bot) para avisos de operación: programaciones con más de 15 min de retraso. Nunca el canal público. Vacío → el aviso queda solo en el log. Cómo obtenerlo: [`08-deployment.md`](08-deployment.md#-variables-clave-del-env-del-nas) |
 | `DEAL_CARD_ENABLED` | `true` (por defecto): la imagen de cada chollo es la tarjeta de oferta ([ADR-021](../adr/ADR-021-tarjeta-oferta-telegram.md)); `false`: la foto del producto tal cual |
 
 **Instagram** ([ADR-022](../adr/ADR-022-publicacion-instagram.md), guía [`INSTAGRAM.md`](../guides/INSTAGRAM.md)):

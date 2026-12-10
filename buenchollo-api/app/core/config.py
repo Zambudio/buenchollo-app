@@ -156,6 +156,7 @@ class Settings(BaseSettings):
             self.telegram_bot_token = ""
             self.telegram_main_channel_id = ""
             self.telegram_admin_channel_id = ""
+            self.telegram_ops_chat_id = ""
         return self
 
     @model_validator(mode="after")
@@ -240,6 +241,9 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     telegram_main_channel_id: str = ""
     telegram_admin_channel_id: str = ""
+    # Chat privado para avisos de operación (programaciones atrasadas). Nunca el
+    # canal Admin: en producción es el canal público. Vacío → solo el log.
+    telegram_ops_chat_id: str = ""
     # Base de los enlaces a la web en avisos (canal Admin de Telegram).
     public_site_url: str = "https://buenchollotech.com"
     # Resumen «Los chollos de la semana» al canal Admin (domingos 22:30, Madrid).

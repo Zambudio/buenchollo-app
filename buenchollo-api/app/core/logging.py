@@ -12,12 +12,22 @@ Dos formatos soportados (controlado por `Settings.log_format`):
 El `request_id` se obtiene del `ContextVar` rellenado por
 `RequestIdMiddleware`. Si no hay request en curso (p. ej. scheduler de
 APScheduler o arranque de la app), aparece como `-`.
+
+Los logs no se escriben en el hilo que los emite: van a una cola acotada y un
+hilo aparte (`QueueListener`) los escribe en la salida. Si la salida se
+bloquea (el 2026-12-10 el driver de logs del NAS dejó de leer y el scheduler
+entero se quedó parado esperando el lock del handler), se descartan líneas en
+vez de bloquear la aplicación.
 """
 from __future__ import annotations
 
+import atexit
 import json
 import logging
-from typing import Any
+import logging.handlers
+import queue
+import threading
+from typing import Any, TextIO
 
 from app.core.request_id import get_request_id
 
@@ -29,6 +39,31 @@ _LOGRECORD_RESERVED_ATTRS = {
     "created", "msecs", "relativeCreated", "thread", "threadName",
     "processName", "process", "message", "asctime", "taskName",
 }
+
+
+# Líneas pendientes de escribir. Llena = la salida no avanza: se descartan.
+LOG_QUEUE_SIZE = 10_000
+LISTENER_THREAD_NAME = "log-writer"
+# Al parar, lo que se espera a que se vacíe la cola antes de abandonarla.
+STOP_TIMEOUT_SECONDS = 2.0
+
+_listener: logging.handlers.QueueListener | None = None
+
+
+class _DroppingQueueHandler(logging.handlers.QueueHandler):
+    """Encola sin esperar nunca: con la cola llena, la línea se pierde."""
+
+    def enqueue(self, record: logging.LogRecord) -> None:
+        try:
+            self.queue.put_nowait(record)
+        except queue.Full:
+            pass
+
+
+class _NamedQueueListener(logging.handlers.QueueListener):
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._monitor, name=LISTENER_THREAD_NAME, daemon=True)
+        self._thread.start()
 
 
 class _RequestIdFilter(logging.Filter):
@@ -68,16 +103,37 @@ class _JsonFormatter(logging.Formatter):
         return json.dumps(payload, ensure_ascii=False)
 
 
-def configure_logging(level: str, fmt: str = "json") -> None:
+def stop_logging() -> None:
+    """Vacía la cola y para el hilo escritor (al salir del proceso y en tests)."""
+    global _listener
+    if _listener is None:
+        return
+    listener, _listener = _listener, None
+    # No `listener.stop()`: con la salida bloqueada, su put() y su join() esperan
+    # para siempre y el proceso no podría terminar.
+    try:
+        listener.enqueue_sentinel()
+    except queue.Full:
+        return
+    if listener._thread is not None:
+        listener._thread.join(STOP_TIMEOUT_SECONDS)
+
+
+def configure_logging(level: str, fmt: str = "json", stream: TextIO | None = None) -> None:
     """Configura el logging raíz. Llamar una sola vez al arrancar la app.
 
     `fmt`:
         "json" para logs estructurados (producción), "text" para legible
         (desarrollo). Cualquier otro valor cae a "text" por defensa.
+    `stream`:
+        salida de los logs; por defecto, stderr.
     """
+    global _listener
     log_level = getattr(logging, level.upper(), logging.INFO)
 
-    handler = logging.StreamHandler()
+    # El filtro y el formato se aplican al encolar, en el hilo que emite el log:
+    # el request_id vive en un ContextVar de ese hilo.
+    handler = _DroppingQueueHandler(queue.Queue(maxsize=LOG_QUEUE_SIZE))
     handler.addFilter(_RequestIdFilter())
     if fmt == "json":
         handler.setFormatter(_JsonFormatter())
@@ -88,6 +144,19 @@ def configure_logging(level: str, fmt: str = "json") -> None:
             )
         )
 
+    writer = logging.StreamHandler(stream)
+    writer.setFormatter(logging.Formatter("%(message)s"))
+
+    stop_logging()
+    _listener = _NamedQueueListener(handler.queue, writer)
+    _listener.start()
+
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(log_level)
+    # APScheduler escribe dos líneas INFO por ejecución (miles al día): solo
+    # avisos y errores (jobs saltados, perdidos o con fallo).
+    logging.getLogger("apscheduler").setLevel(logging.WARNING)
+
+
+atexit.register(stop_logging)

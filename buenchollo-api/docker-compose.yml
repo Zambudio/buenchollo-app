@@ -1,7 +1,19 @@
+# Logs de todos los contenedores en json-file con rotación (3 × 10 MB), no en el
+# driver «db» de Synology Container Manager (por defecto en el NAS). El
+# 2026-12-10 ese driver dejó de leer la salida y el scheduler entero se quedó
+# colgado escribiendo un log. `docker logs` sigue funcionando; el visor de
+# Container Manager deja de mostrar estos logs.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   buenchollo-api:
     build: .
     container_name: buenchollo-api
+    logging: *default-logging
     ports:
       - "8001:8000"
     env_file:
@@ -27,6 +39,7 @@ services:
   buenchollo-scheduler:
     build: .
     container_name: buenchollo-scheduler
+    logging: *default-logging
     env_file:
       - .env
     environment:
@@ -53,6 +66,7 @@ services:
   buenchollo-whatsapp:
     build: ../whatsapp-gateway
     container_name: buenchollo-whatsapp
+    logging: *default-logging
     restart: always
     # Solo sus dos variables, no todo el .env: este contenedor ejecuta una
     # librería de terceros y no necesita la BD ni el resto de secretos.
@@ -76,6 +90,7 @@ services:
   buenchollo-rembg:
     image: danielgatis/rembg:2.0.88
     container_name: buenchollo-rembg
+    logging: *default-logging
     restart: always
     command: s --host 0.0.0.0 --port 7000 --no-ui
     volumes:
@@ -88,6 +103,7 @@ services:
   db-backup:
     image: postgres:17-alpine
     container_name: buenchollo-db-backup
+    logging: *default-logging
     restart: always
     env_file:
       - .env
@@ -111,6 +127,7 @@ services:
   cloudflared:
     image: cloudflare/cloudflared:2026.10.3
     container_name: buenchollo-cloudflared
+    logging: *default-logging
     restart: always
     command: tunnel --no-autoupdate run
     env_file:

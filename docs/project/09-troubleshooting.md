@@ -125,6 +125,17 @@ ERROR: alembic_version VARCHAR(32) too short
 
 ---
 
+### ⏰ El scheduler no publica las programaciones
+
+Síntoma: las programaciones siguen en «programado» pasada su hora, sin error, y llega por privado de Telegram (`TELEGRAM_OPS_CHAT_ID`; si está vacía, en el log de la API) el aviso «publicaciones programadas con más de 15 min de retraso».
+
+1. `docker ps` → `buenchollo-scheduler` debe estar `Up`, y `docker logs --tail 50 buenchollo-scheduler` debe responder enseguida.
+2. Si `docker logs`, `inspect`, `exec` o `stop` se cuelgan, el problema está en el daemon o en el driver de logs (incidente del 2026-12-10, con el driver «db» de Synology): reinicia Container Manager desde DSM. Comprueba que el contenedor usa `json-file` (`docker inspect -f '{{.HostConfig.LogConfig.Type}}' buenchollo-scheduler`); si no, recréalo con `docker-compose -p buenchollo-api up -d buenchollo-scheduler`.
+3. Si el contenedor está bien pero no avanza: `docker restart buenchollo-scheduler`. Lo vencido se publica en el siguiente tick (cada 5 min); el worker recoge todo lo pendiente hasta la hora actual.
+4. Nunca dejes dos schedulers en marcha a la vez (p. ej. uno de repuesto y el original): las colas de redes y los resúmenes no están protegidos contra ejecuciones dobles. Para y borra el de repuesto antes de arrancar el original.
+
+---
+
 ## 🌐 Arranque del frontend
 
 ### 🔄 Puerto 8080 ocupado → salta a 8081
