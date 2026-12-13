@@ -118,11 +118,13 @@ correr con esquema obsoleto.
   (ejemplo: `20261122120000`, que vacía el aviso de afiliación genérico; un
   `downgrade` que rellenase todos los vacíos metería el aviso donde nunca
   estuvo).
-- **Cabeza actual**: `alembic heads` en `buenchollo-api/` (a 2026-12-06,
-  `20261206120000`, en `main` y `develop` y aplicada en producción el 2026-12-06:
-  borra `product_top_votes`, añade la portada de categorías y rellena portadas e
-  intros, ADR-026). La cadena es lineal: cada migración nueva revisa la cabeza
-  anterior. Las últimas, de la más nueva a la más antigua: `20261206120000` →
+- **Cabeza actual**: `alembic heads` en `buenchollo-api/` (a 2026-12-13,
+  `20261210120000`, en `main` y aplicada en producción el 2026-12-10: columna
+  `scheduled_deals.overdue_notified_at` del vigilante de programaciones
+  atrasadas, #175). La cadena es lineal: cada migración nueva revisa la cabeza
+  anterior. Las últimas, de la más nueva a la más antigua: `20261210120000` →
+  `20261207120000` (`blog_drive_imports`, ADR-027) → `20261206120000`
+  (`product_top_votes` fuera, portada e intro de categorías, ADR-026) →
   `20261203120000` (`deals.parked_reason`) → `20261127120000` (`facebook_posts`)
   → `20261126120000` (`whatsapp_posts`) → `20261124150000`
   (`deals.first_published_at`) → `20261124130000` (Instagram).
