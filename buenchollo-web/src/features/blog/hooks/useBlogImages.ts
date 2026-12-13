@@ -4,7 +4,10 @@
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { compressImage, IMMUTABLE_CACHE_SECONDS } from "@/lib/compress-image";
+
 const MAX_SIZE_BYTES = 5 * 1024 * 1024;
+const MAX_SIDE = 1600;
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/avif"];
 
 export function useBlogImages(userId: string | undefined, postId: string) {
@@ -26,9 +29,12 @@ export function useBlogImages(userId: string | undefined, postId: string) {
     setUploading(true);
     try {
       const { supabase } = await import("@/integrations/supabase/client");
-      const ext = file.name.split(".").pop() ?? "jpg";
+      const image = await compressImage(file, { maxSide: MAX_SIDE });
+      const ext = image.name.split(".").pop() ?? "jpg";
       const path = `${userId}/${postId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-      const { error } = await supabase.storage.from("blog-images").upload(path, file);
+      const { error } = await supabase.storage
+        .from("blog-images")
+        .upload(path, image, { cacheControl: IMMUTABLE_CACHE_SECONDS, contentType: image.type });
       if (error) {
         toast.error(error.message);
         return null;

@@ -7,7 +7,7 @@ import io
 
 from PIL import Image
 
-# Lienzo de las fotos de producto (PNG transparente, cuadrado) y margen interior.
+# Lienzo de las fotos de producto (WebP transparente, cuadrado) y margen interior.
 PRODUCT_CANVAS = 600
 PRODUCT_PADDING = 24
 COVER_MAX_WIDTH = 1600
@@ -23,7 +23,8 @@ class ImageProcessingError(ValueError):
 
 def product_canvas(png: bytes) -> bytes:
     """Recorta el margen transparente y centra el producto en un lienzo cuadrado
-    fijo: todas las fotos de un artículo salen del mismo tamaño y proporción."""
+    fijo: todas las fotos de un artículo salen del mismo tamaño y proporción.
+    Sale en WebP: pesa varias veces menos que en PNG y también admite transparencia."""
     image = Image.open(io.BytesIO(png)).convert("RGBA")
     bbox = image.getchannel("A").point(lambda a: 255 if a > 8 else 0).getbbox()
     if not bbox:
@@ -38,7 +39,7 @@ def product_canvas(png: bytes) -> bytes:
     canvas = Image.new("RGBA", (PRODUCT_CANVAS, PRODUCT_CANVAS), (0, 0, 0, 0))
     canvas.paste(subject, ((PRODUCT_CANVAS - subject.width) // 2, (PRODUCT_CANVAS - subject.height) // 2), subject)
     out = io.BytesIO()
-    canvas.save(out, format="PNG", optimize=True)
+    canvas.save(out, format="WEBP", quality=85, method=6)
     return out.getvalue()
 
 

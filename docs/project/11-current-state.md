@@ -17,7 +17,7 @@
 | Base de datos | PostgreSQL de Supabase por PgBouncer (puerto 6543). |
 | Autenticación | Supabase Auth (email/contraseña y Google OAuth); la API valida el JWT en local con JWKS ([ADR-010](../adr/ADR-010-validacion-jwt-local.md)). |
 | Correo | Zoho Mail (`smtp.zoho.eu:465`): remitente `info@`, respuesta a `contacto@buenchollotech.com`. |
-| Contenedores NAS | `buenchollo-api`, `buenchollo-scheduler`, `buenchollo-whatsapp` (pasarela del Canal de WhatsApp), `buenchollo-db-backup` (copia diaria de la BD, [`BACKUP-RESTORE.md`](../guides/BACKUP-RESTORE.md)) y `buenchollo-cloudflared`. |
+| Contenedores NAS | `buenchollo-api`, `buenchollo-scheduler`, `buenchollo-whatsapp` (pasarela del Canal de WhatsApp), `buenchollo-db-backup` (copia de la BD cada 3 días, [`BACKUP-RESTORE.md`](../guides/BACKUP-RESTORE.md)) y `buenchollo-cloudflared`. |
 | Despliegue de la API | El NAS ejecuta el código del share montado: se actualiza el share a `main` y se reinicia (`docker restart`) o se reconstruye si cambian dependencias. Las migraciones Alembic corren al arrancar. Procedimiento: [`08-deployment.md`](08-deployment.md). |
 
 ---

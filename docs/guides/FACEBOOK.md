@@ -14,7 +14,7 @@ en la página **Buenchollo Tech** (id de la API `1407115035828198`; el de la URL
 
 1. Telegram emite `DealPostPublished`; el suscriptor (`application/subscriber.py`) comprueba el canal y deja el post
    en `facebook_posts` (texto y JPEG). Nunca bloquea ni hace fallar Telegram.
-2. El job `publish_facebook_queue` (scheduler, cada 2 min), si hay pendientes, pide el token de la página
+2. El job `publish_facebook_queue` (scheduler, cada 5 min), si hay pendientes, pide el token de la página
    (`GET /{page_id}?fields=name,access_token`) con el del usuario del sistema y sube cada foto con su texto
    (`POST /{page_id}/photos`, multipart: no hace falta URL pública).
 3. Errores: hasta 5 intentos o 24 h; después queda en `error` y llega un `AdminAlert` al canal Admin. Si Facebook no

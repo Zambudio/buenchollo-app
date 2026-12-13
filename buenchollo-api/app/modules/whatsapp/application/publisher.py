@@ -1,4 +1,4 @@
-"""Job del scheduler (cada minuto) que publica en el Canal de WhatsApp la cola
+"""Job del scheduler (cada 5 min) que publica en el Canal de WhatsApp la cola
 `whatsapp_posts` a través de la pasarela `whatsapp-gateway`.
 
 Ritmo, para que el Canal se comporte como una persona y no como un bot:
@@ -64,6 +64,10 @@ def _aware(moment: datetime) -> datetime:
     return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
 
 
+def _minute(moment: datetime) -> datetime:
+    return moment.replace(second=0, microsecond=0)
+
+
 def start_of_day(now: datetime) -> datetime:
     local = now.astimezone(MADRID)
     return local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
@@ -111,7 +115,11 @@ class WhatsAppPublisher:
             await self._report_expired(discarded)
 
         last = await self.repo.last_published_at()
-        if last and now - _aware(last) < timedelta(minutes=max(0, self.settings.whatsapp_min_interval_minutes)):
+        # En minutos enteros de reloj: la publicación se registra unos segundos
+        # después de empezar el paso y, contando segundos, 20 min serían 25.
+        if last and _minute(now) - _minute(_aware(last)) < timedelta(
+            minutes=max(0, self.settings.whatsapp_min_interval_minutes)
+        ):
             return 0
         if await self.repo.published_since(start_of_day(now)) >= self.settings.whatsapp_daily_limit:
             return 0

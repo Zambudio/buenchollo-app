@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { IMMUTABLE_CACHE_SECONDS } from "@/lib/compress-image";
 
 export interface CropArea {
   x: number;
@@ -112,7 +113,7 @@ async function uploadTelegramImage(blob: Blob): Promise<string> {
   const path = `telegram/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
   const bucket = supabase.storage.from("deal-images");
   const { error } = await bucket.upload(path, blob, {
-    cacheControl: "3600",
+    cacheControl: IMMUTABLE_CACHE_SECONDS,
     contentType: OUTPUT_TYPE,
     upsert: false,
   });
