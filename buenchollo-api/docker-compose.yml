@@ -96,8 +96,9 @@ services:
     volumes:
       - rembg-models:/root/.u2net
 
-  # Copia de seguridad diaria de la base de datos (AUD-03): pg_dump validado,
-  # 14 días de retención en ./backups (fuera de git). Ver
+  # Copia de seguridad cada 3 días de la base de datos (AUD-03): pg_dump validado,
+  # sin los feeds de afiliación (se redescargan) para no gastar la transferencia
+  # de Supabase, 30 días de retención en ./backups (fuera de git). Ver
   # docs/guides/BACKUP-RESTORE.md para restaurar. La copia fuera del NAS es
   # decisión del propietario (destino y credenciales).
   db-backup:

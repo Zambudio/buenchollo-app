@@ -115,23 +115,26 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         coalesce=True,
         misfire_grace_time=3600,
     )
+    # Las colas de redes van cada 5 min y desfasadas 2-4 min respecto a las
+    # programaciones (*/5), que son las que las llenan. Cada paso abre una conexión
+    # a Supabase aunque no haya nada: con pasos de 1-2 min eran ~2.900 al día (ADR-028).
     # Cola de Instagram: publica en el feed lo que ha salido en el canal
     # principal de Telegram y renueva el token. Sin INSTAGRAM_ENABLED no hace nada.
     scheduler.add_job(
         run_instagram_queue,
         "cron",
-        minute="*/2",
+        minute="2-59/5",
         args=[settings],
         id="publish_instagram_queue",
         max_instances=1,
         coalesce=True,
     )
-    # Cola del Canal de WhatsApp: una publicación como mucho por minuto, con
+    # Cola del Canal de WhatsApp: una publicación como mucho por paso, con
     # intervalo mínimo y tope diario (WHATSAPP_*). Sin WHATSAPP_ENABLED no hace nada.
     scheduler.add_job(
         run_whatsapp_queue,
         "cron",
-        minute="*",
+        minute="4-59/5",
         args=[settings],
         id="publish_whatsapp_queue",
         max_instances=1,
@@ -141,7 +144,7 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
     scheduler.add_job(
         run_facebook_queue,
         "cron",
-        minute="*/2",
+        minute="3-59/5",
         args=[settings],
         id="publish_facebook_queue",
         max_instances=1,

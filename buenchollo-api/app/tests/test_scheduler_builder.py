@@ -6,7 +6,7 @@ comportamiento actual de un solo proceso).
 """
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.core.config import Settings
 from app.modules.deals.application.scheduler import build_deals_scheduler
@@ -36,6 +36,16 @@ def test_builder_registra_los_trece_jobs_sin_arrancar():
     assert cleaner is not None
     # Catálogo permanente: ningún job borra chollos.
     assert not hasattr(cleaner, "clean_expired_deals")
+
+
+def test_ningun_job_periodico_baja_de_cinco_minutos():
+    """Cada paso abre una conexión a Supabase y gasta su cuota de transferencia (ADR-028)."""
+    scheduler, _ = build_deals_scheduler(Settings())
+    now = datetime.now(scheduler.timezone)
+    for job in scheduler.get_jobs():
+        first = job.trigger.get_next_fire_time(None, now)
+        second = job.trigger.get_next_fire_time(first, first + timedelta(seconds=1))
+        assert second - first >= timedelta(minutes=5), job.func.__name__
 
 
 def test_scheduler_enabled_por_defecto():

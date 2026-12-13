@@ -3,6 +3,13 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-13 · Menos transferencia de Supabase (plan gratuito)
+
+- **Síntoma**: aviso de Supabase; la organización (este proyecto y Chollorreria) superó los 5 GB del plan gratuito. La gracia acaba el **2027-01-12** y no se repite.
+- **Causas** (estimadas; tabla en [ADR-028](docs/adr/ADR-028-presupuesto-transferencia-supabase.md)): sobre todo Chollorreria, que leía su cola entera cada minuto; aquí, las imágenes PNG del blog y el `pg_dump` diario con los feeds de afiliación.
+- **Cambios**: copia cada 3 días sin `affiliate_feed_products`; colas de Instagram, Facebook y WhatsApp cada 5 min; imágenes en WebP con caché de un año; `scripts/optimize_storage_images.py` para las ya subidas. Chollorreria: su ADR-012.
+- **Sin coste**: no se contrata nada. Plan B si se repite: mover la base de datos al NAS (TD-74).
+
 ## 2026-12-09 · Tarjeta de oferta: reintentos sin duplicar posts (PR #173, desplegado)
 
 - **Síntoma**: de vez en cuando un chollo con rebaja salía en el canal con el formato antiguo: foto simple del producto y, en el texto, «💶 Precio: 24,85 € (antes 28,99 €)» y «💰 Ahorro: 4,14 € | -14 %». El 2026-12-09 le pasó a «Rii RT721S Teclado Inalámbrico con Panel Táctil» (20:00, programada); Pedro lo volvió a publicar desde el panel a las 20:13 y salió bien.

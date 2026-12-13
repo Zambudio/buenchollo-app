@@ -1,4 +1,4 @@
-"""Job del scheduler (cada 2 min) que publica en la página de Facebook la cola
+"""Job del scheduler (cada 5 min) que publica en la página de Facebook la cola
 `facebook_posts`.
 
 Si hay algo pendiente, pide el token de la página con el del usuario del

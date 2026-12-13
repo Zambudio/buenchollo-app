@@ -23,14 +23,20 @@
 ## 🔴 Alta — requieren al propietario (auditoría 2026-11-18)
 
 - **TD-52 — Copia de seguridad fuera del NAS.** El servicio `db-backup` hace un `pg_dump`
-  diario validado con 14 días de retención, pero en el propio NAS: si se pierde el NAS, se
+  validado cada 3 días con 30 días de retención, pero en el propio NAS: si se pierde el NAS, se
   pierden las copias y el `.env` (todas las credenciales). Decidir destino externo (Synology
   Hyper Backup de `buenchollo-api/backups/` y de una copia cifrada del `.env`) y, si se
-  quiere RPO menor de 24 h, un plan de Supabase con backups gestionados o PITR. Ver
+  quiere RPO menor de 3 días, un plan de Supabase con backups gestionados o PITR. Ver
   `docs/guides/BACKUP-RESTORE.md`.
 - **TD-53 — Alta en Google Search Console y Bing Webmaster Tools.** Verificar el dominio por
   DNS en Cloudflare, enviar `/sitemap.xml`, revisar el informe de páginas no indexadas tras
   el despliegue SEO y activar *Crawler Hints* (IndexNow). Ver `13-seo.md` § 5.
+
+- **TD-74 — Vigilar la transferencia de Supabase antes del 2027-01-12.** Ese día acaba el periodo
+  de gracia y no se repite. Mirar *Usage → Egress* en el panel de la organización unos días
+  después de las optimizaciones del 2026-12-13: con los dos proyectos debe quedar por debajo de
+  ~150 MB/día (5 GB al mes). Si no, siguiente paso acordado con el propietario: mover la base de
+  datos al NAS. Ver [ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md).
 
 ## 🟠 Media — auditoría técnica 2026-11-18 (pendiente)
 
