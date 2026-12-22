@@ -143,11 +143,8 @@ def test_la_portada_generada_se_recorta_a_16_9(size):
 class FakeResponse:
     def __init__(self, payload, status=200):
         self.payload = payload
-        self.status = status
-
-    def raise_for_status(self):
-        if self.status >= 400:
-            raise RuntimeError(f"HTTP {self.status}")
+        self.status_code = status
+        self.ok = status < 400
 
     def json(self):
         return self.payload
@@ -189,16 +186,13 @@ def test_generador_describe_la_escena_y_pinta_con_referencias(monkeypatch):
 
 @pytest.mark.parametrize(
     ("failing", "step"),
-    [("chat", "la IA no describió la escena"), ("empty", "la IA no describió la escena"),
-     ("image", "la API de imágenes no la generó")],
+    [("empty", "la IA no describió la escena"), ("image", "la API de imágenes no la generó")],
 )
 def test_generador_lanza_el_motivo_si_algo_falla(monkeypatch, failing, step):
     def fake_post(url, **kwargs):
         if url.endswith("/chat/completions"):
-            if failing == "chat":
-                return FakeResponse({}, 500)
             return _chat({"subject": "", "alt": ""} if failing == "empty" else {"subject": "s", "alt": "a"})
-        return FakeResponse({}, 400)
+        return FakeResponse({"error": {"code": "moderation_blocked"}}, 400)
 
     monkeypatch.setattr(openai_cover_generator.requests, "post", fake_post)
     with pytest.raises(CoverGenerationError, match=step):
@@ -247,6 +241,9 @@ class FakeImports:
     async def commit(self):
         pass
 
+    async def clear_ai_alert(self):
+        pass
+
 
 class FakeService:
     def __init__(self, known):
@@ -284,9 +281,9 @@ def test_un_borrador_por_fallo_de_portada_no_se_reintenta_en_la_siguiente_pasada
 
 
 def test_elegir_portada_devuelve_no_photo_si_la_ia_responde_0(monkeypatch):
-    from app.modules.blog_autopublish.infrastructure import openai_assistant
+    from app.modules.blog_autopublish.infrastructure import openai_chat
 
-    monkeypatch.setattr(openai_assistant.requests, "post", lambda url, **kw: _chat({"index": 0, "reason": "vectores"}))
+    monkeypatch.setattr(openai_chat.requests, "post", lambda url, **kw: _chat({"index": 0, "reason": "vectores"}))
     assert OpenAIEditorialAssistant("sk-test").choose_cover("Destructoras", [_png()]) == NO_PHOTO
-    monkeypatch.setattr(openai_assistant.requests, "post", lambda url, **kw: _chat({"index": 1, "reason": "foto"}))
+    monkeypatch.setattr(openai_chat.requests, "post", lambda url, **kw: _chat({"index": 1, "reason": "foto"}))
     assert OpenAIEditorialAssistant("sk-test").choose_cover("Destructoras", [_png()]) == 0

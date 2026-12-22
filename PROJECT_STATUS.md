@@ -3,6 +3,19 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-22 · Publicador del blog: la IA caída ya no crea borradores (pendiente de desplegar)
+
+- **Causa**: OpenAI apagó `gpt-5-nano` el 2026-12-11 (`HTTP 404 model_not_found`). La cola estaba programada hasta el 21-dic, así que
+  el publicador no lo usó hasta el 22-dic a las 0:40: 29 borradores y 1 carpeta sin Markdown en 10 pasadas.
+- **Aplicado en el `.env` del NAS** (copia previa en `backups/`): `BLOG_AUTOPUBLISH_AI_MODEL` y `BLOG_AUTOPUBLISH_WRITER_MODEL` a
+  `gpt-6-luna`, el modelo de texto más barato de la cuenta. La pasada de las 10:40 programó «Estaciones meteorológicas WiFi» para
+  las 21:00; se corrigió a mano un sustituto inadecuado (medidor de CO₂ → la Netatmo original, que sí está en Amazon.es).
+- **API** (`blog_autopublish`): un fallo general de OpenAI (404, 401, 403, cuota, 5xx, red) para la pasada sin borradores ni gastar la
+  cola, con un solo aviso y el motivo real, también tras un reinicio o con dos procesos. Comandos `requeue` y `restore` para
+  devolver a la cola borradores que nadie ha editado (lo demuestra el `xmin` de PostgreSQL), con copia verificada. El sustituto
+  tiene que ser del mismo tipo de producto: una única categoría dominante en Amazon, o no hay sustituto (12 de 70 temas de la cola). Con menos de 2 válidos, el borrador conserva todo el texto y el aviso lo dice. Sin migraciones ni dependencias.
+- **Pendiente**: desplegar, y devolver a la cola los 29 borradores (prueba con uno primero). `gpt-4o` se apaga el 2027-01-14 (TD-75).
+
 ## 2026-12-07 · Portadas del blog siempre fotográficas (item 33, desplegado)
 
 - **Datos en producción**: 10 de los 15 artículos programados del 7 al 21-dic llevaban de portada una ilustración (SVG de las carpetas «Claude - …» o renders planos). Se generaron portadas nuevas con `gpt-image-2.5-flare` en el estilo del blog (foto realista, fondo oscuro, luz azul/cian) y se cambió solo `cover_image_url` (y el alt de 6 que describían la ilustración); fechas y texto intactos. Las imágenes antiguas siguen en Storage.

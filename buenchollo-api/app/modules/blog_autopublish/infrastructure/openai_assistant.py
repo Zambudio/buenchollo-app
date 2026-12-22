@@ -1,56 +1,32 @@
-"""Decisiones y redacción editorial con el modelo más barato de OpenAI (gpt-5-nano).
+"""Decisiones y redacción editorial con el modelo más barato de OpenAI (`BLOG_AUTOPUBLISH_AI_MODEL`).
 
-Cada llamada pide JSON y cualquier fallo devuelve `None`: quien llama decide
-qué hacer sin IA (elegir lo determinista o dejar el artículo en borrador).
+Cada llamada pide JSON. Una respuesta que no sirve devuelve `None` y quien llama
+decide qué hacer; si la IA está caída se lanza `AIUnavailableError`.
 """
 
 from __future__ import annotations
 
 import base64
-import json
-import logging
-
-import requests
 
 from app.modules.blog_autopublish.domain.ports import NO_PHOTO, AmazonCandidate, ProductFacts
 from app.modules.blog_autopublish.infrastructure.image_tools import preview_jpeg
-
-logger = logging.getLogger(__name__)
+from app.modules.blog_autopublish.infrastructure.openai_chat import OpenAIChat
 
 # Veredictos independientes por afirmación de un sustituto (vale lo que todos respaldan).
 CLAIM_VOTES = 2
 
-_URL = "https://api.openai.com/v1/chat/completions"
-
 
 class OpenAIEditorialAssistant:
     def __init__(
-        self, api_key: str, model: str = "gpt-5-nano", writer_model: str = "gpt-5-mini", timeout: float = 150.0
+        self, api_key: str, model: str = "gpt-6-luna", writer_model: str = "gpt-6-luna", timeout: float = 150.0
     ) -> None:
-        self._api_key = api_key
         self._model = model
         # Redactar (sección de un sustituto, menciones); configurable aparte.
         self._writer_model = writer_model
-        self._timeout = timeout
+        self._chat = OpenAIChat(api_key, timeout)
 
     def _ask(self, content: list[dict] | str, effort: str = "low", writer: bool = False) -> dict | None:
-        try:
-            resp = requests.post(
-                _URL,
-                headers={"Authorization": f"Bearer {self._api_key}"},
-                json={
-                    "model": self._writer_model if writer else self._model,
-                    "reasoning_effort": effort,
-                    "response_format": {"type": "json_object"},
-                    "messages": [{"role": "user", "content": content}],
-                },
-                timeout=self._timeout,
-            )
-            resp.raise_for_status()
-            return json.loads(resp.json()["choices"][0]["message"]["content"])
-        except Exception:
-            logger.warning("La IA no respondió a una decisión del publicador del blog", exc_info=True)
-            return None
+        return self._chat.ask(self._writer_model if writer else self._model, content, effort)
 
     @staticmethod
     def _index(answer: dict | None, size: int) -> int | None:
@@ -173,6 +149,8 @@ class OpenAIEditorialAssistant:
             "Descarta accesorios, recambios y packs. Si ninguno encaja de verdad, devuelve null. "
             "Responde solo JSON: {\"index\": <número o null>, \"confidence\": \"alta|media|baja\", "
             "\"reason\": \"...\"}.",
+            # Con «low» eligió un medidor de CO₂ como estación meteorológica.
+            effort="medium",
             writer=True,
         )
         if not answer or answer.get("confidence") not in ("alta", "media"):

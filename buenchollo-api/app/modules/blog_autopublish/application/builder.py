@@ -37,6 +37,7 @@ from app.modules.blog_autopublish.domain.matching import (
     is_bundle_or_accessory,
     match_category,
 )
+from app.modules.blog_autopublish.domain.product_type import ProductType, infer_type
 from app.modules.blog_autopublish.domain.pruning import (
     MIN_PRODUCTS,
     Slot,
@@ -265,7 +266,8 @@ class ArticleBuilder:
     ) -> tuple[Article, dict[str, ProductAssets]]:
         """Busca cada producto; el que no está en Amazon.es se sustituye por otro
         equivalente y, si no lo hay, se quita (regla del dueño). Con menos de
-        `MIN_PRODUCTS` válidos el artículo se queda en borrador."""
+        `MIN_PRODUCTS` válidos el artículo se queda en borrador y no se quita
+        nada: lo arregla una persona y así no pierde el texto original."""
         assets: dict[str, ProductAssets] = {}
         unavailable: list[tuple[ProductSection, ProductReport]] = []
         for product in article.products:
@@ -279,17 +281,19 @@ class ArticleBuilder:
                 built.missing.append(f"Producto «{product.name}»: {report.problem}")
 
         used = {r.asin for r in built.products if r.asin}
-        removed: list[str] = []
+        removed: list[tuple[str, str]] = []
+        kind = self._product_type(article.title) if unavailable and self._assistant else None
+        if unavailable and self._assistant and kind is None:
+            built.notes.append("Sin sustitutos: Amazon no deja claro el tipo de producto del artículo")
         for product, report in unavailable:
             result = None
             # El modelo barato no siempre responde igual: un segundo intento.
-            for _attempt in range(SUBSTITUTE_ATTEMPTS if self._assistant else 0):
-                result = self._substitute(article, product, slug, used, built)
+            for _attempt in range(SUBSTITUTE_ATTEMPTS if kind else 0):
+                result = self._substitute(article, product, slug, used, built, kind)
                 if result is not None:
                     break
             if result is None:
-                removed.append(product.name)
-                built.notes.append(f"«{product.name}»: {report.problem}; sin sustituto, se quita")
+                removed.append((product.name, report.problem))
                 continue
             article, new_name, new_report, new_assets = result
             built.products.append(new_report)
@@ -302,11 +306,29 @@ class ArticleBuilder:
                 built.missing.append(f"Producto «{new_name}»: {new_report.problem}")
 
         if removed:
-            if len(article.products) - len(removed) < MIN_PRODUCTS:
-                built.missing += [f"Producto «{name}»: no está en Amazon.es y no hay sustituto" for name in removed]
+            total = len(article.products)
+            valid = total - len(removed)
+            kept = "su texto se conserva sin ficha de compra"
+            outcome = kept if valid < MIN_PRODUCTS else "se quita"
+            built.notes += [f"«{name}»: {problem}; sin sustituto, {outcome}" for name, problem in removed]
+            if valid < MIN_PRODUCTS:
+                built.missing += [
+                    f"Producto «{name}»: no está en Amazon.es y no hay sustituto; {kept}" for name, _ in removed
+                ]
+                built.missing.append(
+                    f"Productos válidos: {valid} de {total}. Con menos de {MIN_PRODUCTS} el artículo se queda en borrador"
+                )
             else:
-                article = self._remove(article, removed, built)
+                article = self._remove(article, [name for name, _ in removed], built)
         return article, assets
+
+    def _product_type(self, title: str) -> ProductType | None:
+        topic = article_topic(title)
+        try:
+            return infer_type(topic, self._catalog.search(topic))
+        except Exception:
+            logger.exception("Búsqueda del tipo de producto fallida para «%s»", topic)
+            return None
 
     def _rewrite(self, article: Article, fragments: list[tuple[Slot, str]], instruction: str,
                  built: BuiltArticle, sources: list[str] | None = None) -> Article:
@@ -335,7 +357,7 @@ class ArticleBuilder:
         return self._rewrite(article, fragments_to_rewrite(article, removed, old), instruction, built)
 
     def _substitute(self, article: Article, product: ProductSection, slug: str, used: set[str],
-                    built: BuiltArticle):
+                    built: BuiltArticle, kind: ProductType):
         """Producto equivalente en Amazon.es, su sección reescrita con los datos de
         su ficha y las menciones del resto del artículo ajustadas."""
         section = section_markdown(product)
@@ -347,7 +369,7 @@ class ArticleBuilder:
         try:
             results = [
                 c for c in self._catalog.search(query)
-                if c.asin not in used and not is_bundle_or_accessory(c.title)
+                if c.asin not in used and not is_bundle_or_accessory(c.title) and kind.matches(c)
             ][:10]
             titles = {c.asin: c.title for c in results}
             facts = [
@@ -443,7 +465,7 @@ class ArticleBuilder:
             try:
                 index = self._assistant.choose_product(product.name, analysis, passing)
             except RuntimeError:
-                report.problem = "la IA no pudo confirmar el producto en Amazon"
+                report.problem = "la IA no dio una respuesta válida al confirmar el producto en Amazon"
                 return report, ProductAssets(reason=reason)
         else:
             index = 0 if len(passing) == 1 else None

@@ -105,12 +105,19 @@ def swap_tag(tags: list[str], old: str, new: str | None) -> list[str]:
 
 
 MAX_NAME_WORDS = 5
+_PARTICLES = {"a", "al", "con", "de", "del", "el", "en", "la", "las", "los", "para", "por", "sin", "y", "-", "–", "|"}
 
 
 def short_name(name: str) -> str:
     """Marca + modelo: la IA a veces devuelve el título entero de Amazon."""
     words = name.split()
-    return " ".join(words[:4]) if len(words) > MAX_NAME_WORDS else name
+    if len(words) <= MAX_NAME_WORDS:
+        return name
+    words = words[:4]
+    # «SwitchBot Monitor Calidad del» no es un nombre: fuera la partícula final.
+    while len(words) > 1 and words[-1].lower() in _PARTICLES:
+        words.pop()
+    return " ".join(words)
 
 
 def drop_tables_mentioning(article: Article, names: list[str]) -> Article:
