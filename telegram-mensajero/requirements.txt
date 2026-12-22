@@ -1,0 +1,2 @@
+# Telethon 1.x: publicado en PyPI; el código vive en Codeberg (el repo de GitHub está archivado).
+telethon==1.46.0

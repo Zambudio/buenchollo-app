@@ -15,6 +15,7 @@ buenchollo-app/
 ├── 🐍 buenchollo-api/         Backend FastAPI · Python
 ├── ⚛️ buenchollo-web/         Frontend React · TypeScript · Vite
 │
+├── ✉️ telegram-mensajero/     Prueba del mensajero de Telegram con la cuenta del dueño (Telethon)
 ├── 📚 docs/                   Documentación
 │   ├── project/               ← Operativa del repo (este árbol)
 │   ├── adr/                   ← Decisiones arquitectónicas (ADR-001 a 019)
