@@ -14,6 +14,8 @@
   cola, con un solo aviso y el motivo real, también tras un reinicio o con dos procesos. Comandos `requeue` y `restore` para
   devolver a la cola borradores que nadie ha editado (lo demuestra el `xmin` de PostgreSQL), con copia verificada. El sustituto
   tiene que ser del mismo tipo de producto: una única categoría dominante en Amazon, o no hay sustituto (12 de 70 temas de la cola). Con menos de 2 válidos, el borrador conserva todo el texto y el aviso lo dice. Sin migraciones ni dependencias.
+- **Accesorios** (PR #183): una fuente «compatible con WORX M700» y un estuche «para Razer …» se tomaban por el producto. Ya no
+  pasan como coincidencia exacta ni como sustitutos; en los artículos cuyo tema es un accesorio no se descartan.
 - **Pendiente**: desplegar, y devolver a la cola los 29 borradores (prueba con uno primero). `gpt-4o` se apaga el 2027-01-14 (TD-75).
 
 ## 2026-12-13 · Menos transferencia de Supabase (PR #176, desplegado)

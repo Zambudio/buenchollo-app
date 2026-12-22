@@ -20,14 +20,28 @@ def _token_set(text: str) -> set[str]:
     return set(tokens) | {a + b for a, b in zip(tokens, tokens[1:])}
 
 
+# «compatible con …» hasta el siguiente separador del título.
+_COMPATIBLE = re.compile(r"\bcompatib.*?(?=[|;,(]| [-–—] |$)", re.I)
+# Desde aquí un modelo puede ser el de otro producto: «Funda para ratón Razer…».
+_FOR_OTHER = re.compile(r"\b(?:compatib|para\b|for\b).*", re.I | re.S)
+
+
 def title_names_model(name: str, title: str) -> bool:
     """El título de Amazon nombra la marca (primera palabra) y todos los
-    códigos de modelo (palabras con cifras) del nombre del artículo."""
+    códigos de modelo (palabras con cifras) del nombre del artículo.
+
+    Lo que va en «compatible con …» o detrás de «para <marca>» es de otro
+    producto: una fuente «compatible con WORX M700» no es el robot."""
     wanted = _tokens(name)
     if not wanted:
         return False
-    available = _token_set(title)
+    own = _COMPATIBLE.sub("", title)
+    available = _token_set(own)
     brand = wanted[0]
+    tokens = _tokens(own)
+    position = tokens.index(brand) if brand in tokens else 0
+    if position and tokens[position - 1] in ("para", "for"):
+        return False
     codes = [t for t in wanted[1:] if any(c.isdigit() for c in t)]
     words = [t for t in wanted[1:] if t not in codes and len(t) > 2]
     if brand not in available or not all(code in available for code in codes):
@@ -45,8 +59,17 @@ _BUNDLE = re.compile(r"\+\s*(?:pack|kit|lote|\d)|\bpack de\b|\blote de\b|\bkit d
 
 
 def is_bundle_or_accessory(title: str) -> bool:
-    """Packs con accesorios, recambios o accesorios «compatibles con»."""
+    """Packs con accesorios, kits y recambios (no mira «compatible con»)."""
     return bool(_BUNDLE.search(title))
+
+
+_ACCESSORY_WORDS = {"funda", "fundas", "estuche", "carcasa", "correa", "protector", "cuchilla", "cuchillas",
+                    "almohadillas", "bolsa", "bolsas", "repuesto", "repuestos", "accesorio", "accesorios"}
+
+
+def _names_accessory(name: str, title: str) -> bool:
+    """El título trae una palabra de accesorio que el nombre buscado no tiene."""
+    return bool(_ACCESSORY_WORDS & (set(_tokens(title)) - set(_tokens(name))))
 
 
 def name_coverage(name: str, title: str) -> float:
@@ -85,7 +108,9 @@ def exact_name_match(name: str, titles: list[str]) -> int | None:
     """Primer título que identifica el modelo sin ambigüedad: empieza por la
     marca y el código de modelo («Fellowes LX85 - …», sin «Slim», «Pro»…) o,
     en nombres con dos o más palabras de serie («Leitz IQ Home Office P4»),
-    contiene la marca y el modelo completo seguido."""
+    contiene la marca y el modelo completo seguido. Si van detrás de «para» o
+    «compatible con», o el título nombra un accesorio («Funda protectora Razer…»),
+    no es exacto: decide la IA."""
     wanted = _tokens(name)
     if not wanted:
         return None
@@ -102,13 +127,14 @@ def exact_name_match(name: str, titles: list[str]) -> int | None:
             and tokens[: len(head)] == head
             and (len(tokens) == len(head) or tokens[len(head)] not in _VARIANT_WORDS)
             and not is_bundle_or_accessory(title)
+            and not _names_accessory(name, title)
         ):
             return index
     if len(series) < 2:
         return None
     for index, title in enumerate(titles):
-        tokens = _tokens(title)
-        if wanted[0] in tokens and not is_bundle_or_accessory(title) and any(
+        tokens = _tokens(_FOR_OTHER.sub("", title))
+        if wanted[0] in tokens and not is_bundle_or_accessory(title) and not _names_accessory(name, title) and any(
             tokens[i:i + size] == model and (i + size == len(tokens) or not _other_model(tokens[i + size], codes))
             for i in range(len(tokens) - size + 1)
         ):
