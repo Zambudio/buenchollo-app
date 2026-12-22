@@ -5,7 +5,10 @@
  */
 import { useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { toast } from "sonner";
+import { compressImage, IMMUTABLE_CACHE_SECONDS } from "@/lib/compress-image";
 import type { DealForm } from "../deal-form";
+
+const MAX_SIDE = 1600;
 
 export function useDealImages(
   form: DealForm,
@@ -39,9 +42,13 @@ export function useDealImages(
         toast.error(`${file.name}: máx 5MB`);
         continue;
       }
-      const ext = file.name.split(".").pop();
+      // JPEG y no WebP: estas fotos también se publican en Telegram e Instagram.
+      const image = await compressImage(file, { maxSide: MAX_SIDE, type: "image/jpeg" });
+      const ext = image.name.split(".").pop();
       const path = `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-      const { error } = await supabase.storage.from("deal-images").upload(path, file);
+      const { error } = await supabase.storage
+        .from("deal-images")
+        .upload(path, image, { cacheControl: IMMUTABLE_CACHE_SECONDS, contentType: image.type });
       if (error) {
         toast.error(error.message);
         continue;

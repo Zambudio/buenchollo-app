@@ -324,6 +324,16 @@ async def test_publica_con_imagen_y_su_tamano():
 
 
 @pytest.mark.asyncio
+async def test_el_intervalo_se_cuenta_en_minutos_enteros():
+    # Publicada a las HH:00:08; el paso de las HH:20:00 ya puede publicar.
+    start = NOW.replace(second=0, microsecond=0)
+    client = _Client()
+    publisher, _ = _publisher(_Repo([_post()], last=start + timedelta(seconds=8)), client)
+    assert await publisher.run(start + timedelta(minutes=19)) == 0
+    assert await publisher.run(start + timedelta(minutes=20)) == 1
+
+
+@pytest.mark.asyncio
 async def test_respeta_el_intervalo_minimo_y_el_tope_diario():
     client = _Client()
     publisher, _ = _publisher(_Repo([_post()], last=NOW - timedelta(minutes=10)), client)

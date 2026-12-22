@@ -6,7 +6,7 @@ comportamiento actual de un solo proceso).
 """
 import subprocess
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.core.config import Settings
 from app.modules.deals.application.scheduler import build_deals_scheduler
@@ -36,6 +36,16 @@ def test_builder_registra_los_trece_jobs_sin_arrancar():
     assert cleaner is not None
     # Catálogo permanente: ningún job borra chollos.
     assert not hasattr(cleaner, "clean_expired_deals")
+
+
+def test_ningun_job_periodico_baja_de_cinco_minutos():
+    """Cada paso abre una conexión a Supabase y gasta su cuota de transferencia (ADR-028)."""
+    scheduler, _ = build_deals_scheduler(Settings())
+    now = datetime.now(scheduler.timezone)
+    for job in scheduler.get_jobs():
+        first = job.trigger.get_next_fire_time(None, now)
+        second = job.trigger.get_next_fire_time(first, first + timedelta(seconds=1))
+        assert second - first >= timedelta(minutes=5), job.func.__name__
 
 
 def test_scheduler_enabled_por_defecto():
@@ -110,3 +120,23 @@ def test_run_scheduler_hace_shutdown_limpio_con_sigterm():
     stop.set.assert_called_once()
     fake.start.assert_called_once()
     fake.shutdown.assert_called_once_with(wait=True)
+
+
+def test_run_scheduler_inicializa_sentry_como_la_api():
+    """Los errores del scheduler llegan a Sentry por su propio hilo HTTP aunque
+    la salida de logs del contenedor esté bloqueada."""
+    import signal
+    from unittest.mock import MagicMock, patch
+
+    import app.run_scheduler as run_scheduler
+
+    handlers = {}
+    with patch.object(run_scheduler, "build_deals_scheduler", return_value=(MagicMock(), None)), \
+         patch.object(run_scheduler, "configure_logging"), \
+         patch.object(run_scheduler, "init_sentry") as init_sentry, \
+         patch.object(run_scheduler.signal, "signal", side_effect=lambda s, h: handlers.__setitem__(s, h)), \
+         patch.object(run_scheduler.threading, "Event") as ev:
+        ev.return_value.wait.side_effect = lambda: handlers[signal.SIGTERM](signal.SIGTERM, None)
+        run_scheduler.main()
+
+    init_sentry.assert_called_once()

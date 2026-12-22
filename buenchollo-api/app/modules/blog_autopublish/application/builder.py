@@ -489,9 +489,9 @@ class ArticleBuilder:
             raw = self._catalog.download_image(url)
             if raw is None:
                 return None
-            png = product_canvas(self._remover.remove(raw))
+            webp = product_canvas(self._remover.remove(raw))
         except Exception:
             logger.exception("Foto sin fondo fallida para %s", name)
             return None
-        path = f"autopublish/{slug}/{slugify(name)}-{uuid.uuid4().hex[:10]}.png"
-        return self._store.upload(path, png, "image/png")
+        path = f"autopublish/{slug}/{slugify(name)}-{uuid.uuid4().hex[:10]}.webp"
+        return self._store.upload(path, webp, "image/webp")

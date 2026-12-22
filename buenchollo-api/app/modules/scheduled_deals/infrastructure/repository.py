@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -85,6 +85,30 @@ class ScheduledDealRepository:
             .with_for_update(skip_locked=True)
         )
         return result.scalars().first()
+
+    async def claim_overdue(self, cutoff: datetime, now: datetime):
+        """Marca como avisadas las programaciones pendientes con hora anterior a
+        `cutoff` de las que aún no se avisó y las devuelve (título y hora).
+
+        Una sola sentencia: si dos procesos la lanzan a la vez, la fila bloqueada
+        por el primero ya no cumple la condición para el segundo. Una
+        programación reprogramada después del aviso vuelve a contar."""
+        result = await self.session.execute(
+            update(ScheduledDeal)
+            .where(
+                ScheduledDeal.status == ScheduledDealStatus.SCHEDULED,
+                ScheduledDeal.scheduled_at <= cutoff,
+                or_(
+                    ScheduledDeal.overdue_notified_at.is_(None),
+                    ScheduledDeal.overdue_notified_at < ScheduledDeal.scheduled_at,
+                ),
+            )
+            # Sin tocar `updated_at` (onupdate): avisar no es editar la programación.
+            .values(overdue_notified_at=now, updated_at=ScheduledDeal.updated_at)
+            .returning(ScheduledDeal.title, ScheduledDeal.scheduled_at)
+            .execution_options(synchronize_session=False)
+        )
+        return sorted(result.all(), key=lambda row: row.scheduled_at)
 
     async def create(self, scheduled: ScheduledDeal) -> ScheduledDeal:
         """Un chollo solo tiene una fila de programación: si otra petición la

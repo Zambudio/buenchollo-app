@@ -1,7 +1,8 @@
 """FastAPI entrypoint for the BuenChollo backend."""
 
+import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import APIRouter, FastAPI, Request
 from fastapi.exceptions import HTTPException
@@ -14,6 +15,7 @@ from slowapi.middleware import SlowAPIMiddleware
 
 from app.core.bootstrap import register_subscribers
 from app.core.config import get_settings
+from app.core.database import AsyncSessionLocal
 from app.core.exceptions import DomainError
 from app.core.health import router as health_router
 from app.core.logging import configure_logging
@@ -34,6 +36,7 @@ from app.modules.alerts.api.router import router as alerts_router
 from app.modules.notifications.api.router import router as notifications_router
 from app.modules.comments.api.router import router as comments_router
 from app.modules.scheduled_deals.api.router import router as scheduled_deals_router
+from app.modules.scheduled_deals.application.overdue_watchdog import start_overdue_watchdog
 from app.modules.scheduled_tasks.api.router import router as scheduled_tasks_router
 from app.modules.blog.api.router import router as blog_router
 from app.modules.blog_comments.api.router import router as blog_comments_router
@@ -58,7 +61,8 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Gestiona el ciclo de vida de la aplicación: inicia y detiene el scheduler."""
+    """Ciclo de vida: inicia y detiene el scheduler (si va en este proceso) y el
+    vigilante de programaciones atrasadas."""
     scheduler = None
     if not settings.scheduler_enabled:
         # Scheduler en proceso dedicado (app.run_scheduler) — necesario con
@@ -77,7 +81,16 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             logger.warning("Scheduler no disponible, la API arranca sin él: %s", exc)
 
+    # Aviso de programaciones atrasadas: aquí y no en el scheduler, que es lo
+    # que vigila (incidente del 2026-12-10).
+    watchdog = start_overdue_watchdog(settings, AsyncSessionLocal)
+
     yield  # La aplicación está en funcionamiento
+
+    if watchdog is not None:
+        watchdog.cancel()
+        with suppress(asyncio.CancelledError):
+            await watchdog
 
     if scheduler and scheduler.running:
         scheduler.shutdown(wait=False)

@@ -411,7 +411,7 @@ class CardBot(FakeBot):
         self.card_ok = card_ok
         self.cards = []
 
-    def download_image(self, url):
+    def download_image(self, url, deadline=None):
         import io
 
         from PIL import Image
@@ -420,7 +420,7 @@ class CardBot(FakeBot):
         Image.new("RGB", (300, 300), (200, 30, 30)).save(out, format="PNG")
         return out.getvalue()
 
-    def send_photo_bytes(self, content, chat_id=None, caption="", entities=None):
+    def send_photo_bytes(self, content, chat_id=None, caption="", entities=None, deadline=None):
         self.cards.append({"content": content, "chat_id": chat_id, "caption": caption, "entities": entities})
         return self.card_ok
 

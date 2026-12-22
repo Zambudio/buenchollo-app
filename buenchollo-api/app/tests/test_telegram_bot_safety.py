@@ -1,5 +1,6 @@
 """Seguridad del cliente de Telegram: el token no se filtra y la descarga de
 imágenes no puede apuntar a la red interna (SSRF)."""
+import json
 import logging
 from unittest.mock import MagicMock, patch
 
@@ -135,7 +136,7 @@ def test_las_cookies_no_pasan_a_otro_host():
         (requests.exceptions.ReadTimeout("sin respuesta"), True),  # la petición salió
         (requests.exceptions.ChunkedEncodingError("cortada"), True),
         (requests.exceptions.ConnectTimeout("no conecta"), False),  # no llegó a salir
-        (requests.exceptions.ConnectionError("DNS"), False),
+        (requests.exceptions.ConnectionError("transporte desconocido"), True),  # en duda: no se reenvía
     ],
 )
 def test_entrega_dudosa_solo_si_la_peticion_pudo_llegar(error, unknown):
@@ -143,3 +144,86 @@ def test_entrega_dudosa_solo_si_la_peticion_pudo_llegar(error, unknown):
     with patch.object(tb.requests, "post", side_effect=error):
         assert bot.send_photo_bytes(b"jpg", chat_id="-100") is False
     assert bot.last_delivery_unknown is unknown
+
+
+def _aborted(cause):
+    # Así envuelve requests un corte de la conexión: ProtocolError de urllib3 con la causa dentro.
+    from urllib3.exceptions import ProtocolError
+
+    return requests.exceptions.ConnectionError(ProtocolError("Connection aborted.", cause))
+
+
+def _no_connection():
+    # DNS o conexión rechazada: MaxRetryError de urllib3 con NewConnectionError como motivo.
+    from urllib3.exceptions import MaxRetryError, NewConnectionError
+
+    reason = NewConnectionError(None, "Failed to resolve 'api.telegram.org'")
+    return requests.exceptions.ConnectionError(MaxRetryError(None, "/sendPhoto", reason))
+
+
+RESET = _aborted(ConnectionResetError(104, "Connection reset by peer"))
+BROKEN_PIPE = _aborted(BrokenPipeError(32, "Broken pipe"))
+
+
+@pytest.mark.parametrize(
+    ("error", "unknown", "retry"),
+    [
+        # Seguro que no salió: se reintenta.
+        (requests.exceptions.ConnectTimeout("no conecta"), False, True),
+        (_no_connection(), False, True),
+        # Pudo llegar: entrega dudosa, ni reintento ni foto original.
+        (_aborted(tb.RemoteDisconnected("cerró sin responder")), True, False),
+        (requests.exceptions.ReadTimeout("sin respuesta"), True, False),
+        (requests.exceptions.ChunkedEncodingError("cortada"), True, False),
+        (requests.exceptions.ConnectionError("transporte desconocido"), True, False),
+        (requests.exceptions.SSLError("handshake"), True, False),
+        (RuntimeError("inesperado"), True, False),
+    ],
+)
+def test_reintento_solo_si_es_seguro_que_no_llego(error, unknown, retry):
+    bot = TelegramBot("tok")
+    with patch.object(tb.requests, "post", side_effect=error):
+        assert bot.send_photo_bytes(b"jpg", chat_id="-100") is False
+    assert bot.last_delivery_unknown is unknown
+    assert (bot.last_retry_after is not None) is retry
+
+
+@pytest.mark.parametrize("error", [RESET, BROKEN_PIPE])
+@pytest.mark.parametrize("retryable", [True, False])
+def test_reset_y_tuberia_rota_segun_el_interruptor(monkeypatch, error, retryable):
+    # RESET_IS_RETRYABLE decide en un solo sitio: reintento o entrega dudosa.
+    monkeypatch.setattr(tb, "RESET_IS_RETRYABLE", retryable)
+    bot = TelegramBot("tok")
+    with patch.object(tb.requests, "post", side_effect=error):
+        assert bot.send_photo_bytes(b"jpg", chat_id="-100") is False
+    assert bot.last_delivery_unknown is not retryable
+    assert (bot.last_retry_after is not None) is retryable
+
+
+def test_envio_de_la_tarjeta_con_tiempo_de_conexion_corto():
+    bot = TelegramBot("tok")
+    with patch.object(tb.requests, "post", side_effect=requests.exceptions.ConnectTimeout("x")) as post:
+        bot.send_photo_bytes(b"jpg", chat_id="-100")
+    connect, _read = post.call_args.kwargs["timeout"]
+    assert connect <= 5
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "unknown", "retry_after"),
+    [
+        (429, {"ok": False, "description": "Too Many Requests", "parameters": {"retry_after": 3}}, False, 3.0),
+        (429, {"ok": False, "parameters": {"retry_after": 60}}, False, None),  # demasiado: rechazo
+        (502, {"ok": False, "description": "Bad Gateway"}, True, None),  # pudo procesarla: dudosa
+        (500, {"ok": False, "description": "Internal Server Error"}, True, None),
+        (400, {"ok": False, "description": "Bad Request: PHOTO_INVALID_DIMENSIONS"}, False, None),
+    ],
+)
+def test_reintento_segun_la_respuesta_de_telegram(status, body, unknown, retry_after):
+    resp = requests.Response()
+    resp.status_code = status
+    resp._content = json.dumps(body).encode()
+    bot = TelegramBot("tok")
+    with patch.object(tb.requests, "post", return_value=resp):
+        assert bot.send_photo_bytes(b"jpg", chat_id="-100") is False
+    assert bot.last_delivery_unknown is unknown
+    assert bot.last_retry_after == retry_after

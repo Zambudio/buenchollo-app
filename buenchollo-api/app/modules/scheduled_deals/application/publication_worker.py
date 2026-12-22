@@ -38,11 +38,11 @@ class PublicationBot(Protocol):
     def send_admin_notification(self, text: str, chat_id: str | None = None) -> bool: ...
 
     # Tarjeta de oferta (deal_photo.py). Un bot sin ellas publica la foto original.
-    def download_image(self, url: str) -> bytes | None: ...
+    def download_image(self, url: str, deadline: float | None = None) -> bytes | None: ...
 
     def send_photo_bytes(
         self, content: bytes, chat_id: str | None = None, caption: str = "",
-        entities: list[dict] | None = None,
+        entities: list[dict] | None = None, deadline: float | None = None,
     ) -> bool: ...
 
 

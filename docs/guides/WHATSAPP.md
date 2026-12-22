@@ -35,7 +35,7 @@ sin navegador. Solo publica en el Canal: no lee ni contesta chats.
    (`not_before`). El mismo chollo no se encola dos veces en 24 h (p. ej. Admin y principal); lo que no es de un chollo,
    tampoco con el mismo texto. Todo lo que toca la BD va en un savepoint: un fallo de WhatsApp nunca aborta la
    transacción de Telegram.
-2. El job `publish_whatsapp_queue` (scheduler, cada minuto) publica **como mucho una** por paso y solo si:
+2. El job `publish_whatsapp_queue` (scheduler, cada 5 min) publica **como mucho una** por paso y solo si:
    - han pasado `WHATSAPP_MIN_INTERVAL_MINUTES` (20) desde la anterior, y
    - hoy (hora de Madrid) no se ha llegado a `WHATSAPP_DAILY_LIMIT` (15 por defecto; 48 en producción desde el
      2026-12-05, para que el tope no corte la publicación de un día normal).
