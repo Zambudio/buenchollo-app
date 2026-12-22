@@ -485,11 +485,16 @@ class ArticleBuilder:
     def _product_image(self, url: str | None, name: str, slug: str) -> str | None:
         if not url:
             return None
+        # Aquí y no arriba: numpy solo se carga en memoria cuando hay fotos que recortar.
+        from app.modules.blog_autopublish.infrastructure.cutout import cut_out
+
         try:
             raw = self._catalog.download_image(url)
             if raw is None:
                 return None
-            webp = product_canvas(self._remover.remove(raw))
+            cutout = cut_out(raw, self._remover.mask)
+            webp = product_canvas(cutout.image)
+            logger.info("Foto de %s: %s", name, cutout.method.value)
         except Exception:
             logger.exception("Foto sin fondo fallida para %s", name)
             return None

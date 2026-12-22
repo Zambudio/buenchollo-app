@@ -68,8 +68,8 @@ class ProductCatalog(Protocol):
 
 
 class BackgroundRemover(Protocol):
-    def remove(self, image: bytes) -> bytes:
-        """PNG con fondo transparente."""
+    def mask(self, image: bytes, model: str) -> bytes:
+        """PNG en grises del tamaño de la foto: blanco el producto, negro el fondo."""
         ...
 
 

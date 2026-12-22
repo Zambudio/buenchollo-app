@@ -42,6 +42,10 @@ Opción 3.
   (`BLOG_AUTOPUBLISH_WRITER_MODEL`).
 - **rembg** en su propio contenedor, sin puerto ni secretos; modelo `isnet-general-use` (el de por defecto, BRIA,
   es de uso no comercial).
+- **Recorte comprobado** (2026-12-22): lo que quita el modelo se contrasta con el color del fondo. Si falta producto, se rehace con isnet,
+  `u2net` y una pasada con los blancos oscurecidos; si no es fiable, la foto original entera en una tarjeta clara. Descartado, medido con
+  74 fotos reales: `u2net` solo (acierta en cajas blancas y falla en otras), BiRefNet-lite (12 GB de pico en el PC, el NAS tiene 5,6 GB, y
+  también falla en cajas blancas) y quitar solo el color del fondo (deja sombras y huecos). Un servicio de pago no se consideró.
 
 ## Consecuencias
 

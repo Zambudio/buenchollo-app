@@ -92,7 +92,13 @@ services:
     container_name: buenchollo-rembg
     logging: *default-logging
     restart: always
-    command: s --host 0.0.0.0 --port 7000 --no-ui
+    # Un solo modelo en memoria a la vez: el recorte usa dos (isnet y u2net) y al
+    # NAS le quedan ~800 MB libres. Cambiar de modelo cuesta unos segundos.
+    command: s --host 0.0.0.0 --port 7000 --no-ui --max-sessions 1
+    environment:
+      # Sin esto, la 2.0.88 guarda los modelos en /root/.rembg, fuera del volumen,
+      # y los vuelve a descargar cada vez que se recrea el contenedor.
+      U2NET_HOME: /root/.u2net
     volumes:
       - rembg-models:/root/.u2net
 

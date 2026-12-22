@@ -38,7 +38,7 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   añade.
 - **Productos**: búsqueda en Amazon (Creators API). Solo se acepta un anuncio cuyo título nombra la marca y el código
   de modelo, sin packs ni recambios, preferiblemente con stock. Si hay duda, decide la IA. Foto: la de Amazon, sin
-  fondo (rembg, modelo `isnet-general-use`), centrada en un lienzo WebP transparente de 600 × 600, igual para todas. Bajo la foto, la ficha «Producto manual» con el enlace
+  fondo (abajo, «Foto sin fondo»), centrada en un lienzo WebP transparente de 600 × 600, igual para todas. Bajo la foto, la ficha «Producto manual» con el enlace
   largo `https://www.amazon.es/dp/<ASIN>?tag=<tag>` y el botón «Ver en Amazon».
 - **Accesorios**: un título que solo nombra el modelo en «compatible con …» o detrás de «para <marca>» es de otro producto
   (una fuente «Compatible con WORX M700» no es el robot) y se descarta antes de elegir.
@@ -88,6 +88,23 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   tokens, comprobado el 2026-12-22) para todo, por decisión del dueño. Hasta el 2026-12-11 era `gpt-5-nano`, que OpenAI apagó. La descripción del PR del publicador explica la
   calidad de la reescritura de sustitutos con nano, con ejemplos.
 
+### Foto sin fondo
+
+Código: `infrastructure/cutout.py`. El modelo (`isnet-general-use`) a veces da por fondo partes del producto: la carcasa blanca del
+QNAP TS-233, pero también el cristal negro de una báscula o una tablet. Como las fotos principales de Amazon llevan fondo liso, lo que
+quita se compara con el color del fondo:
+
+1. **Recorte normal**: se piden las máscaras de isnet y de `u2net`. Si no falta nada, sale el recorte de isnet con el mismo contorno y
+   el interior opaco (un 90 % de opacidad se veía como una mancha oscura).
+2. **Recorte rehecho**: si falta más del 1,5 % del producto o hay manchas, se añade una pasada de isnet con los blancos oscurecidos y se
+   juntan las tres máscaras con las piezas que no son del color del fondo. Una sombra nace del color del fondo y crece hacia el
+   producto, y así se distingue de una carcasa blanca, que empieza con un escalón. Los huecos (un anillo) siguen vacíos.
+3. **Foto original en tarjeta clara**: si la foto no tiene fondo liso, o hay una zona casi blanca grande que ni la pasada oscurecida
+   confirma, sale la foto entera sobre una tarjeta blanca de esquinas redondeadas.
+
+Solo se decide qué píxeles se ven; nunca se pinta producto. El log dice cómo salió cada foto. Los umbrales se ajustaron con las 74 fotos
+del publicador que tenían original en Amazon el 2026-12-22: 49 salen con el recorte normal, 24 rehechas y 1 en tarjeta.
+
 ### Si la IA se cae
 
 «La IA no funciona» y «el producto no se confirma» son cosas distintas:
@@ -135,8 +152,11 @@ El permiso es `drive` completo, porque hay que leer las carpetas y moverlas entr
 ## Despliegue
 
 - `docker-compose.yml` añade `buenchollo-rembg` (imagen `danielgatis/rembg:2.0.88`, amd64, sin puerto publicado). La
-  primera petición descarga el modelo (~170 MB) al volumen `rembg-models`. Tarda unos 2 minutos en escuchar tras
-  arrancar y unos 25 s por foto en el NAS. La 2.0.89 devuelve 500 en cada petición (FastAPI 0.165.1 con
+  primera petición de cada modelo lo descarga (isnet y u2net, ~175 MB cada uno) al volumen `rembg-models`; `U2NET_HOME` es lo que hace que
+  vayan ahí. Tarda unos 2 minutos en escuchar tras arrancar. En el NAS, isnet tarda 8-10 s por pasada; cada foto lleva 2 pasadas, o 3 si
+  hay que rehacerla (20-40 s estimados, sin medir allí u2net ni el cambio de modelo). `--max-sessions 1` deja un solo modelo en memoria:
+  medido en un PC, el pico sube unos 300 MB sobre un modelo solo, frente a 2,3 GB sin el límite.
+  La 2.0.89 devuelve 500 en cada petición (FastAPI 0.165.1 con
   OpenTelemetry 1.46.0): antes de subir el tag, pruébalo con un contenedor temporal en la red del compose.
 - Migración `20261207120000` (tabla `blog_drive_imports`); se aplica sola al arrancar `buenchollo-api`.
 - Orden: rebuild de `buenchollo-api` y `buenchollo-scheduler`, `up -d buenchollo-rembg`, variables en el `.env`, y
@@ -154,6 +174,7 @@ Desde `buenchollo-api/`, con el `.env` cargado:
 | `… run-job` | Una pasada del job ahora |
 | `… requeue --drive-folder-id <id> [<id> …] --backup-dir backups/<nombre>` | Devuelve a la cola borradores **sin editar** (ver abajo). `--dry-run` solo dice qué haría |
 | `… restore --backup <copia>.json [<copia> …]` | Deshace un `requeue` a partir de sus copias |
+| `… recut --dir backups/<nombre> [--dry-run \| --undo]` | Rehace recortes malos de artículos publicados y programados (ver abajo) |
 | `… status` | Últimos registros de `blog_drive_imports` |
 
 ### Devolver borradores a la cola (`requeue` / `restore`)
@@ -172,7 +193,27 @@ Desde `buenchollo-api/`, con el `.env` cargado:
 - `restore` comprueba la copia y vuelve a crear las dos filas con sus ids y fechas. No pisa nada: si la carpeta ya se ha
   vuelto a importar, lo dice y no la toca.
 
+### Rehacer recortes ya publicados (`recut`)
+
+Solo toca las fotos que subió el publicador; las puestas a mano se dejan. Desde `buenchollo-scheduler`, fuera de las 20:45-21:15 y de
+las pasadas del publicador (minuto 40), porque ocupa rembg durante un buen rato:
+
+1. `recut --dir backups/recut-<fecha> --dry-run [--slug <slug> …] [--include <ASIN> …]`: baja cada foto de Amazon, la recorta y deja
+   `original`, `actual.webp` y `nuevo.webp` de las que cambian, más `plan.json`. No escribe en la web. `--include` rehace también fotos
+   cuyo contorno está bien (para quitar manchas).
+2. **Mira las fotos** de la carpeta.
+3. `recut --dir backups/recut-<fecha> [--skip <ASIN> …]`: publica justo lo revisado. Cada artículo es una transacción, con copia de su
+   contenido en `copias/`; la foto nueva lleva otro nombre (las URL tienen un año de caché) y la anterior no se borra. La fecha de
+   actualización del artículo no cambia. Se puede repetir.
+4. `recut --dir backups/recut-<fecha> --undo`: vuelve a las fotos anteriores y respeta lo que se haya editado entre medias.
+
+Para los artículos del 2026-12-22: `--include B09BTTVJLX B0991GVBYK` (BenQ GS50 y Ecowitt, con manchas) y `--skip B0DVZG36J8` (Elgato
+Facecam 4K: el recorte actual es mejor, el nuevo añade el borde del monitor).
+
 ## Problemas conocidos
+
+- El recorte puede dejar restos pequeños: una tira de suelo claro pegada al producto, dientes en el borde de una carcasa casi blanca o
+  un accesorio de la foto que hace el producto más pequeño. Un detalle por debajo del 1,5 % del producto (un cable fino) se puede perder sin aviso.
 
 - Los motivos de los H4 los escribe la IA cuando el Markdown no los trae («Nombre: motivo»).
 - Algunas fotos de Amazon son pequeñas (≈260 px); salen nítidas pero no grandes.

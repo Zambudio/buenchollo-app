@@ -23,6 +23,12 @@ Uso (desde buenchollo-api/, con el .env cargado):
     # Deshacer un requeue a partir de sus copias
     python scripts/blog_autopublish.py restore --backup backups/<nombre>/<copia>.json [...]
 
+    # Rehacer recortes malos de artículos publicados y programados: simular (deja las
+    # fotos en la carpeta para revisarlas), aplicar lo revisado y deshacer
+    python scripts/blog_autopublish.py recut --dir backups/<nombre> --dry-run [--slug <slug> ...] [--include <ASIN> ...]
+    python scripts/blog_autopublish.py recut --dir backups/<nombre> [--skip <ASIN> ...]
+    python scripts/blog_autopublish.py recut --dir backups/<nombre> --undo
+
     # Estado de las carpetas procesadas
     python scripts/blog_autopublish.py status
 """
@@ -187,6 +193,37 @@ async def _restore(args) -> int:
     return _print_outcomes(outcomes, "restaurado")
 
 
+def _download(url: str) -> bytes:
+    resp = requests.get(url, timeout=30)
+    resp.raise_for_status()
+    return resp.content
+
+
+async def _recut(args) -> int:
+    from app.modules.blog_autopublish.application import recut
+    from app.modules.blog_autopublish.infrastructure.amazon_catalog import AmazonCatalog
+    from app.modules.blog_autopublish.infrastructure.factory import build_image_store
+    from app.modules.blog_autopublish.infrastructure.rembg_client import RembgClient
+
+    settings, directory = get_settings(), Path(args.dir)
+    async with job_session(settings) as session:
+        if args.dry_run:
+            items = await recut.plan(
+                session, AmazonCatalog(settings), RembgClient(settings.rembg_url), _download, directory,
+                slugs=args.slug, include=args.include,
+            )
+            for item in items:
+                print(f"{'CAMBIA' if item.folder else '      '} {item.slug} | {item.name} ({item.asin}): {item.method}")
+            print(f"\n{sum(bool(i.folder) for i in items)} de {len(items)} cambiarían. Revisa las fotos en {directory}")
+            return 1 if any(i.method.startswith("error") for i in items) else 0
+        if args.undo:
+            report = await recut.undo(session, directory)
+        else:
+            report = await recut.apply(session, build_image_store(settings), directory, skip=args.skip)
+    print("\n".join(report) or "Nada que hacer")
+    return 0
+
+
 def _print_outcomes(outcomes, done: str) -> int:
     """Una línea por elemento; código de salida 1 si alguno falló."""
     for outcome in outcomes:
@@ -314,6 +351,15 @@ def main() -> None:
     undo = sub.add_parser("restore")
     undo.add_argument("--backup", nargs="+", required=True, help="Copias JSON que escribió requeue")
 
+    again = sub.add_parser("recut")
+    again.add_argument("--dir", required=True, help="Carpeta del plan: fotos, copias de los artículos y plan.json")
+    mode = again.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="Prepara el plan sin escribir en la web")
+    mode.add_argument("--undo", action="store_true", help="Devuelve las fotos anteriores")
+    again.add_argument("--slug", nargs="+", default=[], help="Con --dry-run: solo estos artículos")
+    again.add_argument("--include", nargs="+", default=[], help="Con --dry-run: ASIN que se rehacen en todo caso")
+    again.add_argument("--skip", nargs="+", default=[], help="Al aplicar: ASIN que se dejan como están")
+
     sub.add_parser("run-job")
     sub.add_parser("status")
 
@@ -328,6 +374,8 @@ def main() -> None:
         asyncio.run(_run_job())
     elif args.command == "requeue":
         sys.exit(asyncio.run(_requeue(args)))
+    elif args.command == "recut":
+        sys.exit(asyncio.run(_recut(args)))
     elif args.command == "restore":
         sys.exit(asyncio.run(_restore(args)))
     else:

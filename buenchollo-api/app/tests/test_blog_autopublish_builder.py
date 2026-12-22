@@ -129,8 +129,11 @@ class FakeCatalog:
 
 
 class FakeRemover:
-    def remove(self, image):
-        return _png("RGBA")
+    def mask(self, image, model):
+        size = Image.open(io.BytesIO(image)).size
+        buffer = io.BytesIO()
+        Image.new("L", size, 255).save(buffer, "PNG")
+        return buffer.getvalue()
 
 
 class FakeStore:

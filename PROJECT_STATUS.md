@@ -3,6 +3,19 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-22 · Recorte de productos blancos (en `develop`, sin desplegar)
+
+- **Síntoma**: al QNAP TS-233 y a otros productos les faltaba parte de la foto en el blog. De 75 fotos del publicador, 22 estaban claramente
+  mal y 4 con fallos leves; 7 de esas 26, en artículos programados.
+- **Causa**: isnet da por fondo partes del producto (la carcasa de 248-254 sobre fondo 255, pero también cristal negro y pantallas), nada lo
+  comprobaba, y el lienzo aplicaba la transparencia varias veces, lo que oscurecía el interior.
+- **Cambio**: `cutout.py` contrasta lo que quita el modelo con el color del fondo y, si falta producto, rehace el recorte o usa la foto entera
+  en tarjeta clara. Con las 74 fotos que tienen original en Amazon: 49 con el contorno de siempre, 24 rehechas y 1 en tarjeta. Una que
+  estaba bien sale peor (Elgato Facecam 4K: añade el borde del monitor).
+- **Herramienta**: `blog_autopublish.py recut` rehace los publicados y programados con simulación, copia y vuelta atrás. No ejecutada en producción.
+- **Dependencia nueva**: `numpy==2.4.6` (hay que reconstruir la imagen). `buenchollo-rembg` pasa a `--max-sessions 1` y `U2NET_HOME`.
+- **Pendiente**: desplegar y rehacer los recortes (TD-77).
+
 ## 2026-12-22 · Publicador del blog: la IA caída ya no crea borradores ni enlaza accesorios (PR #178 y #183, desplegado)
 
 - **Causa**: OpenAI apagó `gpt-5-nano` el 2026-12-11 (`HTTP 404 model_not_found`). La cola estaba programada hasta el 21-dic, así que

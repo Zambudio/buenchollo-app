@@ -111,6 +111,8 @@ El NAS ve el share de red en tiempo real y los contenedores montan esa carpeta, 
 4. **Aplicar el cambio** por SSH ([`NAS-SSH.md`](../guides/NAS-SSH.md) §1.1):
    - Sin dependencias nuevas: `docker restart buenchollo-api buenchollo-scheduler`.
    - Con cambios en `requirements.txt` o `Dockerfile`: `docker-compose build && docker-compose up -d`. Un reinicio simple no basta: la imagen antigua no tendría las dependencias nuevas y la API no arrancaría.
+   - `buenchollo-rembg`: tras recrearlo, descarga los dos modelos antes de la siguiente pasada del publicador con
+     `docker exec buenchollo-rembg rembg d isnet-general-use u2net` ([`BLOG-AUTOPUBLICADOR.md`](../guides/BLOG-AUTOPUBLICADOR.md#despliegue)).
    - Con cambios en `docker-compose.yml` (p. ej. el driver de logs): `docker-compose -p buenchollo-api up -d` recrea solo los servicios cuya configuración cambió. Un `docker restart` no aplica cambios del compose. Para comprobar el driver: `docker inspect -f '{{.HostConfig.LogConfig.Type}}' buenchollo-scheduler` → `json-file`.
 5. **Verificar**:
    - `https://api.buenchollotech.com/health` (200, `"environment":"production"`) y `/health/ready`.
