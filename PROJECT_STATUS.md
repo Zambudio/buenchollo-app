@@ -17,6 +17,8 @@
 - **Accesorios** (PR #183): una fuente «compatible con WORX M700» y un estuche «para Razer …» se tomaban por el producto. Ya no
   pasan como coincidencia exacta ni como sustitutos; en los artículos cuyo tema es un accesorio no se descartan. Medido con 269
   productos de la cola: en los originales solo se descartan accesorios; en los sustitutos, 4 de los 17 descartados eran localizadores buenos.
+- **Libros** (sin desplegar): para «DWARF 3» ganaba una guía de usuario al telescopio. La búsqueda descarta lo que Amazon clasifica
+  como libro, audiolibro, música, película, software o tarjeta regalo.
 - **CI**: vite 7.3.8 por un aviso crítico (#181) y excepción autorizada de un aviso de Pillow sin corrección (#182, TD-76).
 - **Desplegado** el 2026-12-22, con el CI completo en verde y sin migraciones (Alembic sigue en `20261210120000`):
   - 17:19 (hora de Madrid), `5d0cf40` (#180), y 18:23, `b66d172` (#184). Share del NAS por fast-forward y `docker restart buenchollo-api
