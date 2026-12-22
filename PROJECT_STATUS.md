@@ -10,8 +10,9 @@
 - **Causa**: isnet da por fondo partes del producto (la carcasa de 248-254 sobre fondo 255, pero también cristal negro y pantallas), nada lo
   comprobaba, y el lienzo aplicaba la transparencia varias veces, lo que oscurecía el interior.
 - **Cambio**: `cutout.py` contrasta lo que quita el modelo con el color del fondo y, si falta producto, rehace el recorte o usa la foto entera
-  en tarjeta clara. Con las 74 fotos que tienen original en Amazon: 49 con el contorno de siempre, 24 rehechas y 1 en tarjeta. Una que
-  estaba bien sale peor (Elgato Facecam 4K: añade el borde del monitor).
+  en tarjeta clara. También va a la tarjeta si el borde saldría a escalones. Con las 74 fotos que tienen original en Amazon: 50 con
+  el contorno de siempre, 21 rehechas y 3 en tarjeta (TS-233, Deco BE65 y Thunrlge).
+  Validado sin reajustar con otras 40 fotos de la cola: 27 normales, 8 rehechas y 5 en tarjeta; una sale algo peor (Fanttik E1 Max).
 - **Herramienta**: `blog_autopublish.py recut` rehace los publicados y programados con simulación, copia y vuelta atrás. No ejecutada en producción.
 - **Dependencia nueva**: `numpy==2.4.6` (hay que reconstruir la imagen). `buenchollo-rembg` pasa a `--max-sessions 1` y `U2NET_HOME`.
 - **Pendiente**: desplegar y rehacer los recortes (TD-77).

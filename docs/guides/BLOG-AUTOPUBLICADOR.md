@@ -96,14 +96,24 @@ quita se compara con el color del fondo:
 
 1. **Recorte normal**: se piden las máscaras de isnet y de `u2net`. Si no falta nada, sale el recorte de isnet con el mismo contorno y
    el interior opaco (un 90 % de opacidad se veía como una mancha oscura).
-2. **Recorte rehecho**: si falta más del 1,5 % del producto o hay manchas, se añade una pasada de isnet con los blancos oscurecidos y se
-   juntan las tres máscaras con las piezas que no son del color del fondo. Una sombra nace del color del fondo y crece hacia el
-   producto, y así se distingue de una carcasa blanca, que empieza con un escalón. Los huecos (un anillo) siguen vacíos.
-3. **Foto original en tarjeta clara**: si la foto no tiene fondo liso, o hay una zona casi blanca grande que ni la pasada oscurecida
-   confirma, sale la foto entera sobre una tarjeta blanca de esquinas redondeadas.
+2. **Recorte rehecho**: si falta más del 1,5 % del producto o hay manchas, se añade una pasada de isnet con los blancos oscurecidos.
+   Si a u2net no le falta nada, se usa su contorno. Si no, se juntan las tres máscaras con las piezas que no son del color del fondo.
+   Una sombra nace del color del fondo y crece hacia el producto, y así se distingue de una carcasa blanca, que empieza con un
+   escalón. Los huecos (un anillo) siguen vacíos y se quitan las tiras finas de suelo casi blanco.
+3. **Foto original en tarjeta clara**: sale la foto entera sobre una tarjeta blanca de esquinas redondeadas si:
+   - la foto no tiene fondo liso;
+   - hay una zona grande que puede ser sombra o carcasa y no se puede saber;
+   - **el borde saldría a escalones**: más del 2 % del contorno casi no se distingue del fondo y ningún modelo lo ve en la foto
+     normal. Ahí el borde lo dibujan los bloques del JPEG. Es el caso del QNAP TS-233.
 
-Solo se decide qué píxeles se ven; nunca se pinta producto. El log dice cómo salió cada foto. Los umbrales se ajustaron con las 74 fotos
-del publicador que tenían original en Amazon el 2026-12-22: 49 salen con el recorte normal, 24 rehechas y 1 en tarjeta.
+Lo que cruza la foto de lado a lado cuando el producto no llega a los lados (el borde de un monitor bajo una webcam) es el soporte, no
+producto: si solo falta eso, el recorte normal se queda como está.
+
+Solo se decide qué píxeles se ven; nunca se pinta producto. El log dice cómo salió cada foto. Con las 74 fotos del publicador que tenían
+original en Amazon el 2026-12-22, que son las que sirvieron para ajustar los umbrales: 50 salen con el recorte normal, 21 rehechas y 3 en
+tarjeta (QNAP TS-233, Deco BE65 y proyector Thunrlge; ninguna salía bien antes).
+Validado después, sin reajustar nada, con otras 40 fotos de productos de la cola: 27 con el recorte normal, 8 rehechas y 5 en
+tarjeta. Ninguna pierde producto que hoy se vea; una sale algo peor (Fanttik E1 Max) y otra sigue sin su conector (RØDE Wireless Micro).
 
 ### Si la IA se cae
 
@@ -207,13 +217,12 @@ las pasadas del publicador (minuto 40), porque ocupa rembg durante un buen rato:
    actualización del artículo no cambia. Se puede repetir.
 4. `recut --dir backups/recut-<fecha> --undo`: vuelve a las fotos anteriores y respeta lo que se haya editado entre medias.
 
-Para los artículos del 2026-12-22: `--include B09BTTVJLX B0991GVBYK` (BenQ GS50 y Ecowitt, con manchas) y `--skip B0DVZG36J8` (Elgato
-Facecam 4K: el recorte actual es mejor, el nuevo añade el borde del monitor).
+Para los artículos del 2026-12-22: `--include B09BTTVJLX B0991GVBYK` (BenQ GS50 y Ecowitt, con manchas).
 
 ## Problemas conocidos
 
-- El recorte puede dejar restos pequeños: una tira de suelo claro pegada al producto, dientes en el borde de una carcasa casi blanca o
-  un accesorio de la foto que hace el producto más pequeño. Un detalle por debajo del 1,5 % del producto (un cable fino) se puede perder sin aviso.
+- En un recorte normal con el borde a medio borrar, hacer opaco el interior puede marcar una línea o una muesca (Fanttik E1 Max).
+- El recorte rehecho puede dejar algún diente pequeño en el borde, y un accesorio de la foto que antes faltaba hace el producto más pequeño. Un detalle por debajo del 1,5 % del producto (un cable fino) se puede perder sin aviso.
 
 - Los motivos de los H4 los escribe la IA cuando el Markdown no los trae («Nombre: motivo»).
 - Algunas fotos de Amazon son pequeñas (≈260 px); salen nítidas pero no grandes.
