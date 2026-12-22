@@ -63,6 +63,15 @@ def is_bundle_or_accessory(title: str) -> bool:
     return bool(_BUNDLE.search(title))
 
 
+_ACCESSORY_WORDS = {"funda", "fundas", "estuche", "carcasa", "correa", "protector", "cuchilla", "cuchillas",
+                    "almohadillas", "bolsa", "bolsas", "repuesto", "repuestos", "accesorio", "accesorios"}
+
+
+def _names_accessory(name: str, title: str) -> bool:
+    """El título trae una palabra de accesorio que el nombre buscado no tiene."""
+    return bool(_ACCESSORY_WORDS & (set(_tokens(title)) - set(_tokens(name))))
+
+
 def name_coverage(name: str, title: str) -> float:
     """Fracción de palabras del nombre (sin la marca) que aparecen en el título."""
     wanted = _tokens(name)[1:]
@@ -100,7 +109,8 @@ def exact_name_match(name: str, titles: list[str]) -> int | None:
     marca y el código de modelo («Fellowes LX85 - …», sin «Slim», «Pro»…) o,
     en nombres con dos o más palabras de serie («Leitz IQ Home Office P4»),
     contiene la marca y el modelo completo seguido. Si van detrás de «para» o
-    «compatible con» no es exacto («Funda para ratón Razer…»): decide la IA."""
+    «compatible con», o el título nombra un accesorio («Funda protectora Razer…»),
+    no es exacto: decide la IA."""
     wanted = _tokens(name)
     if not wanted:
         return None
@@ -117,13 +127,14 @@ def exact_name_match(name: str, titles: list[str]) -> int | None:
             and tokens[: len(head)] == head
             and (len(tokens) == len(head) or tokens[len(head)] not in _VARIANT_WORDS)
             and not is_bundle_or_accessory(title)
+            and not _names_accessory(name, title)
         ):
             return index
     if len(series) < 2:
         return None
     for index, title in enumerate(titles):
         tokens = _tokens(_FOR_OTHER.sub("", title))
-        if wanted[0] in tokens and not is_bundle_or_accessory(title) and any(
+        if wanted[0] in tokens and not is_bundle_or_accessory(title) and not _names_accessory(name, title) and any(
             tokens[i:i + size] == model and (i + size == len(tokens) or not _other_model(tokens[i + size], codes))
             for i in range(len(tokens) - size + 1)
         ):

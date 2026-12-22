@@ -326,3 +326,21 @@ def test_lo_que_va_tras_el_modelo_no_quita_la_coincidencia_exacta():
 
 def test_la_raya_tambien_cierra_el_compatible_con():
     assert title_names_model("X-Sense XS01-WX", "X-Sense Detector Compatible con la App – XS01-WX")
+
+
+@pytest.mark.parametrize(
+    ("name", "accessory", "product"),
+    [
+        (RAZER, "Funda protectora Razer Pro Click V2", "Razer Pro Click V2 - Ratón Vertical"),
+        (WORX, "Cuchillas de repuesto WORX Landroid M700 Plus WR167E", "Robot cortacésped WORX Landroid M700 Plus WR167E"),
+        ("Fellowes LX85", "Fellowes LX85 bolsas de residuos", "Fellowes LX85 - Trituradora de Papel"),
+    ],
+)
+def test_un_accesorio_sin_para_tampoco_es_la_coincidencia_exacta(name, accessory, product):
+    assert exact_name_match(name, [accessory]) is None
+    assert exact_name_match(name, [accessory, product]) == 1
+    assert best_candidates(name, [product]) == [0]
+
+
+def test_si_se_busca_el_accesorio_sigue_siendo_exacto():
+    assert exact_name_match("Spigen Funda Tough Armor", ["Spigen Funda Tough Armor negra"]) == 0

@@ -113,6 +113,13 @@ def test_un_accesorio_para_el_tipo_no_es_del_tipo():
         assert not kind.matches(_candidate("A", title, "cat")), title
 
 
+@pytest.mark.parametrize(("named", "head"), [(7, "destructora"), (6, None)])
+def test_la_cabeza_del_tema_se_exige_desde_el_70_por_ciento(named, head):
+    titles = ["Destructora de papel"] * named + ["Aceite para destructora de papel"] * (10 - named)
+    results = [_candidate(f"T{i}", title, "cat") for i, title in enumerate(titles)]
+    assert infer_type("destructoras de papel", results).head == head
+
+
 def test_un_para_en_medio_del_titulo_no_descarta_el_producto():
     """Título real de amazon.es (2026-12-22)."""
     kind = _kind("barras de sonido para TV", "Sony HT-S400 Barra de sonido", "LG Barra de sonido para TV")
