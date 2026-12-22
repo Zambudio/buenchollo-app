@@ -266,7 +266,8 @@ class ArticleBuilder:
     ) -> tuple[Article, dict[str, ProductAssets]]:
         """Busca cada producto; el que no está en Amazon.es se sustituye por otro
         equivalente y, si no lo hay, se quita (regla del dueño). Con menos de
-        `MIN_PRODUCTS` válidos el artículo se queda en borrador."""
+        `MIN_PRODUCTS` válidos el artículo se queda en borrador y no se quita
+        nada: lo arregla una persona y así no pierde el texto original."""
         assets: dict[str, ProductAssets] = {}
         unavailable: list[tuple[ProductSection, ProductReport]] = []
         for product in article.products:
@@ -280,7 +281,7 @@ class ArticleBuilder:
                 built.missing.append(f"Producto «{product.name}»: {report.problem}")
 
         used = {r.asin for r in built.products if r.asin}
-        removed: list[str] = []
+        removed: list[tuple[str, str]] = []
         kind = self._product_type(article.title) if unavailable and self._assistant else None
         if unavailable and self._assistant and kind is None:
             built.notes.append("Sin sustitutos: Amazon no deja claro el tipo de producto del artículo")
@@ -292,8 +293,7 @@ class ArticleBuilder:
                 if result is not None:
                     break
             if result is None:
-                removed.append(product.name)
-                built.notes.append(f"«{product.name}»: {report.problem}; sin sustituto, se quita")
+                removed.append((product.name, report.problem))
                 continue
             article, new_name, new_report, new_assets = result
             built.products.append(new_report)
@@ -306,10 +306,20 @@ class ArticleBuilder:
                 built.missing.append(f"Producto «{new_name}»: {new_report.problem}")
 
         if removed:
-            if len(article.products) - len(removed) < MIN_PRODUCTS:
-                built.missing += [f"Producto «{name}»: no está en Amazon.es y no hay sustituto" for name in removed]
+            total = len(article.products)
+            valid = total - len(removed)
+            kept = "su texto se conserva sin ficha de compra"
+            outcome = kept if valid < MIN_PRODUCTS else "se quita"
+            built.notes += [f"«{name}»: {problem}; sin sustituto, {outcome}" for name, problem in removed]
+            if valid < MIN_PRODUCTS:
+                built.missing += [
+                    f"Producto «{name}»: no está en Amazon.es y no hay sustituto; {kept}" for name, _ in removed
+                ]
+                built.missing.append(
+                    f"Productos válidos: {valid} de {total}. Con menos de {MIN_PRODUCTS} el artículo se queda en borrador"
+                )
             else:
-                article = self._remove(article, removed, built)
+                article = self._remove(article, [name for name, _ in removed], built)
         return article, assets
 
     def _product_type(self, title: str) -> ProductType | None:

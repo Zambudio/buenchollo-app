@@ -13,7 +13,7 @@
 - **API** (`blog_autopublish`): un fallo general de OpenAI (404, 401, 403, cuota, 5xx, red) para la pasada sin borradores ni gastar la
   cola, con un solo aviso y el motivo real, también tras un reinicio o con dos procesos. Comandos `requeue` y `restore` para
   devolver a la cola borradores que nadie ha editado (lo demuestra el `xmin` de PostgreSQL), con copia verificada. El sustituto
-  tiene que ser del mismo tipo de producto: una única categoría dominante en Amazon, o no hay sustituto (12 de 70 temas de la cola). Sin migraciones ni dependencias.
+  tiene que ser del mismo tipo de producto: una única categoría dominante en Amazon, o no hay sustituto (12 de 70 temas de la cola). Con menos de 2 válidos, el borrador conserva todo el texto y el aviso lo dice. Sin migraciones ni dependencias.
 - **Pendiente**: desplegar, y devolver a la cola los 29 borradores (prueba con uno primero). `gpt-4o` se apaga el 2027-01-14 (TD-75).
 
 ## 2026-12-07 · Portadas del blog siempre fotográficas (item 33, desplegado)

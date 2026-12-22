@@ -50,7 +50,9 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   mezcladas, como en «robots limpiacristales», o un nombre que Amazon.es no usa, como «gimbals»), no hay sustituto: medido el
   2026-12-22 con las 70 carpetas legibles de «Sin publicar», pasa en 12. Si no hay sustituto, se quita el producto y sus menciones. Una tabla del Markdown que
   nombra un producto quitado o sustituido se quita entera (la IA no reescribe celdas). Con menos de 2
-  productos válidos, el artículo se queda en borrador. Todo queda anotado en `notes` del registro.
+  productos válidos, el artículo se queda en borrador y **no se quita nada**: el texto de los productos que faltan se conserva,
+  sin ficha de compra, para que lo arregle una persona. El registro y el aviso dicen cuáles faltan y cuántos válidos hay.
+  Ese borrador no sale solo: ni el job, ni otra pasada, ni `import --schedule` lo programan; hay que hacerlo en el panel. Todo queda anotado en `notes` del registro.
 - **Comprobación de datos** (no hay revisión humana): tras reescribir, la sección se parte en afirmaciones (cada
   frase de los párrafos y cada ventaja o contra) y la IA juzga dos veces, por separado, si cada una consta
   en la ficha; solo se queda lo que respaldan los dos juicios (sin respuesta, el sustituto se descarta). Después, un

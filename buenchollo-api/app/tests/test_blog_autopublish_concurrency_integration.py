@@ -25,19 +25,22 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core import events
 from app.core.config import get_settings
-from app.modules.blog.domain.models import BlogPost
+from app.modules.blog.application.scheduler import _publish_due_posts
+from app.modules.blog.domain.models import BlogCategory, BlogPost
+from app.modules.blog.infrastructure import repository as blog_repository
 from app.modules.blog_autopublish.application import job
 from app.modules.blog_autopublish.application import requeue as requeue_module
-from app.modules.blog_autopublish.application.builder import BuiltArticle
+from app.modules.blog_autopublish.application.builder import ArticleBuilder, BuiltArticle
 from app.modules.blog_autopublish.application.job import run_cycle
 from app.modules.blog_autopublish.application.requeue import BackupError, each, requeue, restore, row_values
 from app.modules.blog_autopublish.application.service import AutopublishService
 from app.modules.blog_autopublish.domain.article import Article, ArticleMeta
 from app.modules.blog_autopublish.domain.calendar import TIMEZONE
 from app.modules.blog_autopublish.domain.models import AI_ALERT_KEY, IMPORT_STATUSES, BlogDriveImport
-from app.modules.blog_autopublish.domain.ports import AIUnavailableError, FolderRef
+from app.modules.blog_autopublish.domain.ports import AIUnavailableError, AmazonCandidate, FolderRef
 from app.modules.blog_autopublish.infrastructure.repository import DriveImportRepository
 from app.modules.users.domain.models import Profile
+from app.tests import test_blog_autopublish_builder as fakes
 from scripts import blog_autopublish as cli
 
 _DB_URL = get_settings().database_url or ""
@@ -525,3 +528,157 @@ async def test_un_lote_sigue_aunque_falle_un_elemento(engine, ctx, tmp_path, mon
 
     assert [o.ok for o in outcomes] == [True, False, True] and "disco lleno" in outcomes[1].detail
     assert [(await _rows(engine, i))[0] is None for i in ids] == [True, False, True]
+
+
+# ── mínimo de productos válidos: del Markdown al job que publica ─────────────
+
+_WEATHER = """* **Título SEO:** Mejores estaciones meteorológicas
+* **Descripción SEO:** Tres estaciones WiFi.
+* **Extracto:** Comparamos tres estaciones.
+* **Categoría:** Categoría {tag}
+* **Slug:** it-{tag}-estaciones
+* **Tags:** estaciones
+* **Alt de portada:** Una estación
+
+# Mejores estaciones meteorológicas WiFi de 2026
+
+Hemos comparado tres modelos.
+""" + "".join(f"""
+### {name}: {reason}
+
+Análisis de {name}.
+
+**Ventajas:**
+
+- Ventaja de {name}.
+
+**A tener en cuenta:**
+
+- Pega de {name}.
+""" for name, reason in (("Bresser", "completa"), ("Netatmo", "modular"), ("Ecowitt", "ampliable"))) + """
+## Conclusión
+
+Bresser para empezar; Ecowitt para ampliar.
+"""
+
+
+class _WeatherSource(fakes.FakeSource):
+    def __init__(self, tag):
+        super().__init__()
+        self.files["md"] = _WEATHER.format(tag=tag).encode()
+        self.folder = FolderRef(f"it-{tag}-estaciones", "Estaciones", datetime(2031, 1, 1, tzinfo=timezone.utc))
+
+    def list_pending_folders(self):
+        return [self.folder]
+
+
+class _WeatherCatalog(fakes.FakeCatalog):
+    """Solo están en Amazon.es los productos indicados; no hay sustitutos."""
+
+    def __init__(self, available):
+        self.LISTINGS = {
+            name: [AmazonCandidate(f"B0{name.upper()}", f"{name} estación", f"https://m.media-amazon.com/{name}.jpg")]
+            for name in available
+        }
+
+
+async def _import_weather(engine, tag, user_id, available):
+    """Una pasada del job con el builder real. Devuelve el servicio de una pasada nueva."""
+    source = _WeatherSource(tag)
+    builder = ArticleBuilder(source, _WeatherCatalog(available), fakes.FakeRemover(), fakes.FakeStore(),
+                             fakes.FakeAssistant(substitute=False))
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        session.add(BlogCategory(name=f"Categoría {tag}", slug=f"it-{tag}-categoria"))
+        await session.commit()
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        await run_cycle(AutopublishService(session, source, builder, user_id), source, NOW)
+        await session.commit()
+    return source, builder
+
+
+async def _next_day(engine, source, builder, user_id, monkeypatch):
+    """Al día siguiente: el job que publica lo programado, otra pasada del
+    publicador y un `import --schedule` de la misma carpeta."""
+    later = NOW + timedelta(days=1)
+
+    class Tomorrow(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return later
+
+    monkeypatch.setattr(blog_repository, "datetime", Tomorrow)
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        await _publish_due_posts(blog_repository.BlogPostRepository(session))
+        await session.commit()
+        service = AutopublishService(session, source, builder, user_id)
+        await run_cycle(service, source, later)
+        again = await service.import_folder(source.folder, later + timedelta(days=1))
+        await session.commit()
+    return again.status
+
+
+async def _weather_rows(engine, tag):
+    async with AsyncSession(engine) as session:
+        post = (await session.execute(select(BlogPost).where(BlogPost.slug == f"it-{tag}-estaciones"))).scalar_one()
+        record = (await session.execute(
+            select(BlogDriveImport).where(BlogDriveImport.drive_folder_id == f"it-{tag}-estaciones")
+        )).scalar_one()
+        return post, record
+
+
+@pytest_asyncio.fixture
+async def weather_category(engine, ctx):
+    yield
+    async with AsyncSession(engine) as session:
+        await session.execute(delete(BlogCategory).where(BlogCategory.slug == f"it-{ctx[0]}-categoria"))
+        await session.commit()
+
+
+async def test_con_un_solo_valido_conserva_el_texto_lo_dice_y_nada_lo_publica(
+    engine, weather_category, ctx, alerts, monkeypatch
+):
+    tag, user_id = ctx
+    source, builder = await _import_weather(engine, tag, user_id, ["Bresser"])
+    post, record = await _weather_rows(engine, tag)
+
+    assert (post.status, post.scheduled_for, record.status, record.scheduled_for) == ("draft", None, "needs_review", None)
+    text = "\n".join(fakes._texts(post.content))
+    for name in ("Bresser", "Netatmo", "Ecowitt"):
+        assert f"Análisis de {name}." in text and f"Ventaja de {name}." in text
+    cards = [n["attrs"]["name"] for n in post.content["content"] if n["type"] == "productRecommendation"]
+    assert cards == ["Bresser"]
+
+    # Lo único que falta son los productos: nada más lo retiene en borrador.
+    kept = "no está en Amazon.es y no hay sustituto; su texto se conserva sin ficha de compra"
+    assert record.missing == [
+        f"Producto «Netatmo»: {kept}",
+        f"Producto «Ecowitt»: {kept}",
+        "Productos válidos: 1 de 3. Con menos de 2 el artículo se queda en borrador",
+    ]
+    assert not any("se quita" in n for n in record.notes)
+    assert len(alerts) == 1 and all(item in alerts[0] for item in record.missing)
+
+    assert await _next_day(engine, source, builder, user_id, monkeypatch) == "busy"
+    post, record = await _weather_rows(engine, tag)
+    assert (post.status, post.scheduled_for, post.published_at) == ("draft", None, None)
+    assert record.status == "needs_review"
+    assert len(alerts) == 1
+
+
+async def test_con_exactamente_dos_validos_se_poda_y_se_publica(engine, weather_category, ctx, alerts, monkeypatch):
+    tag, user_id = ctx
+    source, builder = await _import_weather(engine, tag, user_id, ["Bresser", "Netatmo"])
+    post, record = await _weather_rows(engine, tag)
+
+    assert (post.status, record.status, record.missing) == ("scheduled", "scheduled", [])
+    text = "\n".join(fakes._texts(post.content))
+    assert "Análisis de Bresser." in text and "Análisis de Netatmo." in text
+    assert "de Ecowitt." not in text
+    assert any("Ecowitt" in n and "se quita" in n for n in record.notes)
+    assert not any("se conserva" in n for n in record.notes) and not alerts
+
+    # El mismo «día siguiente» que no toca el borrador sí publica este.
+    source.move_to_published = lambda folder_id: None
+    await _next_day(engine, source, builder, user_id, monkeypatch)
+    post, _ = await _weather_rows(engine, tag)
+    assert post.status == "published"

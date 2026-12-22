@@ -32,7 +32,7 @@ Opción 3.
   fondo, listas en párrafos y ficha `productRecommendation` manual con el enlace largo de afiliado).
 - **Productos**: filtro determinista (marca + código de modelo en el título de Amazon, sin packs). La IA solo elige
   entre lo que pasa ese filtro. Producto ausente: sustituto equivalente redactado con los datos de su ficha; si no
-  hay, se quita; con menos de 2, borrador.
+  hay, se quita; con menos de 2, borrador con el texto original completo (lo arregla una persona).
 - **Idempotencia**: tabla `blog_drive_imports` (una fila por carpeta, `drive_folder_id` único) y comprobación de slug.
 - **Fallos**: el post queda en borrador, el registro guarda lo que falta y se avisa al canal Admin con `AdminAlert`.
 - **IA caída** (2026-12-22): un fallo general de OpenAI lanza `AIUnavailableError`, para la pasada sin consumir la cola y manda un
