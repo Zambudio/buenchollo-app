@@ -69,7 +69,8 @@ def cut_out(photo: bytes, mask_of: MaskFn) -> Cutout:
     main_mask = _mask(mask_of(png, MAIN_MODEL), image)
     main = np.asarray(main_mask) >= 128
     support = scene.drop_support(main)
-    second = (np.asarray(_mask(mask_of(png, SECOND_MODEL), image)) >= 128) & ~support
+    second_mask = _mask(mask_of(png, SECOND_MODEL), image)
+    second = (np.asarray(second_mask) >= 128) & ~support
     if not scene.has_loss(np.asarray(main_mask), second, support):
         # Junto a un soporte, los restos a medio borrar son suyos: no se hacen opacos.
         solid = main_mask if support.any() else _solid(main_mask, scene.core(main))
@@ -78,7 +79,10 @@ def cut_out(photo: bytes, mask_of: MaskFn) -> Cutout:
     boosted = (np.asarray(_mask(mask_of(_darken_whites(pixels), MAIN_MODEL), image)) >= 128) & ~support
     product = scene.complete(main, second, boosted)
     if product is not None:
-        mask = _soft_edges(product, scene.scale)
+        # Los bordes suaves de los modelos, con el interior opaco y sin los huecos.
+        reach = _dilate(product | main, 2 * scene.scale)
+        soft = _solid(ImageChops.lighter(main_mask, second_mask), _erode(product, 2 * scene.scale))
+        mask = ImageChops.darker(soft, Image.fromarray(reach.astype(np.uint8) * 255))
     else:
         product = scene.rebuild(main, second, boosted)
         if product is None:
