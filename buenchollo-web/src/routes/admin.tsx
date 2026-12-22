@@ -14,6 +14,7 @@ import {
   Activity,
   Inbox,
   Handshake,
+  Bot,
 } from "lucide-react";
 import { SubmissionsNavBadge } from "@/features/admin/components/SubmissionsNavBadge";
 
@@ -67,6 +68,13 @@ function AdminLayout() {
               className="flex items-center gap-2 px-3 py-2 font-mono text-xs uppercase hover:bg-surface-700"
             >
               <Package className="size-4" /> Chollos
+            </Link>
+            <Link
+              to="/admin/automatico"
+              activeProps={{ className: "bg-surface-700 text-cyan-glow" }}
+              className="flex items-center gap-2 px-3 py-2 font-mono text-xs uppercase hover:bg-surface-700"
+            >
+              <Bot className="size-4" /> Automático
             </Link>
             <Link
               to="/admin/propuestas"
