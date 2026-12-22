@@ -34,6 +34,46 @@ def test_un_medidor_de_co2_no_es_una_estacion_meteorologica_aunque_su_titulo_lo_
     assert all(kind.matches(c) for c in (SAINLOGIC, BRESSER, ECOWITT))
 
 
+def _meters(count):
+    return [_candidate(f"M{i}", f"{SWITCHBOT.title} {i}", AIR_METERS) for i in range(count)]
+
+
+def _stations(count):
+    return [_candidate(f"S{i}", f"Estación meteorológica WiFi modelo {i}", STATIONS) for i in range(count)]
+
+
+def _others(count):
+    return [_candidate(f"O{i}", f"Soporte de pared {i}", f"otra-{i}") for i in range(count)]
+
+
+@pytest.mark.parametrize(
+    ("stations", "meters", "others"),
+    [(4, 4, 2), (5, 5, 0), (4, 6, 0), (6, 4, 0), (5, 2, 3), (4, 0, 6)],
+)
+def test_sin_una_unica_categoria_dominante_no_hay_tipo(stations, meters, others):
+    """Con 4 estaciones y 4 medidores de CO₂ no se sabe cuál es el tipo: antes
+    valían las dos categorías y el SwitchBot volvía a entrar."""
+    results = _stations(stations) + _meters(meters) + _others(others)
+    assert infer_type("estaciones meteorológicas WiFi", results) is None
+
+
+def test_una_categoria_dominante_descarta_a_la_minoritaria():
+    kind = infer_type("estaciones meteorológicas WiFi", _stations(7) + _meters(3))
+    assert kind.category == STATIONS
+    assert kind.matches(SAINLOGIC) and not kind.matches(SWITCHBOT)
+
+
+def test_una_segunda_categoria_de_los_mismos_productos_no_crea_ambiguedad():
+    """«Auriculares gaming» también están en «Auriculares para juegos»."""
+    results = [_candidate(f"A{i}", "Auriculares gaming", "gaming", *(["juegos"] if i < 5 else [])) for i in range(9)]
+    assert infer_type("Auriculares Gaming", results).category == "gaming"
+
+
+def test_dos_categorias_empatadas_en_los_mismos_productos_son_ambiguas():
+    results = [_candidate(f"A{i}", "Auriculares gaming", "gaming", "audio") for i in range(9)]
+    assert infer_type("Auriculares Gaming", results) is None
+
+
 def test_misma_categoria_pero_otro_producto_tampoco_vale():
     """Amazon mete los limpiacristales en «Robots aspiradores»."""
     windows = [_candidate(f"W{i}", f"Robot limpiacristales marca {i}", "robots") for i in range(6)]

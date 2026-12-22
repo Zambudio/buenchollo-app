@@ -43,10 +43,12 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
 - **Producto que no está en Amazon.es**: se busca un **sustituto** del mismo tipo y papel en la comparativa. La IA
   reescribe su sección (H4, análisis, ventajas y «a tener en cuenta») solo con datos de su ficha, y ajusta sus
   menciones en el resto del texto. Solo se le ofrecen a la IA candidatos del
-  **mismo tipo** según Amazon (`domain/product_type.py`): al buscar el tema del artículo se ve qué categorías y qué palabras
-  del título comparten los resultados, y el candidato tiene que cumplir ambas. Así un medidor de CO₂ no sustituye a una
-  estación meteorológica aunque su título lo diga. Si el tipo no queda claro (p. ej. «gimbals», que en Amazon.es se
-  venden como «estabilizadores»), no hay sustituto. Si no hay sustituto, se quita el producto y sus menciones. Una tabla del Markdown que
+  **mismo tipo** según Amazon (`domain/product_type.py`): al buscar el tema del artículo se ve qué categoría domina
+  en los resultados y qué palabras comparten sus títulos, y el candidato tiene que cumplir ambas. La categoría es **una sola**:
+  la tienen al menos el 60 % de los resultados y ninguna otra reúne, entre los demás, más de la mitad que ella. Así un medidor de CO₂ no sustituye a una
+  estación meteorológica aunque su título lo diga. Si el tipo no queda claro (dos categorías
+  mezcladas, como en «robots limpiacristales», o un nombre que Amazon.es no usa, como «gimbals»), no hay sustituto: medido el
+  2026-12-22 con las 70 carpetas legibles de «Sin publicar», pasa en 12. Si no hay sustituto, se quita el producto y sus menciones. Una tabla del Markdown que
   nombra un producto quitado o sustituido se quita entera (la IA no reescribe celdas). Con menos de 2
   productos válidos, el artículo se queda en borrador. Todo queda anotado en `notes` del registro.
 - **Comprobación de datos** (no hay revisión humana): tras reescribir, la sección se parte en afirmaciones (cada
@@ -85,7 +87,8 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
 - **Caída general** (modelo retirado, clave, cuota, OpenAI caído tras 2 reintentos, parámetros que el modelo no admite):
   la pasada se para, la carpeta **sigue en la cola** y no se crea ningún borrador. Llega **un** aviso al canal Admin con el
   motivo real (`gpt-5-nano: HTTP 404 model_not_found …`) y, si sigue caída, un recordatorio cada 24 h. La hora del último
-  aviso se guarda en `blog_drive_imports` (fila `aviso-ia-caida`, estado `error`; no es una carpeta), así que reiniciar el
+  aviso se guarda en `blog_drive_imports` (fila `aviso-ia-caida`, estado `error`; no es una carpeta: ni `status`, ni los
+  pendientes, ni `requeue` la tienen en cuenta), así que reiniciar el
   scheduler o lanzar `run-job` a la vez no lo repite; se borra cuando un artículo se monta bien. El job lo
   reintenta cada hora y sigue solo cuando la IA vuelve. Código: `infrastructure/openai_chat.py` y `AIUnavailableError`.
 - **Problema de un artículo** (respuesta ilegible, contenido rechazado): solo ese artículo se queda en borrador.

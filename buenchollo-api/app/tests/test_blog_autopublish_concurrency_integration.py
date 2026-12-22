@@ -14,6 +14,7 @@ import asyncio
 import importlib
 import threading
 import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
@@ -33,10 +34,11 @@ from app.modules.blog_autopublish.application.requeue import BackupError, each, 
 from app.modules.blog_autopublish.application.service import AutopublishService
 from app.modules.blog_autopublish.domain.article import Article, ArticleMeta
 from app.modules.blog_autopublish.domain.calendar import TIMEZONE
-from app.modules.blog_autopublish.domain.models import BlogDriveImport
+from app.modules.blog_autopublish.domain.models import AI_ALERT_KEY, IMPORT_STATUSES, BlogDriveImport
 from app.modules.blog_autopublish.domain.ports import AIUnavailableError, FolderRef
 from app.modules.blog_autopublish.infrastructure.repository import DriveImportRepository
 from app.modules.users.domain.models import Profile
+from scripts import blog_autopublish as cli
 
 _DB_URL = get_settings().database_url or ""
 
@@ -335,6 +337,65 @@ async def test_al_recuperarse_la_ia_se_olvida_la_caida(engine, ctx, alerts):
     await _cycle(engine, _outage_source(tag), _Builder(tag), user_id)
     async with AsyncSession(engine) as session:
         assert await DriveImportRepository(session).claim_ai_alert("otra", NOW, timedelta(hours=24))
+
+
+async def test_el_aviso_no_es_una_carpeta_en_ninguna_consulta(engine, ctx, alerts, monkeypatch, capsys, tmp_path):
+    """Cola, contadores, `status` y `requeue` se comportan igual con el aviso
+    guardado que sin él."""
+    tag, user_id = ctx
+    folder_id, _ = await _draft(engine, tag, user_id)
+
+    async def snapshot():
+        async with AsyncSession(engine) as session:
+            repo = DriveImportRepository(session)
+            return (
+                await repo.known_folder_ids(),
+                [r.drive_folder_id for r in await repo.list_recent()],
+                {s: [r.drive_folder_id for r in await repo.list_by_status((s,))] for s in IMPORT_STATUSES},
+            )
+
+    async def status_output():
+        # El comando `status` de verdad, con la sesión de la BD de prueba.
+        @asynccontextmanager
+        async def session_for(_settings):
+            async with AsyncSession(engine) as session:
+                yield session
+
+        monkeypatch.setattr(cli, "job_session", session_for)
+        await cli._status()
+        return capsys.readouterr().out
+
+    before, printed = await snapshot(), await status_output()
+    async with AsyncSession(engine) as session:
+        assert await DriveImportRepository(session).claim_ai_alert("caída", NOW, timedelta(hours=24))
+    async with AsyncSession(engine) as session:
+        stored = await session.scalar(select(func.count()).where(BlogDriveImport.drive_folder_id == AI_ALERT_KEY))
+    assert stored == 1, "el aviso está guardado"
+
+    assert folder_id in before[0] and folder_id in before[1]
+    assert await snapshot() == before
+    assert await status_output() == printed and "aviso" not in printed
+
+    # `requeue` no lo borra (se perdería el control de avisos) ni hace copia.
+    assert "aviso" in await _requeue(engine, AI_ALERT_KEY, tmp_path)
+    assert not list(tmp_path.iterdir())
+    async with AsyncSession(engine) as session:
+        assert not await DriveImportRepository(session).claim_ai_alert("caída", NOW, timedelta(hours=24))
+
+
+async def test_el_aviso_guardado_no_cambia_los_pendientes_de_la_cola(engine, ctx, alerts, monkeypatch):
+    tag, user_id = ctx
+    seen = []
+    monkeypatch.setattr(job, "publishes_today", lambda day, pending: seen.append(pending) or False)
+    # Una carpeta que se llamara como la fila técnica también contaría.
+    created = datetime(2031, 1, 1, tzinfo=timezone.utc)
+    folders = [FolderRef(f"it-{tag}-a", "A", created), FolderRef(AI_ALERT_KEY, "B", created)]
+    for _ in range(2):
+        source = _Source(folders, threading.Barrier(1))
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            await job.run_cycle(AutopublishService(session, source, _Builder(tag), user_id), source, NOW)
+            await DriveImportRepository(session).claim_ai_alert("caída", NOW, timedelta(hours=24))
+    assert seen == [2, 2]
 
 
 # ── vuelta a la cola y restauración ──────────────────────────────────────────
