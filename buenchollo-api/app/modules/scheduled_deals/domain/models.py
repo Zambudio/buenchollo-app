@@ -4,6 +4,7 @@ from decimal import Decimal
 from enum import Enum
 
 from sqlalchemy import Boolean, DateTime, Enum as SqlEnum, ForeignKey, Index, Integer, Numeric, String, Text, Uuid
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 
@@ -20,6 +21,10 @@ class ScheduledDealStatus(str, Enum):
     CANCELLED_PRICE = "cancelado_precio"
     CANCELLED_STOCK = "cancelado_stock"
     ERROR = "error"
+
+
+ORIGIN_MANUAL = "manual"
+ORIGIN_AUTO = "auto"
 
 
 class ScheduledDeal(Base):
@@ -67,6 +72,15 @@ class ScheduledDeal(Base):
     cancellation_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # Cuándo se avisó al admin de que iba con retraso (overdue_watchdog).
     overdue_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Quién la creó: el dueño (`manual`) o el publicador automático (`auto`, ADR-029).
+    origin: Mapped[str] = mapped_column(
+        String(8), nullable=False, default=ORIGIN_MANUAL, server_default=ORIGIN_MANUAL
+    )
+    # Reserva confirmada justo antes de enviar: si el proceso cae a mitad, no se
+    # reenvía; se da por publicada sin confirmar.
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Solo `auto`: estado previo del chollo reaprovechado, para devolverlo si no sale.
+    auto_restore: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), default=lambda: datetime.now(timezone.utc)
     )

@@ -33,6 +33,7 @@ from decimal import Decimal
 
 from app.core.config import get_settings
 from app.modules.telegram.application.deal_card import DealCardData, build_deal_card, card_is_applicable
+from app.modules.telegram.application.photo_trim import trim_white_margin
 from app.modules.telegram.application.post_generator import strip_price_lines, with_price_lines
 
 logger = logging.getLogger(__name__)
@@ -89,8 +90,13 @@ def deal_card_data(deal) -> DealCardData | None:
     )
 
 
-def render_card(bot, image_url: str | None, data: DealCardData | None) -> bytes | None:
-    """Tarjeta JPEG para `image_url`, o None (se publicará la foto original)."""
+def render_card(
+    bot, image_url: str | None, data: DealCardData | None, *, trim_margin: bool = False
+) -> bytes | None:
+    """Tarjeta JPEG para `image_url`, o None (se publicará la foto original).
+
+    `trim_margin` recorta antes el borde blanco de la foto (lo automático usa la
+    de Amazon tal cual; a mano la recorta el dueño)."""
     if not image_url or data is None or not get_settings().deal_card_enabled:
         return None
     try:
@@ -98,7 +104,7 @@ def render_card(bot, image_url: str | None, data: DealCardData | None) -> bytes 
         if not image:
             logger.info("Tarjeta de oferta: no se pudo descargar la foto")
             return None
-        return build_deal_card(data, image)
+        return build_deal_card(data, trim_white_margin(image) if trim_margin else image)
     except Exception:
         # El warning de la foto original lo deja `send_deal_post`.
         logger.info("Tarjeta de oferta no disponible", exc_info=True)
@@ -147,8 +153,11 @@ def send_deal_post(
     chat_id: str | None,
     card: bytes | None,
     data: DealCardData | None = None,
+    card_only: bool = False,
 ) -> str | None:
-    """Publica el post con la tarjeta si la hay; si no, con la foto original.
+    """Publica el post con la tarjeta si la hay; si no, con la foto original
+    (salvo `card_only`: lo automático no usa esa vía, que ante un tiempo agotado
+    no distingue si el mensaje salió).
 
     Devuelve el texto que salió (para registrarlo y para la copia de WhatsApp)
     o None si no se pudo publicar. `entities_for` calcula las entidades del
@@ -174,6 +183,9 @@ def send_deal_post(
         reason = f"Telegram no aceptó la tarjeta: {getattr(bot, 'last_error', None) or 'error desconocido'}"
     elif image_url and data is not None and card_is_applicable(data) and get_settings().deal_card_enabled:
         reason = "no se pudo generar la tarjeta (foto del producto no disponible o ilegible)"
+    if card_only:
+        logger.warning("Post automático sin publicar: %s", reason or "sin tarjeta de oferta")
+        return None
     caption = caption_for(text, card_sent=False, data=data)
     if bot.send_preformatted(text=caption, entities=entities_for(caption), image_url=image_url, chat_id=chat_id):
         if reason:

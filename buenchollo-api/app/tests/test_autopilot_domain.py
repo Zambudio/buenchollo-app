@@ -1,0 +1,253 @@
+"""Reglas puras del publicador automático: filtros, identidad, ritmo y selección."""
+
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+
+from app.core.config import Settings
+from app.modules.deal_autopilot.domain import rules as R
+from app.modules.deal_autopilot.domain.brands import DEFAULT_BRANDS, BrandList, clean_brand_lines
+from app.modules.deal_autopilot.domain.identity import ProductIndex, ProductRef, display_title, title_keys
+from app.modules.deal_autopilot.domain.rhythm import (
+    MADRID,
+    RhythmPolicy,
+    choose_interval,
+    clashes_with_manual,
+    in_window,
+    is_due,
+    next_mark,
+)
+from app.modules.deal_autopilot.domain.selection import rank
+from app.modules.deal_autopilot.domain.targets import BY_KEY, TARGETS, next_batch
+
+NOW = datetime(2026, 12, 23, 11, 0, tzinfo=timezone.utc)
+BRANDS = BrandList.parse(DEFAULT_BRANDS)
+RULES = R.Rules()
+MONITOR = BY_KEY["monitor-gaming"]
+
+
+def offer(**changes) -> R.Offer:
+    base = R.Offer(
+        asin="B0TEST0001", raw_title="LG UltraGear 27GS60F, Monitor Gaming 27\" Full HD, 180 Hz", brand="LG",
+        price=99.0, previous_price=149.0, amazon_discount=34, basis_type="WAS_PRICE", image_url="https://m/x.jpg",
+        in_stock=True, condition="New", sold_by_amazon=True,
+    )
+    return replace(base, **changes)
+
+
+def problems(o, target=MONITOR, stats=None):
+    return R.problems_of(o, target, RULES, BRANDS, stats, NOW)
+
+
+# ── Filtros ──────────────────────────────────────────────────────────────────
+
+def test_una_buena_oferta_pasa_todos_los_filtros():
+    assert problems(offer()) == []
+
+
+@pytest.mark.parametrize("price,previous,expected", [
+    (50.0, 100.0, []),                    # 50 % justo: se admite
+    (49.9, 100.0, [R.HIGH_DISCOUNT]),     # 50,1 %: no
+    (49.99, 100.0, []),                   # 50,01 %: 50,0 con un decimal
+    (80.0, 100.0, []),                    # 20 % justo
+    (80.2, 100.0, [R.LOW_DISCOUNT]),
+    (255.0, 300.0, []),                   # 15 % desde 300 €
+    (254.0, 299.0, [R.LOW_DISCOUNT]),     # 15 % por debajo de 300 €: no llega
+    (256.5, 300.0, [R.LOW_DISCOUNT]),
+])
+def test_descuento_minimo_y_maximo_con_precios_reales(price, previous, expected):
+    assert problems(offer(price=price, previous_price=previous, amazon_discount=None)) == expected
+
+
+def test_el_porcentaje_de_amazon_no_sustituye_al_calculado():
+    # Amazon dice 35 %, los precios dicen 60 %: se descarta por los precios.
+    found = problems(offer(price=40.0, previous_price=100.0, amazon_discount=35))
+    assert found == [R.HIGH_DISCOUNT, R.INCONSISTENT]
+
+
+def test_los_limites_se_cambian_en_los_ajustes():
+    rules = R.Rules.from_settings(Settings(autopilot_max_discount=60, autopilot_min_discount=30))
+    assert R.offer_problems(offer(price=45.0, previous_price=100.0, amazon_discount=None), rules, None, NOW) == []
+    assert R.offer_problems(offer(price=75.0, previous_price=100.0, amazon_discount=None), rules, None, NOW) == [
+        R.LOW_DISCOUNT]
+
+
+@pytest.mark.parametrize("changes,reason", [
+    ({"in_stock": False}, R.NO_STOCK),
+    ({"price": None}, R.NO_PRICE),
+    ({"previous_price": None}, R.NO_REFERENCE),
+    ({"previous_price": 99.0}, R.NO_REFERENCE),
+    ({"price": 8.0, "previous_price": 12.0, "amazon_discount": 33}, R.CHEAP),
+    ({"image_url": ""}, R.NO_IMAGE),
+    ({"condition": "Used"}, R.NOT_NEW),
+    ({"sold_by_amazon": False}, R.NOT_AMAZON),
+    ({"brand": "XYZBRANDLESS"}, R.UNKNOWN_BRAND),
+    ({"brand": ""}, R.UNKNOWN_BRAND),
+    ({"ends_at": NOW + timedelta(minutes=90)}, R.ENDS_SOON),
+])
+def test_cada_filtro_descarta_por_su_motivo(changes, reason):
+    assert problems(offer(**changes)) == [reason]
+
+
+def test_devuelve_todos_los_motivos_para_saber_cual_limita():
+    assert set(problems(offer(brand="NADIE", in_stock=False, price=90.0, previous_price=100.0, amazon_discount=10))) == {
+        R.NO_STOCK, R.LOW_DISCOUNT, R.UNKNOWN_BRAND}
+
+
+@pytest.mark.parametrize("title", [
+    "Funda para Samsung Galaxy S26, silicona", "Spigen Protector Pantalla para iPhone 17",
+    "Philips Cabezales de recambio Sonicare, 4 unidades", "Cable USB C 2 m, 100 W",
+    "HP 305 Cartucho de tinta negro", "Batería compatible con Dyson V8",
+])
+def test_accesorios_y_recambios_fuera(title):
+    assert R.is_accessory(title)
+    assert R.ACCESSORY in problems(offer(raw_title=title, brand="Philips"))
+
+
+@pytest.mark.parametrize("title", [
+    "Sony WH-1000XM5, auriculares con cancelación de ruido, estuche incluido", "roborock Q7 Max, robot aspirador",
+    "Logitech MX Master 3S, ratón inalámbrico", "Epson EcoTank ET-2860, impresora", "Anker 737 Power Bank, 24000 mAh",
+])
+def test_productos_principales_dentro(title):
+    assert not R.is_accessory(title)
+
+
+def test_las_busquedas_de_accesorios_utiles_si_los_admiten():
+    assert problems(offer(raw_title="Anker Cable USB C, 2 m", brand="Anker"), BY_KEY["cargador"]) == []
+
+
+def test_historial_propio_detecta_precio_inflado_y_que_no_es_mejor():
+    inflated = R.PriceStats(days=6, average=100, minimum=98, maximum=105, span_days=20)
+    assert problems(offer(), stats=inflated) == [R.INFLATED]
+    cheaper = R.PriceStats(days=6, average=80, minimum=75, maximum=145, span_days=20)
+    assert problems(offer(), stats=cheaper) == [R.NOT_BEST_PRICE]
+    few = R.PriceStats(days=2, average=80, minimum=80, maximum=80, span_days=1)
+    assert problems(offer(), stats=few) == []
+
+
+def test_puntua_mas_la_marca_destacada_que_unos_puntos_de_descuento():
+    known = offer(brand="Newskill", price=60.0, previous_price=100.0, amazon_discount=40)
+    top = offer(brand="LG", price=70.0, previous_price=100.0, amazon_discount=30)
+    assert R.score(top, MONITOR, BRANDS, None) > R.score(known, MONITOR, BRANDS, None)
+
+
+# ── Marcas ───────────────────────────────────────────────────────────────────
+
+def test_marcas_sin_distinguir_mayusculas_signos_ni_acentos():
+    for name in ("logitech g", "LOGITECH G", "De’Longhi", "TP Link", "Kärcher", "RØDE", "Rode"):
+        assert BRANDS.accepts(name), name
+    assert BRANDS.is_top("sony") and not BRANDS.is_top("Newskill")
+    assert not BRANDS.accepts("Son") and not BRANDS.accepts("Sonyx")
+
+
+def test_la_lista_del_panel_se_limpia():
+    assert clean_brand_lines(["  Sony* ", "sony", "", "***", "ASUS  ROG"]) == ["ASUS ROG", "Sony*"]
+
+
+# ── Mismo producto ───────────────────────────────────────────────────────────
+
+def ref(asin, title, brand="Sony", parent=None):
+    return ProductRef(asin, parent, tuple(title_keys(brand, title)))
+
+
+def test_mismo_producto_por_asin_padre_o_titulo_en_otro_color_o_talla():
+    index = ProductIndex([ref("B000000001", "Sony WH-1000XM5, Auriculares, Negro", parent="B0PARENT01")])
+    assert ref("B000000001", "Otro") in index
+    assert ref("B000000002", "Título cambiado del todo 99", parent="B0PARENT01") in index
+    assert ref("B000000003", "Sony WH-1000XM5 Azul, Auriculares inalámbricos") in index
+    assert ref("B0PARENT01", "Página del producto padre 7") in index
+    assert ref("B000000004", "Sony WH-1000XM6, Auriculares") not in index
+
+
+def test_tallas_de_reloj_son_el_mismo_y_capacidades_no():
+    index = ProductIndex([ref("B1", "Garmin Venu 3 45 mm Negro", "Garmin"), ref("B2", "Samsung 990 PRO 1 TB SSD", "Samsung")])
+    assert ref("B3", "Garmin Venu 3 41mm Blanco", "Garmin") in index
+    assert ref("B4", "Samsung 990 PRO 2TB SSD", "Samsung") not in index
+
+
+def test_un_titulo_generico_no_bloquea_a_otros():
+    assert title_keys("Sony", "Auriculares inalámbricos") == []
+
+
+def test_titulo_corto_y_sin_cortar_palabras():
+    assert display_title("ASUS TUF Gaming, VG27AQ1A, Monitor 27 pulgadas, IPS") == "ASUS TUF Gaming, VG27AQ1A"
+    long = display_title("palabra " * 40)
+    assert len(long) <= 120 and long.endswith("palabra…")
+
+
+# ── Horario y ritmo ──────────────────────────────────────────────────────────
+
+POLICY = RhythmPolicy()
+
+
+@pytest.mark.parametrize("local,inside", [
+    ((2026, 12, 23, 7, 59), False), ((2026, 12, 23, 8, 0), True), ((2026, 12, 23, 23, 59), True),
+    ((2026, 12, 24, 0, 0), False),
+    # Cambio de hora: 29-03-2026 (a verano) y 25-10-2026 (a invierno).
+    ((2026, 3, 29, 7, 59), False), ((2026, 3, 29, 8, 0), True), ((2026, 3, 29, 23, 55), True),
+    ((2026, 10, 25, 7, 59), False), ((2026, 10, 25, 8, 0), True), ((2026, 10, 25, 23, 55), True),
+])
+def test_ventana_de_8_a_24_en_hora_de_espana(local, inside):
+    moment = datetime(*local, tzinfo=MADRID).astimezone(timezone.utc)
+    assert in_window(moment, POLICY) is inside
+
+
+def test_en_los_cambios_de_hora_el_utc_se_mueve_y_la_ventana_no():
+    def opens(day):
+        return next(h for h in range(24) if in_window(datetime(*day, h, 0, tzinfo=timezone.utc), POLICY))
+    assert (opens((2026, 3, 28)), opens((2026, 3, 29))) == (7, 6)
+    assert (opens((2026, 10, 24)), opens((2026, 10, 25))) == (6, 7)
+
+
+def test_siguiente_marca_de_cinco_minutos():
+    assert next_mark(NOW.replace(minute=1, second=3)) == NOW.replace(minute=5)
+    assert next_mark(NOW.replace(minute=5)) == NOW.replace(minute=10)
+    assert next_mark(NOW.replace(minute=56)) == NOW + timedelta(hours=1)
+
+
+@pytest.mark.parametrize("families,current,expected", [
+    ([], 60, 60), (["a"] * 7, 60, 60), (["a", "b"] * 4, 30, 30), (["a", "b"] * 4, 60, 60),
+    (["a", "b"] * 5, 60, 30), (["a"] * 30, 60, 60), (list("abcd") * 5, 60, 15), (list("abcd") * 4, 15, 15),
+    (list("abcd") * 4, 30, 30), (list("abc") * 9, 60, 30),
+])
+def test_ritmo_de_15_30_o_60_segun_los_chollos_buenos(families, current, expected):
+    assert choose_interval(families, current, POLICY) == expected
+
+
+def test_toca_segun_la_ultima_publicacion_manual_o_automatica():
+    slot = NOW.replace(minute=15)
+    assert is_due(slot, None, 60)
+    assert is_due(slot, NOW + timedelta(seconds=40), 15)   # se registró 40 s después de su hora
+    assert not is_due(slot, NOW + timedelta(minutes=5), 15)
+
+
+def test_hueco_con_lo_manual():
+    assert clashes_with_manual(NOW, [NOW + timedelta(minutes=10)], POLICY)
+    assert clashes_with_manual(NOW, [NOW - timedelta(minutes=14)], POLICY)
+    assert not clashes_with_manual(NOW, [NOW + timedelta(minutes=15)], POLICY)
+
+
+# ── Variedad ─────────────────────────────────────────────────────────────────
+
+def item(family, brand, score):
+    return SimpleNamespace(family=family, brand=brand, score=score)
+
+
+def test_no_repite_familia_ni_marca_seguidas_si_hay_alternativa():
+    a, b, c = item("audio", "Sony", 90), item("pc", "Sony", 80), item("pc", "LG", 60)
+    assert rank([a, b, c], [("audio", "Sony")])[0] is c
+    assert rank([a], [("audio", "Sony")]) == [a]
+    assert rank([a, b, c], [])[0] is a
+
+
+# ── Búsquedas ────────────────────────────────────────────────────────────────
+
+def test_la_rotacion_pasa_por_todas_las_busquedas_sin_repetir():
+    assert len(BY_KEY) == len(TARGETS)
+    cursor, seen = 0, []
+    for _ in range(len(TARGETS) // 6):
+        batch, cursor = next_batch(cursor, 6)
+        seen += [t.key for t in batch]
+    assert len(set(seen)) == len(seen) == len(TARGETS) and cursor == 0

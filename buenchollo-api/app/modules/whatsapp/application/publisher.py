@@ -34,6 +34,7 @@ from PIL import Image
 from app.core import events
 from app.core.config import Settings
 from app.core.jobs import job_session
+from app.core.network_posts import UNCONFIRMED, being_sent
 from app.modules.whatsapp.domain.models import POST_ERROR, POST_PUBLISHED, WhatsAppPost
 from app.modules.whatsapp.infrastructure.gateway_client import GatewayError, WhatsAppGatewayClient
 from app.modules.whatsapp.infrastructure.repository import WhatsAppRepository
@@ -138,6 +139,13 @@ class WhatsAppPublisher:
             return 0
 
     async def _handle(self, post: WhatsAppPost, now: datetime) -> int:
+        if being_sent(post.sending_at, now):
+            return 0
+        if post.sending_at is not None:
+            self._published(post, None, now)
+            post.last_error = UNCONFIRMED
+            await self._notify(f"⚠️ WhatsApp: publicación sin confirmar tras un reinicio; revisa el Canal. {self._title(post)}")
+            return 1
         if post.attempts >= MAX_ATTEMPTS:
             await self._fail(post)
             return 0
@@ -152,6 +160,9 @@ class WhatsAppPublisher:
             with_image = post.image is not None and post.attempts < TEXT_ONLY_FROM_ATTEMPT
             image = post.image if with_image else None
             size = image_size(image) if image else None
+            # Confirmado antes de publicar: ni un reinicio ni un fallo de BD la repiten.
+            post.sending_at = now
+            await self.session.commit()
             message_id = await asyncio.to_thread(self.client.send, jid, post.text, image, size)
             dropped_image = post.image is not None and not with_image
             self._published(post, message_id, now)
@@ -164,6 +175,7 @@ class WhatsAppPublisher:
                 post.last_error = "La pasarela no confirmó la publicación (tiempo agotado); se da por publicada"
                 await self._notify(f"⚠️ WhatsApp no confirmó una publicación; revisa el Canal. {self._title(post)}")
                 return 1
+            post.sending_at = None
             if exc.offline:
                 await self._offline(str(exc), now)
                 return 0

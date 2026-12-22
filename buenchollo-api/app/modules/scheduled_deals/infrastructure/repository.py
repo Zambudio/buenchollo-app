@@ -1,16 +1,23 @@
 from datetime import datetime
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.modules.deals.domain.models import Deal
 from app.modules.scheduled_deals.domain.exceptions import DealAlreadyScheduled
-from app.modules.scheduled_deals.domain.models import ScheduledDeal, ScheduledDealStatus
+from app.modules.scheduled_deals.domain.models import (
+    ORIGIN_AUTO,
+    ORIGIN_MANUAL,
+    ScheduledDeal,
+    ScheduledDealStatus,
+)
 
 # UniqueConstraint("deal_id") sin nombre explícito: Postgres lo llama así.
 DEAL_UNIQUE_CONSTRAINT = "scheduled_deals_deal_id_key"
+# Clave de `pg_advisory_xact_lock` que serializa programar, editar y reservar.
+_SCHEDULE_LOCK = 4_202_612_22
 
 
 def _is_deal_conflict(exc: IntegrityError) -> bool:
@@ -57,7 +64,8 @@ class ScheduledDealRepository:
     async def get_latest_pending_scheduled_at(self) -> datetime | None:
         result = await self.session.execute(
             select(func.max(ScheduledDeal.scheduled_at)).where(
-                ScheduledDeal.status == ScheduledDealStatus.SCHEDULED
+                ScheduledDeal.status == ScheduledDealStatus.SCHEDULED,
+                ScheduledDeal.origin == ORIGIN_MANUAL,
             )
         )
         return result.scalar_one_or_none()
@@ -67,6 +75,7 @@ class ScheduledDealRepository:
             select(ScheduledDeal.id)
             .where(
                 ScheduledDeal.status == ScheduledDealStatus.SCHEDULED,
+                ScheduledDeal.claimed_at.is_(None),
                 ScheduledDeal.scheduled_at <= horizon,
             )
             .order_by(ScheduledDeal.scheduled_at.asc())
@@ -75,14 +84,50 @@ class ScheduledDealRepository:
 
     async def lock_pending(self, scheduled_id: str) -> ScheduledDeal | None:
         """Bloquea la programación si sigue pendiente; None si otro proceso ya
-        la tiene bloqueada (SKIP LOCKED) o ha dejado de estar pendiente."""
+        la tiene bloqueada (SKIP LOCKED) o reservada para enviarla, o si ha
+        dejado de estar pendiente."""
         result = await self.session.execute(
             self._base_query()
             .where(
                 ScheduledDeal.id == scheduled_id,
                 ScheduledDeal.status == ScheduledDealStatus.SCHEDULED,
+                ScheduledDeal.claimed_at.is_(None),
             )
             .with_for_update(skip_locked=True)
+            # Puede estar ya cargada en la sesión: se necesita lo confirmado por otros.
+            .execution_options(populate_existing=True)
+        )
+        return result.scalars().first()
+
+    async def lock_schedule(self) -> None:
+        """Turno único, hasta el fin de la transacción, para programar, editar
+        y reservar. Se pide siempre antes de bloquear ninguna fila."""
+        await self.session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _SCHEDULE_LOCK})
+
+    async def lock_unconfirmed(self, claimed_before: datetime) -> list[ScheduledDeal]:
+        """Reservadas para enviar hace tiempo y que nunca se cerraron: el
+        proceso cayó a mitad y no se sabe si llegaron a salir."""
+        result = await self.session.execute(
+            self._base_query()
+            .where(
+                ScheduledDeal.status == ScheduledDealStatus.SCHEDULED,
+                ScheduledDeal.claimed_at < claimed_before,
+            )
+            .with_for_update(skip_locked=True, of=ScheduledDeal)
+        )
+        return list(result.scalars().all())
+
+    async def pending_auto_by_asin(self, asin: str) -> ScheduledDeal | None:
+        """Programación automática de ese producto, todavía sin enviar."""
+        result = await self.session.execute(
+            self._base_query()
+            .where(
+                func.upper(ScheduledDeal.asin) == asin.upper(),
+                ScheduledDeal.origin == ORIGIN_AUTO,
+                ScheduledDeal.status == ScheduledDealStatus.SCHEDULED,
+                ScheduledDeal.claimed_at.is_(None),
+            )
+            .with_for_update(of=ScheduledDeal)
         )
         return result.scalars().first()
 
@@ -98,6 +143,8 @@ class ScheduledDealRepository:
             .where(
                 ScheduledDeal.status == ScheduledDealStatus.SCHEDULED,
                 ScheduledDeal.scheduled_at <= cutoff,
+                # Las automáticas tienen su propia vigilancia (deal_autopilot).
+                ScheduledDeal.origin == ORIGIN_MANUAL,
                 or_(
                     ScheduledDeal.overdue_notified_at.is_(None),
                     ScheduledDeal.overdue_notified_at < ScheduledDeal.scheduled_at,

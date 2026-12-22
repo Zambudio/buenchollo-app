@@ -22,6 +22,8 @@ from app.modules.instagram.application.publisher import run_instagram_queue
 from app.modules.whatsapp.application.publisher import run_whatsapp_queue
 from app.modules.categories.application.cover_job import run_category_cover_refresh
 from app.modules.blog_autopublish.application.job import run_blog_autopublisher
+from app.modules.deal_autopilot.application.discover import run_autopilot_discovery
+from app.modules.deal_autopilot.application.prepare import run_autopilot_prepare
 
 from app.core.jobs import SCHEDULER_TIMEZONE
 
@@ -169,6 +171,28 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute=40,
         args=[settings],
         id="blog_autopublisher",
+        max_instances=1,
+        coalesce=True,
+    )
+    # Publicación automática de chollos (ADR-029). Prepara la siguiente 4 min antes
+    # de cada paso del worker de programaciones, que es quien la envía. Con el
+    # interruptor apagado solo lee una fila.
+    scheduler.add_job(
+        run_autopilot_prepare,
+        "cron",
+        minute="1-59/5",
+        args=[settings],
+        id="autopilot_prepare",
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        run_autopilot_discovery,
+        "cron",
+        hour="7-23",
+        minute="7,37",
+        args=[settings],
+        id="autopilot_discovery",
         max_instances=1,
         coalesce=True,
     )

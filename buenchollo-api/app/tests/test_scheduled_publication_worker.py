@@ -16,6 +16,12 @@ class FakeRepository:
     async def get_pending_ids_until(self, horizon):
         return [self.scheduled.id]
 
+    async def lock_schedule(self):
+        pass
+
+    async def lock_unconfirmed(self, claimed_before):
+        return []
+
     async def lock_pending(self, scheduled_id):
         return self.scheduled
 
@@ -328,6 +334,12 @@ class TransactionalStore:
     async def get_pending_ids_until(self, horizon):
         return [i for i, status in self.committed.items() if status == ScheduledDealStatus.SCHEDULED]
 
+    async def lock_schedule(self):
+        pass
+
+    async def lock_unconfirmed(self, claimed_before):
+        return []
+
     async def lock_pending(self, scheduled_id):
         scheduled = self.items[scheduled_id]
         if scheduled_id in self.locked_elsewhere or scheduled.status != ScheduledDealStatus.SCHEDULED:
@@ -374,12 +386,13 @@ async def test_fallo_de_bd_en_la_segunda_no_deshace_ni_reenvia_la_primera():
         "first": ScheduledDealStatus.PUBLISHED,
         "second": ScheduledDealStatus.SCHEDULED,
     }
-    assert len(bot.posts) == 2
+    # La reserva se guarda antes de enviar: si la BD falla, la segunda no sale.
+    assert len(bot.posts) == 1
 
-    # Siguiente tick con la BD recuperada: solo se reintenta la segunda.
+    # Siguiente tick con la BD recuperada: sale la segunda, y solo una vez.
     store.fail_update_for = None
     assert await worker.process_due(now) == 1
-    assert len(bot.posts) == 3
+    assert len(bot.posts) == 2
     assert store.committed["second"] == ScheduledDealStatus.PUBLISHED
 
 

@@ -26,6 +26,7 @@ from datetime import datetime, timedelta, timezone
 from app.core import events
 from app.core.config import Settings
 from app.core.jobs import job_session
+from app.core.network_posts import UNCONFIRMED, being_sent
 from app.modules.instagram.domain.models import POST_ERROR, POST_PUBLISHED, InstagramAccount, InstagramPost
 from app.modules.instagram.infrastructure.graph_client import InstagramApiError, InstagramGraphClient
 from app.modules.instagram.infrastructure.repository import InstagramRepository
@@ -168,6 +169,13 @@ class InstagramPublisher:
     # ── Publicaciones ───────────────────────────────────────────────────────
 
     async def _publish_one(self, post: InstagramPost, client: InstagramGraphClient, user_id: str, now: datetime) -> int:
+        if being_sent(post.sending_at, now):
+            return 0
+        if post.sending_at is not None:
+            self._published(post, None, now)
+            post.last_error = UNCONFIRMED
+            await self._notify(f"⚠️ Instagram: publicación sin confirmar tras un reinicio; revisa el feed. {post.caption[:80]}")
+            return 1
         if now - _aware(post.created_at) > MAX_AGE or post.attempts >= MAX_ATTEMPTS:
             await self._fail(post)
             return 0
@@ -187,6 +195,9 @@ class InstagramPublisher:
             if status == "PUBLISHED":
                 self._published(post, None, now)
                 return 1
+            # Confirmado antes de publicar: ni un reinicio ni un fallo de BD la repiten.
+            post.sending_at = now
+            await self.session.commit()
             self._published(post, await asyncio.to_thread(client.publish, user_id, post.container_id), now)
             return 1
         except InstagramApiError as exc:
@@ -195,6 +206,7 @@ class InstagramPublisher:
                 post.last_error = "Instagram no confirmó la publicación (tiempo agotado); se da por publicada"
                 await self._notify(f"⚠️ Instagram no confirmó una publicación; revisa el feed. {post.caption[:80]}")
                 return 1
+            post.sending_at = None
             post.attempts += 1
             post.last_error = str(exc)[:500]
             if exc.token_invalid:

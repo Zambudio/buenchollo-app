@@ -1,0 +1,442 @@
+"""Acceso a datos del publicador automático. Consultas estrechas (ADR-028): solo
+las columnas que hacen falta y nunca textos largos ni imágenes."""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
+
+from sqlalchemy import and_, case, delete, func, or_, select, text, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import load_only
+
+from app.modules.categories.domain.models import Category
+from app.modules.deal_autopilot.domain.identity import ProductIndex, ProductRef, title_keys
+from app.modules.deal_autopilot.domain.models import (
+    DISCARDED,
+    MODE_LIVE,
+    MODE_OFF,
+    PUBLISHED,
+    READY,
+    RESERVED,
+    AutopilotCandidate,
+    AutopilotProduct,
+    AutopilotState,
+)
+from app.modules.deal_autopilot.domain.rhythm import MADRID
+from app.modules.deal_autopilot.domain.rules import Offer, PriceStats
+from app.modules.deals.domain.models import Deal
+from app.modules.scheduled_deals.domain.models import ORIGIN_AUTO, ORIGIN_MANUAL, ScheduledDeal, ScheduledDealStatus
+from app.modules.stores.domain.models import Store
+from app.modules.telegram.domain.models import TelegramPublication
+
+# Un candidato que lleva este tiempo sin aparecer en las búsquedas ya no vale.
+FRESH_FOR = timedelta(hours=24)
+# Borradores a mano que se respetan: el dueño los tiene a medias.
+DRAFTS_SINCE = timedelta(days=90)
+FIRST_BACKOFF_MINUTES, MAX_BACKOFF_MINUTES = 10, 120
+QUEUE_LIMIT = 80
+
+
+@dataclass(frozen=True)
+class CategoryNode:
+    id: str
+    name: str
+    slug: str
+    parent_id: str | None
+
+
+class AutopilotRepository:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def commit(self) -> None:
+        await self.session.commit()
+
+    async def rollback(self) -> None:
+        await self.session.rollback()
+
+    # ── Estado ──────────────────────────────────────────────────────────────
+
+    async def state(self) -> AutopilotState | None:
+        return (
+            await self.session.execute(
+                select(AutopilotState).where(AutopilotState.id == 1).execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+
+    async def mode(self) -> str:
+        """El modo guardado ahora mismo. Sin fila, apagado."""
+        value = (await self.session.execute(select(AutopilotState.mode).where(AutopilotState.id == 1))).scalar()
+        return value or MODE_OFF
+
+    async def update_state(self, **values) -> None:
+        await self.session.execute(
+            update(AutopilotState).where(AutopilotState.id == 1).values(**values)
+            .execution_options(synchronize_session=False)
+        )
+
+    async def ensure_state(self) -> None:
+        await self.session.execute(
+            pg_insert(AutopilotState).values(id=1, mode=MODE_OFF).on_conflict_do_nothing(index_elements=["id"])
+        )
+
+    async def mark_failing(self, detail: str, now: datetime) -> None:
+        await self.update_state(
+            last_failure=detail, last_failure_at=now, failing_since=func.coalesce(AutopilotState.failing_since, now)
+        )
+
+    async def clear_failure(self) -> None:
+        await self.session.execute(
+            update(AutopilotState).where(AutopilotState.id == 1, AutopilotState.failing_since.is_not(None))
+            .values(failing_since=None).execution_options(synchronize_session=False)
+        )
+
+    async def take_amazon_call(self, limit: int, now: datetime) -> bool:
+        today = now.astimezone(MADRID).date()
+        same_day = AutopilotState.amazon_calls_day == today
+        taken = await self.session.execute(
+            update(AutopilotState)
+            .where(
+                AutopilotState.id == 1,
+                or_(AutopilotState.amazon_backoff_until.is_(None), AutopilotState.amazon_backoff_until <= now),
+                or_(
+                    AutopilotState.amazon_calls_day.is_distinct_from(today) if limit > 0 else text("false"),
+                    and_(same_day, AutopilotState.amazon_calls < limit),
+                ),
+            )
+            .values(amazon_calls=case((same_day, AutopilotState.amazon_calls + 1), else_=1), amazon_calls_day=today)
+            .returning(AutopilotState.id)
+            .execution_options(synchronize_session=False)
+        )
+        return taken.first() is not None
+
+    async def back_off_amazon(self, now: datetime) -> None:
+        """Cada 429 seguido dobla la espera: 10, 20, 40… hasta 120 minutos."""
+        current = (await self.session.execute(select(AutopilotState.amazon_backoff_minutes))).scalar() or 0
+        minutes = min(MAX_BACKOFF_MINUTES, current * 2) if current else FIRST_BACKOFF_MINUTES
+        await self.update_state(amazon_backoff_minutes=minutes, amazon_backoff_until=now + timedelta(minutes=minutes))
+
+    async def amazon_answered(self) -> None:
+        await self.session.execute(
+            update(AutopilotState)
+            .where(AutopilotState.id == 1, AutopilotState.amazon_backoff_minutes > 0)
+            .values(amazon_backoff_minutes=0, amazon_backoff_until=None)
+            .execution_options(synchronize_session=False)
+        )
+
+    # ── Productos vistos ────────────────────────────────────────────────────
+
+    async def price_stats(self, asins: Iterable[str], today: date) -> dict[str, PriceStats]:
+        """Resumen de los precios vistos antes de hoy."""
+        rows = await self.session.execute(
+            select(AutopilotProduct).where(
+                AutopilotProduct.asin.in_(list(asins)),
+                AutopilotProduct.seen_days > 0,
+                AutopilotProduct.last_seen_on < today,
+            ).execution_options(populate_existing=True)
+        )
+        return {
+            p.asin: PriceStats(
+                days=p.seen_days,
+                average=float(p.sum_price) / p.seen_days,
+                minimum=float(p.min_price),
+                maximum=float(p.max_price),
+                span_days=(today - p.first_seen_on).days,
+            )
+            for p in rows.scalars()
+        }
+
+    async def record_seen(self, offer: Offer, reasons: list[str], today: date) -> None:
+        """Apunta el precio (uno por día) y los filtros que no ha pasado."""
+        price = offer.price or 0
+        priced = price > 0
+        P = AutopilotProduct
+        values = dict(asin=offer.asin, parent_asin=offer.parent_asin or "", reasons=reasons, last_seen_on=today)
+        if priced:
+            values |= dict(seen_days=1, min_price=price, max_price=price, sum_price=price, first_seen_on=today)
+        stmt = pg_insert(P).values(**values)
+        changes = {
+            "parent_asin": stmt.excluded.parent_asin,
+            "reasons": stmt.excluded.reasons,
+            "last_seen_on": today,
+            "updated_at": func.now(),
+        }
+        if priced:
+            new_day = or_(P.seen_days == 0, P.last_seen_on.is_distinct_from(today))
+            changes |= {
+                "seen_days": case((new_day, P.seen_days + 1), else_=P.seen_days),
+                "sum_price": case((new_day, P.sum_price + price), else_=P.sum_price),
+                "min_price": func.least(P.min_price, price),
+                "max_price": func.greatest(P.max_price, price),
+                "first_seen_on": func.coalesce(P.first_seen_on, today),
+            }
+        await self.session.execute(stmt.on_conflict_do_update(index_elements=["asin"], set_=changes))
+
+    async def save_parents(self, parents: dict[str, str], asked: Iterable[str]) -> None:
+        """Los consultados sin respuesta quedan como «sin padre»: no se repite."""
+        for asin in asked:
+            stmt = pg_insert(AutopilotProduct).values(asin=asin, parent_asin=parents.get(asin, ""))
+            await self.session.execute(
+                stmt.on_conflict_do_update(index_elements=["asin"], set_={"parent_asin": stmt.excluded.parent_asin})
+            )
+
+    async def filter_counts(self, since: date) -> dict:
+        """Productos distintos vistos desde `since`: cuántos no pasó cada filtro
+        y para cuántos fue el único motivo (lo que de verdad limita la cantidad)."""
+        rows = (await self.session.execute(text(
+            "SELECT r.reason, count(*) AS total, count(*) FILTER (WHERE jsonb_array_length(p.reasons) = 1) AS only_this "
+            "FROM autopilot_products p CROSS JOIN LATERAL jsonb_array_elements_text(p.reasons) AS r(reason) "
+            "WHERE p.last_seen_on >= :since GROUP BY r.reason ORDER BY total DESC"
+        ), {"since": since})).all()
+        seen, passed = (await self.session.execute(text(
+            "SELECT count(*), count(*) FILTER (WHERE jsonb_array_length(reasons) = 0) "
+            "FROM autopilot_products WHERE last_seen_on >= :since"
+        ), {"since": since})).one()
+        return {
+            "seen": seen,
+            "passed": passed,
+            "filters": [{"reason": r.reason, "total": r.total, "only_this": r.only_this} for r in rows],
+        }
+
+    # ── Cola ────────────────────────────────────────────────────────────────
+
+    async def upsert_candidate(self, values: dict, now: datetime) -> None:
+        """Alta o actualización con lo recién leído. No resucita lo descartado o
+        publicado mientras dure su plazo (`not_before`), ni toca lo reservado."""
+        C = AutopilotCandidate
+        stmt = pg_insert(C).values(**values, status=READY, last_seen_at=now, updated_at=now)
+        revives = and_(C.status.in_([DISCARDED, PUBLISHED]), or_(C.not_before.is_(None), C.not_before <= now))
+        same_product_text = C.raw_title == stmt.excluded.raw_title
+        await self.session.execute(stmt.on_conflict_do_update(
+            index_elements=["asin"],
+            set_={
+                **{name: getattr(stmt.excluded, name) for name in values if name != "asin"},
+                "last_seen_at": now,
+                "updated_at": now,
+                "status": case((revives, READY), else_=C.status),
+                "attempts": case((revives, 0), else_=C.attempts),
+                "discard_reason": case((revives, None), else_=C.discard_reason),
+                "copy": case((same_product_text, C.copy), else_=None),
+            },
+        ))
+
+    async def discard_ready(self, asins: list[str], reason: str) -> None:
+        """Lo que estaba en cola y ya no pasa los filtros."""
+        if asins:
+            await self.session.execute(
+                update(AutopilotCandidate)
+                .where(AutopilotCandidate.asin.in_(asins), AutopilotCandidate.status == READY)
+                .values(status=DISCARDED, discard_reason=reason)
+                .execution_options(synchronize_session=False)
+            )
+
+    @staticmethod
+    def _ready(now: datetime):
+        C = AutopilotCandidate
+        return (
+            C.status == READY,
+            C.last_seen_at >= now - FRESH_FOR,
+            or_(C.not_before.is_(None), C.not_before <= now),
+        )
+
+    async def queue_size(self, now: datetime) -> int:
+        return (await self.session.execute(
+            select(func.count()).select_from(AutopilotCandidate).where(*self._ready(now))
+        )).scalar_one()
+
+    async def queue_preview(self, now: datetime, limit: int) -> list:
+        C = AutopilotCandidate
+        return list((await self.session.execute(
+            select(C.asin, C.title, C.brand, C.family, C.price, C.previous_price, C.discount_pct, C.score)
+            .where(*self._ready(now)).order_by(C.score.desc()).limit(limit)
+        )).all())
+
+    async def ready_candidates(self, now: datetime) -> list[AutopilotCandidate]:
+        C = AutopilotCandidate
+        rows = await self.session.execute(
+            select(C)
+            .options(load_only(
+                C.asin, C.parent_asin, C.title_keys, C.brand, C.target, C.family, C.score, C.status, C.attempts,
+                C.tested_at, raiseload=True,
+            ))
+            .where(*self._ready(now))
+            .order_by(C.score.desc(), C.last_seen_at.desc())
+            .limit(QUEUE_LIMIT)
+        )
+        return list(rows.scalars())
+
+    async def candidate(self, candidate_id: str) -> AutopilotCandidate | None:
+        return (
+            await self.session.execute(
+                select(AutopilotCandidate).where(AutopilotCandidate.id == candidate_id)
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+
+    async def update_candidate(self, candidate_id: str, **values) -> None:
+        await self.session.execute(
+            update(AutopilotCandidate).where(AutopilotCandidate.id == candidate_id)
+            .values(**values, updated_at=datetime.now(timezone.utc))
+            .execution_options(synchronize_session=False)
+        )
+
+    async def candidate_for(self, scheduled_deal_id: str) -> AutopilotCandidate | None:
+        return (
+            await self.session.execute(
+                select(AutopilotCandidate).where(AutopilotCandidate.scheduled_deal_id == scheduled_deal_id)
+                .execution_options(populate_existing=True)
+            )
+        ).scalar_one_or_none()
+
+    async def reserved(self) -> list[tuple[str, ScheduledDealStatus | None, str | None]]:
+        """(candidato, estado de su programación, origen); None si ya no existe."""
+        rows = await self.session.execute(
+            select(AutopilotCandidate.id, ScheduledDeal.status, ScheduledDeal.origin)
+            .outerjoin(ScheduledDeal, ScheduledDeal.id == AutopilotCandidate.scheduled_deal_id)
+            .where(AutopilotCandidate.status == RESERVED)
+        )
+        return [(r.id, r.status, r.origin) for r in rows]
+
+    async def prune(self, now: datetime) -> None:
+        old = now - timedelta(days=30)
+        await self.session.execute(
+            delete(AutopilotCandidate).where(
+                AutopilotCandidate.status != RESERVED,
+                AutopilotCandidate.last_seen_at < old,
+                or_(AutopilotCandidate.not_before.is_(None), AutopilotCandidate.not_before < now),
+            )
+        )
+        await self.session.execute(
+            delete(AutopilotProduct).where(AutopilotProduct.last_seen_on < (now - timedelta(days=90)).date())
+        )
+
+    # ── Lo ya programado o publicado ────────────────────────────────────────
+
+    def _taken(self, now: datetime, repeat: timedelta):
+        """Chollos que impiden publicar el mismo producto: programados (para
+        cualquier fecha), publicados hace poco por cualquier vía y borradores a mano."""
+        since = now - repeat
+        return or_(
+            Deal.status == "scheduled",
+            and_(Deal.status.in_(["active", "expired"]), Deal.published_at >= since),
+            and_(Deal.status == "draft", Deal.source.is_distinct_from("auto"), Deal.updated_at >= now - DRAFTS_SINCE),
+            select(TelegramPublication.id)
+            .where(TelegramPublication.deal_id == Deal.id, TelegramPublication.sent_at >= since).exists(),
+            select(ScheduledDeal.id).where(
+                ScheduledDeal.deal_id == Deal.id,
+                or_(
+                    ScheduledDeal.status == ScheduledDealStatus.SCHEDULED,
+                    and_(ScheduledDeal.status == ScheduledDealStatus.PUBLISHED, ScheduledDeal.scheduled_at >= since),
+                ),
+            ).exists(),
+        )
+
+    async def taken_products(
+        self, now: datetime, repeat: timedelta, *, exclude_deal_id: str | None = None
+    ) -> ProductIndex:
+        query = (
+            select(Deal.external_id, Deal.title, Deal.brand, AutopilotProduct.parent_asin)
+            .outerjoin(AutopilotProduct, AutopilotProduct.asin == func.upper(Deal.external_id))
+            .where(self._taken(now, repeat))
+        )
+        if exclude_deal_id:
+            query = query.where(Deal.id != exclude_deal_id)
+        return ProductIndex(
+            ProductRef((r.external_id or "").upper(), r.parent_asin or None, tuple(title_keys(r.brand or "", r.title)))
+            for r in await self.session.execute(query)
+        )
+
+    async def taken_without_parent(self, now: datetime, repeat: timedelta, limit: int) -> list[str]:
+        """ASIN de esos chollos cuyo producto padre aún no se ha consultado."""
+        rows = await self.session.execute(
+            select(func.upper(Deal.external_id)).distinct()
+            .outerjoin(AutopilotProduct, AutopilotProduct.asin == func.upper(Deal.external_id))
+            .where(
+                self._taken(now, repeat),
+                func.upper(Deal.external_id).op("~")("^[A-Z0-9]{10}$"),
+                AutopilotProduct.parent_asin.is_(None),
+            )
+            .limit(limit)
+        )
+        return list(rows.scalars())
+
+    async def last_published_at(self) -> datetime | None:
+        """Última publicación en Telegram, a mano o automática."""
+        sent = (await self.session.execute(select(func.max(TelegramPublication.sent_at)))).scalar()
+        scheduled = (await self.session.execute(
+            select(func.max(ScheduledDeal.scheduled_at)).where(ScheduledDeal.status == ScheduledDealStatus.PUBLISHED)
+        )).scalar()
+        return max((m for m in (sent, scheduled) if m is not None), default=None)
+
+    async def recent_publications(self, limit: int) -> list[tuple[str | None, str | None]]:
+        rows = await self.session.execute(
+            select(Category.slug, Deal.brand)
+            .select_from(TelegramPublication)
+            .join(Deal, Deal.id == TelegramPublication.deal_id)
+            .outerjoin(Category, Category.id == Deal.category_id)
+            .order_by(TelegramPublication.sent_at.desc())
+            .limit(limit)
+        )
+        return [(r.slug, r.brand) for r in rows]
+
+    async def manual_times(self, start: datetime, end: datetime) -> list[datetime]:
+        rows = await self.session.execute(
+            select(ScheduledDeal.scheduled_at).where(
+                ScheduledDeal.status == ScheduledDealStatus.SCHEDULED,
+                ScheduledDeal.origin == ORIGIN_MANUAL,
+                ScheduledDeal.scheduled_at > start,
+                ScheduledDeal.scheduled_at < end,
+            )
+        )
+        return list(rows.scalars())
+
+    async def has_pending_auto(self) -> bool:
+        return (await self.session.execute(
+            select(ScheduledDeal.id).where(
+                ScheduledDeal.status == ScheduledDealStatus.SCHEDULED, ScheduledDeal.origin == ORIGIN_AUTO
+            ).limit(1)
+        )).first() is not None
+
+    async def reusable_deal_id(self, asin: str) -> str | None:
+        """Ficha del mismo ASIN que ya está en la web, con oferta o sin ella."""
+        return (await self.session.execute(
+            select(Deal.id)
+            .where(func.upper(Deal.external_id) == asin, Deal.status.in_(["active", "expired"]))
+            .order_by((Deal.status == "active").desc(), Deal.published_at.desc())
+            .limit(1)
+        )).scalar()
+
+    # ── Catálogos ───────────────────────────────────────────────────────────
+
+    async def categories(self) -> list[CategoryNode]:
+        rows = await self.session.execute(
+            select(Category.id, Category.name, Category.slug, Category.parent_id).where(Category.is_active.is_(True))
+        )
+        return [CategoryNode(str(r.id), r.name, r.slug, str(r.parent_id) if r.parent_id else None) for r in rows]
+
+    async def amazon_store(self) -> tuple[str, str] | None:
+        row = (await self.session.execute(select(Store.id, Store.name).where(Store.slug == "amazon"))).first()
+        return (str(row.id), row.name) if row else None
+
+    async def published_today(self, start: datetime) -> int:
+        return (await self.session.execute(
+            select(func.count()).select_from(ScheduledDeal).where(
+                ScheduledDeal.origin == ORIGIN_AUTO,
+                ScheduledDeal.status == ScheduledDealStatus.PUBLISHED,
+                ScheduledDeal.scheduled_at >= start,
+            )
+        )).scalar_one()
+
+    async def claim_incident(self, now: datetime, *, stale_before: datetime | None = None) -> bool:
+        """True para quien debe avisar (uno solo, aunque haya varios procesos)."""
+        conditions = [
+            AutopilotState.id == 1, AutopilotState.mode == MODE_LIVE, AutopilotState.incident_alerted_at.is_(None)
+        ]
+        if stale_before is not None:
+            conditions.append(AutopilotState.heartbeat_at < stale_before)
+        claimed = await self.session.execute(
+            update(AutopilotState).where(*conditions).values(incident_alerted_at=now)
+            .returning(AutopilotState.id).execution_options(synchronize_session=False)
+        )
+        return claimed.first() is not None

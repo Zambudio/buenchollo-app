@@ -128,6 +128,7 @@ class ScheduledDealResponse(BaseModel):
     scheduled_at: datetime
     expires_at: datetime | None = None
     status: ScheduledDealStatus
+    origin: str = "manual"
     cancellation_reason: str | None = None
     created_at: datetime
     updated_at: datetime

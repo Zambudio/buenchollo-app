@@ -1,0 +1,365 @@
+"""Cada 5 minutos decide si toca publicar y deja preparado el siguiente chollo.
+
+En marcha crea una programación normal del canal principal, que publica el mismo
+worker que lo manual. En prueba envía el mensaje al canal Admin y nada más."""
+
+import asyncio
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from app.core.channels import channel_kind
+from app.core.config import Settings
+from app.modules.deal_autopilot.application.copywriter import AIUnavailable, CopyWriter
+from app.modules.deal_autopilot.application.discover import learn_parents, ref_of
+from app.modules.deal_autopilot.application.health import check_health, record_failure
+from app.modules.deal_autopilot.domain.identity import ProductIndex, ProductRef
+from app.modules.deal_autopilot.domain.models import (
+    DISCARDED,
+    MODE_LIVE,
+    MODE_OFF,
+    MODE_TEST,
+    PUBLISHED,
+    RESERVED,
+    AutopilotCandidate,
+    AutopilotState,
+)
+from app.modules.deal_autopilot.domain.rhythm import (
+    MADRID,
+    SEND_DELAY,
+    RhythmPolicy,
+    choose_interval,
+    clashes_with_manual,
+    in_window,
+    is_due,
+    next_mark,
+)
+from app.modules.deal_autopilot.domain.rules import REPEATED, Offer, Rules, offer_problems
+from app.modules.deal_autopilot.domain.selection import rank
+from app.modules.deal_autopilot.domain.targets import BY_KEY
+from app.modules.deal_autopilot.infrastructure.amazon_search import AmazonPausedError, BudgetedAmazon
+from app.modules.deal_autopilot.infrastructure.repository import AutopilotRepository
+from app.modules.deals.domain.exceptions import DuplicateDealError
+from app.modules.products.application.preview_product_from_url import ProductProviderUnavailableError
+from app.modules.scheduled_deals.application.schedule_service import ScheduleService
+from app.modules.scheduled_deals.domain.exceptions import DealAlreadyScheduled, InvalidSchedule
+from app.modules.scheduled_deals.domain.models import ORIGIN_AUTO, ScheduledDealStatus
+from app.modules.telegram.application.post_generator import TelegramPostGenerator
+from app.modules.telegram.application.post_sender import send_post
+
+logger = logging.getLogger(__name__)
+
+# Candidatos que se comprueban en Amazon a la vez (una sola llamada).
+CHECKED_AT_ONCE = 5
+# Margen para que el worker vea la programación a su hora.
+READY_BEFORE = timedelta(seconds=20)
+DISCARDED_FOR = timedelta(hours=12)
+BAD_COPY, OWNER_REMOVED, EXISTING_DRAFT, FAILED, GONE = (
+    "textos_no_validos", "retirado_a_mano", "borrador_existente", "error", "no_disponible"
+)
+STORE_NAME = "Amazon"
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+@dataclass(frozen=True)
+class Prepared:
+    candidate: AutopilotCandidate
+    offer: Offer
+    copy: dict
+
+
+def telegram_text(offer: Offer, copy: dict, generator: TelegramPostGenerator) -> str:
+    text = generator.generate_text(
+        title=copy["title"],
+        current_price=offer.price,
+        previous_price=offer.previous_price,
+        discount_pct=round(offer.discount or 0),
+        description=copy["telegram"],
+        affiliate_url=offer.affiliate_url,
+        expires_at=offer.ends_at.astimezone(MADRID).isoformat() if offer.ends_at else None,
+        price_in_image=True,
+    )
+    return "\n".join([text.rstrip() + "\n", *copy["tags"]]) if copy.get("tags") else text
+
+
+class PrepareDeal:
+    def __init__(
+        self,
+        repo: AutopilotRepository,
+        scheduled_repo,
+        schedule_service: ScheduleService,
+        amazon: BudgetedAmazon,
+        copywriter: CopyWriter,
+        bot,
+        settings: Settings,
+        *,
+        clock: Callable[[], datetime] = _utcnow,
+    ):
+        self.repo = repo
+        self.scheduled_repo = scheduled_repo
+        self.schedule_service = schedule_service
+        self.amazon = amazon
+        self.copywriter = copywriter
+        self.bot = bot
+        self.settings = settings
+        self.clock = clock
+        self.generator = TelegramPostGenerator(ai_service=_NoAI())
+        self.rules = Rules.from_settings(settings)
+        self.rhythm = RhythmPolicy.from_settings(settings)
+        self.repeat = timedelta(days=settings.autopilot_repeat_days)
+
+    async def tick(self, now: datetime) -> str:
+        state = await self.repo.state()
+        if state is None or state.mode == MODE_OFF:
+            return "apagado"
+        live = state.mode == MODE_LIVE  # se lee ya: un rollback caduca la fila
+        await self.repo.update_state(heartbeat_at=now)
+        await self.repo.commit()
+        try:
+            result = await (self._live(state, now) if live else self._test(state, now))
+        except AmazonPausedError as exc:
+            await self.repo.rollback()
+            result = str(exc)
+        except (ProductProviderUnavailableError, AIUnavailable) as exc:
+            await self.repo.rollback()
+            await record_failure(self.repo, f"{'IA' if isinstance(exc, AIUnavailable) else 'Amazon'}: {exc}", now)
+            result = "fallo"
+        except Exception as exc:
+            logger.exception("Fallo preparando la publicación automática")
+            await self.repo.rollback()
+            await record_failure(self.repo, f"Error inesperado ({type(exc).__name__})", now)
+            result = "fallo"
+        await self.repo.commit()
+        if live:
+            await check_health(self.repo, await self.repo.state(), now, self.rhythm)
+        return result
+
+    # ── En marcha ───────────────────────────────────────────────────────────
+
+    async def _live(self, state: AutopilotState, now: datetime) -> str:
+        await self._reconcile(now)
+        slot = next_mark(now)
+        if not in_window(slot, self.rhythm):
+            return "fuera de horario"
+        if await self.repo.has_pending_auto():
+            return "ya hay una programada"
+        await learn_parents(self.repo, self.amazon, now, self.repeat, calls=1)
+        taken = await self.repo.taken_products(now, self.repeat)
+        queue = self._distinct(await self.repo.ready_candidates(now), taken)
+        interval = choose_interval([c.family for c in queue], state.interval_minutes, self.rhythm)
+        if interval != state.interval_minutes:
+            await self.repo.update_state(interval_minutes=interval)
+        if not queue:
+            await self.repo.clear_failure()
+            return "sin chollos que cumplan los filtros"
+        if not is_due(slot, await self.repo.last_published_at(), interval):
+            return "todavía no toca"
+        if await self._manual_near(slot):
+            return "hay una manual cerca"
+        prepared = await self._choose(queue, now)
+        if prepared is None:
+            return "ninguno sigue siendo buena oferta"
+        return await self._schedule(prepared, slot)
+
+    async def _manual_near(self, slot: datetime) -> bool:
+        gap = self.rhythm.manual_gap
+        return clashes_with_manual(slot, await self.repo.manual_times(slot - gap, slot + gap), self.rhythm)
+
+    async def _reconcile(self, now: datetime) -> None:
+        """Cierra lo reservado según cómo acabó su programación."""
+        for candidate_id, status, origin in await self.repo.reserved():
+            if status == ScheduledDealStatus.SCHEDULED and origin == ORIGIN_AUTO:
+                continue
+            if status == ScheduledDealStatus.PUBLISHED:
+                values = {"status": PUBLISHED}
+                await self.repo.clear_failure()
+            elif status == ScheduledDealStatus.ERROR:
+                values = {"status": DISCARDED, "discard_reason": FAILED}
+            else:  # borrada, cancelada o hecha suya por el dueño
+                values = {"status": DISCARDED, "discard_reason": OWNER_REMOVED}
+            await self.repo.update_candidate(candidate_id, not_before=now + self.repeat, **values)
+        await self.repo.commit()
+
+    @staticmethod
+    def _ref(candidate: AutopilotCandidate) -> ProductRef:
+        return ProductRef(candidate.asin, candidate.parent_asin, tuple(candidate.title_keys))
+
+    def _distinct(self, candidates: list[AutopilotCandidate], taken: ProductIndex) -> list[AutopilotCandidate]:
+        """Un candidato por producto (el mejor puntuado) y ninguno ya usado."""
+        result, seen = [], ProductIndex()
+        for candidate in candidates:
+            ref = self._ref(candidate)
+            if ref in taken or ref in seen:
+                continue
+            seen.add(ref)
+            result.append(candidate)
+        return result
+
+    async def _choose(self, queue: list[AutopilotCandidate], now: datetime) -> Prepared | None:
+        """El mejor que siga siendo buena oferta ahora mismo, con sus textos."""
+        best = rank(queue, await self.repo.recent_publications(8))[:CHECKED_AT_ONCE]
+        offers = await self.amazon.offers([c.asin for c in best], now)
+        nodes = await self.repo.categories()
+        for item in best:
+            offer = offers.get(item.asin)
+            problems = [GONE] if offer is None else offer_problems(offer, self.rules, None, now)
+            if problems:
+                await self._discard(item.id, problems[0], now + DISCARDED_FOR)
+                continue
+            candidate = await self.repo.candidate(item.id)
+            copy = candidate.copy
+            if copy is None:
+                copy = await self.copywriter.write(offer, candidate.title, BY_KEY[candidate.target], nodes)
+                if copy is None:
+                    await self._discard(item.id, BAD_COPY, now + self.repeat)
+                    continue
+                await self.repo.update_candidate(item.id, copy=copy)
+                await self.repo.commit()  # si no da tiempo ahora, ya estará hecho
+            await self.repo.commit()
+            return Prepared(candidate, offer, copy)
+        await self.repo.commit()
+        return None
+
+    async def _discard(self, candidate_id: str, reason: str, until: datetime) -> None:
+        logger.info("Candidato %s descartado: %s", candidate_id, reason)
+        await self.repo.update_candidate(candidate_id, status=DISCARDED, discard_reason=reason, not_before=until)
+
+    async def _schedule(self, prepared: Prepared, slot: datetime) -> str:
+        if self.clock() > slot - READY_BEFORE:
+            return "preparado para el siguiente hueco"
+        candidate, offer, copy = prepared.candidate, prepared.offer, prepared.copy
+        candidate_id = candidate.id
+        # Con el turno de programaciones cogido: ni otra pasada ni el panel pueden
+        # colarse entre estas comprobaciones y el alta.
+        await self.scheduled_repo.lock_schedule()
+        now = self.clock()
+        if await self.repo.mode() != MODE_LIVE:
+            return "modo cambiado"
+        if await self.repo.has_pending_auto() or await self._manual_near(slot):
+            return "se ha adelantado otra"
+        if ref_of(offer) in (taken := await self.repo.taken_products(now, self.repeat)) or self._ref(candidate) in taken:
+            await self._discard(candidate.id, REPEATED, now + self.repeat)
+            return "ya programado o publicado"
+        store = await self.repo.amazon_store()
+        try:
+            scheduled = await self.schedule_service.create(
+                {
+                    "asin": offer.asin,
+                    "title": copy["title"],
+                    "description_web": copy["long"],
+                    "short_description": copy["short"],
+                    "telegram_text": telegram_text(offer, copy, self.generator),
+                    "telegram_channel_id": self.settings.telegram_main_channel_id,
+                    "offer_price": offer.price,
+                    "regular_price": offer.previous_price,
+                    "discount_percentage": round(offer.discount or 0),
+                    "image_url": offer.image_url,
+                    "images": list(offer.images)[:20],
+                    "affiliate_url": offer.affiliate_url,
+                    "store_id": store[0] if store else None,
+                    "store_name": store[1] if store else STORE_NAME,
+                    "category_id": copy["category_id"],
+                    "subcategory_id": copy["subcategory_id"],
+                    "brand": offer.brand,
+                    "shipping_info": "Gestionado por Amazon",
+                    "expires_at": offer.ends_at,
+                    "scheduled_at": slot,
+                    "source": "auto",
+                    "show_keepa_chart": True,
+                    "deal_id": await self.repo.reusable_deal_id(offer.asin),
+                },
+                author_id(self.settings),
+                origin=ORIGIN_AUTO,
+            )
+        except (DuplicateDealError, DealAlreadyScheduled, InvalidSchedule) as exc:
+            await self.repo.rollback()
+            logger.info("Candidato %s no programable: %s", offer.asin, exc)
+            await self._discard(candidate_id, EXISTING_DRAFT, now + self.repeat)
+            return "ya existe en el panel"
+        await self.repo.update_candidate(candidate_id, status=RESERVED, scheduled_deal_id=scheduled.id)
+        await self.repo.commit()
+        return f"programado {offer.asin} para las {slot.astimezone(MADRID):%H:%M}"
+
+    # ── Prueba ──────────────────────────────────────────────────────────────
+
+    async def _test(self, state: AutopilotState, now: datetime) -> str:
+        """Solo un mensaje a Admin: ni chollo, ni programación, ni web, ni redes."""
+        limit, every = self.settings.autopilot_test_max_posts, self.settings.autopilot_test_interval_minutes
+        if channel_kind(self.settings.telegram_admin_channel_id, self.settings) != "admin":
+            await record_failure(self.repo, "Modo prueba sin un canal Admin distinto del principal", now)
+            return "sin canal Admin"
+        if state.test_sent >= limit:
+            return "pruebas de esta activación completadas"
+        if not in_window(now, self.rhythm):
+            return "fuera de horario"
+        if state.last_test_at is not None and now - state.last_test_at < timedelta(minutes=every) - SEND_DELAY:
+            return "todavía no toca"
+        taken = await self.repo.taken_products(now, self.repeat)
+        queue = [c for c in self._distinct(await self.repo.ready_candidates(now), taken) if c.tested_at is None]
+        prepared = await self._choose(queue, now) if queue else None
+        if prepared is None:
+            return "sin chollos que cumplan los filtros"
+        if await self.repo.mode() != MODE_TEST:
+            return "modo cambiado"
+        # Se cuenta antes de enviar: un reinicio no puede repetir la prueba.
+        await self.repo.update_state(test_sent=state.test_sent + 1, last_test_at=now)
+        await self.repo.update_candidate(prepared.candidate.id, tested_at=now)
+        await self.repo.commit()
+        admin = self.settings.telegram_admin_channel_id
+        if state.test_sent == 0:
+            await asyncio.to_thread(self.bot.send_admin_notification, (
+                f"🧪 Modo prueba activado: aquí llegarán hasta {limit} chollos, uno cada {every} minutos, tal y como "
+                "saldrían en el canal. No se publican en ningún otro sitio."
+            ), chat_id=admin)
+        offer = prepared.offer
+        sent = await send_post(
+            self.bot,
+            self.generator,
+            text=telegram_text(offer, prepared.copy, self.generator),
+            image_url=offer.image_url,
+            current_price=offer.price,
+            previous_price=offer.previous_price,
+            discount=round(offer.discount or 0),
+            store=STORE_NAME,
+            chat_id=admin,
+            automatic=True,
+        )
+        if sent is None:
+            await record_failure(self.repo, "Telegram no aceptó la prueba", now)
+            return "prueba no enviada"
+        await self.repo.update_candidate(
+            prepared.candidate.id, test_message_id=getattr(self.bot, "last_message_id", None)
+        )
+        await self.repo.clear_failure()
+        return f"prueba enviada ({offer.asin})"
+
+
+class _NoAI:
+    """El generador solo da formato: los textos ya vienen escritos."""
+
+
+def author_id(settings: Settings) -> str:
+    return (settings.autopilot_author_id or settings.blog_autopublish_author_id or "").strip()
+
+
+async def _run(settings: Settings) -> None:
+    from app.core.jobs import job_session
+    from app.modules.deal_autopilot.application.factory import build_prepare
+
+    async with job_session(settings) as session:
+        try:
+            result = await build_prepare(session, settings).tick(_utcnow())
+            if result != "apagado":
+                logger.info("Publicación automática: %s", result)
+        except Exception:
+            await session.rollback()
+            logger.exception("Fallo global de la publicación automática")
+
+
+def run_autopilot_prepare(settings: Settings) -> None:
+    if settings.database_url:
+        asyncio.run(_run(settings))
