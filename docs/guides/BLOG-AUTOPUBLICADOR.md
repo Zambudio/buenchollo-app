@@ -40,6 +40,12 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   de modelo, sin packs ni recambios, preferiblemente con stock. Si hay duda, decide la IA. Foto: la de Amazon, sin
   fondo (rembg, modelo `isnet-general-use`), centrada en un lienzo WebP transparente de 600 × 600, igual para todas. Bajo la foto, la ficha «Producto manual» con el enlace
   largo `https://www.amazon.es/dp/<ASIN>?tag=<tag>` y el botón «Ver en Amazon».
+- **Accesorios**: un título que solo nombra el modelo en «compatible con …» o detrás de «para <marca>» es de otro producto
+  (una fuente «Compatible con WORX M700» no es el robot) y se descarta antes de elegir.
+  Si hay palabras entre «para» y la marca («Funda para ratón Razer …»), no cuenta como coincidencia exacta: decide la IA.
+  Tampoco si el título trae una palabra de accesorio que el modelo buscado no tiene («Funda protectora Razer …»).
+  Los sustitutos tienen que decir qué son fuera de «para …» y «compatible con …» (un aceite «compatible con destructora de
+  papel» no vale). En los artículos sobre fundas, soportes o cargadores esas palabras son el propio tema y no se descartan.
 - **Producto que no está en Amazon.es**: se busca un **sustituto** del mismo tipo y papel en la comparativa. La IA
   reescribe su sección (H4, análisis, ventajas y «a tener en cuenta») solo con datos de su ficha, y ajusta sus
   menciones en el resto del texto. Solo se le ofrecen a la IA candidatos del

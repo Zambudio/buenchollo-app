@@ -97,6 +97,50 @@ def test_sin_un_tipo_claro_no_hay_tipo(results):
     assert infer_type("estaciones meteorológicas WiFi", results) is None
 
 
+def _kind(topic, *titles):
+    return infer_type(topic, [_candidate(f"T{i}", title, "cat") for i, title in enumerate(titles * 3)])
+
+
+def test_un_accesorio_para_el_tipo_no_es_del_tipo():
+    """Mismas palabras y misma categoría, pero son otra cosa."""
+    kind = _kind("destructoras de papel", "Fellowes 12Ms Destructora de papel", "Rexel destructora de papel para oficina")
+    assert kind.matches(_candidate("D", "Leitz Destructora de papel, compatible con bolsas Rexel", "cat"))
+    for title in (
+        "vhbw Aceite Compatible con Destructora de papel Fellowes 12Ms",
+        "Papel lubricante para destructora de papel",
+        "vhbw Cuchilla compatible con Fellowes | Destructora de papel - 12Ms",
+    ):
+        assert not kind.matches(_candidate("A", title, "cat")), title
+
+
+@pytest.mark.parametrize(("named", "head"), [(7, "destructora"), (6, None)])
+def test_la_cabeza_del_tema_se_exige_desde_el_70_por_ciento(named, head):
+    titles = ["Destructora de papel"] * named + ["Aceite para destructora de papel"] * (10 - named)
+    results = [_candidate(f"T{i}", title, "cat") for i, title in enumerate(titles)]
+    assert infer_type("destructoras de papel", results).head == head
+
+
+def test_un_para_en_medio_del_titulo_no_descarta_el_producto():
+    """Título real de amazon.es (2026-12-22)."""
+    kind = _kind("barras de sonido para TV", "Sony HT-S400 Barra de sonido", "LG Barra de sonido para TV")
+    assert kind.head == "barra"
+    assert kind.matches(_candidate("B", "Bose Altavoz para TV (2.ª generación) - Barra de Sonido compacta", "cat"))
+
+
+@pytest.mark.parametrize(
+    ("topic", "titles", "good"),
+    [
+        ("fundas para iPad", ("Funda para iPad 11", "ESR Funda compatible con iPad Air"), "MoKo Funda Compatible con iPad 11"),
+        ("soportes para monitor", ("Soporte para monitor", "HUANUO Soporte de mesa para monitor"), "Ergotron Soporte para Monitor LX"),
+        ("cargadores USB-C", ("Anker Cargador USB-C", "UGREEN Cargador USB-C para iPhone"), "Baseus Cargador compatible con iPhone, USB-C"),
+        # El tema no dice qué es cada producto: no se exige.
+        ("accesorios para tablet", ("Funda para tablet", "Soporte para tablet"), "Lápiz para tablet"),
+    ],
+)
+def test_si_el_tema_ya_es_un_accesorio_no_se_descartan(topic, titles, good):
+    assert _kind(topic, *titles).matches(_candidate("G", good, "cat"))
+
+
 def test_las_palabras_vacias_no_definen_un_tipo():
     results = [_candidate(f"G{i}", "Estabilizador para smartphone con trípode", "gimbals") for i in range(6)]
     assert infer_type("gimbals para móvil", results) is None
@@ -201,6 +245,13 @@ def test_entre_varios_candidatos_solo_se_ofrecen_los_del_mismo_tipo():
     built, assistant = _build(StationCatalog([SWITCHBOT, SAINLOGIC]))
     assert assistant.offered == ["B0H8P6WLL8"]
     assert "B0H8P6WLL8" in {p.asin for p in built.products}
+
+
+def test_un_accesorio_no_se_ofrece_como_sustituto():
+    accessory = _candidate("ACC", "vhbw Batería compatible con estación meteorológica WiFi Netatmo", STATIONS)
+    built, assistant = _build(StationCatalog([accessory, SAINLOGIC]))
+    assert assistant.offered == ["B0H8P6WLL8"]
+    assert "ACC" not in {p.asin for p in built.products}
 
 
 @pytest.mark.parametrize("topic", [[], RuntimeError("Amazon no responde")], ids=["sin tipo", "Amazon falla"])
