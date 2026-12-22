@@ -87,11 +87,18 @@ class CoverGenerationError(Exception):
     """No se pudo generar la portada; el mensaje es el motivo, sin secretos."""
 
 
+class AIUnavailableError(Exception):
+    """La IA no funciona para ningún artículo (modelo retirado, clave, cuota,
+    servicio caído); el mensaje es el motivo, sin secretos. No dice nada del
+    artículo: se para la pasada en vez de dejarlo en borrador."""
+
+
 class CoverGenerator(Protocol):
     """Portada fotográfica generada con IA cuando la carpeta no trae ninguna foto."""
 
     def generate(self, title: str, context: str) -> GeneratedCover:
-        """Lanza `CoverGenerationError` si no se pudo generar."""
+        """Lanza `CoverGenerationError` si no se pudo generar esta portada y
+        `AIUnavailableError` si la IA está caída."""
         ...
 
 
@@ -100,7 +107,8 @@ NO_PHOTO = -1
 
 
 class EditorialAssistant(Protocol):
-    """Decisiones con IA (modelo barato). `None` = no hay respuesta fiable."""
+    """Decisiones con IA (modelo barato). `None` = no hay respuesta fiable; si
+    la IA está caída, cualquier método lanza `AIUnavailableError`."""
 
     def choose_cover(self, title: str, images: list[bytes]) -> int | None:
         """Índice de la mejor foto realista, `NO_PHOTO` si todas son ilustraciones."""

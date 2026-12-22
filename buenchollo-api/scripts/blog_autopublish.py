@@ -17,6 +17,9 @@ Uso (desde buenchollo-api/, con el .env cargado):
     # Una pasada del job (la misma que hace el scheduler cada hora)
     python scripts/blog_autopublish.py run-job
 
+    # Devolver a la cola borradores sin editar (copia previa en --backup-dir)
+    python scripts/blog_autopublish.py requeue --drive-folder-id <id> [<id> ...] --backup-dir backups/<nombre>
+
     # Estado de las carpetas procesadas
     python scripts/blog_autopublish.py status
 """
@@ -161,6 +164,15 @@ async def _run_job() -> None:
         await session.commit()
 
 
+async def _requeue(args) -> None:
+    from app.modules.blog_autopublish.application.requeue import requeue
+
+    async with job_session(get_settings()) as session:
+        for folder_id in args.drive_folder_id:
+            reason = await requeue(session, folder_id, Path(args.backup_dir))
+            print(f"{folder_id}: {'NO se toca, ' + reason if reason else 'vuelve a la cola'}")
+
+
 async def _status() -> None:
     from app.modules.blog_autopublish.infrastructure.repository import DriveImportRepository
 
@@ -270,6 +282,10 @@ def main() -> None:
     target.add_argument("--drive-folder-id")
     imp.add_argument("--schedule", help="Fecha de publicación (hora de Madrid si no lleva zona)")
 
+    again = sub.add_parser("requeue")
+    again.add_argument("--drive-folder-id", nargs="+", required=True)
+    again.add_argument("--backup-dir", required=True, help="Carpeta para la copia JSON de cada registro y su post")
+
     sub.add_parser("run-job")
     sub.add_parser("status")
 
@@ -282,6 +298,8 @@ def main() -> None:
         asyncio.run(_import(args))
     elif args.command == "run-job":
         asyncio.run(_run_job())
+    elif args.command == "requeue":
+        asyncio.run(_requeue(args))
     else:
         asyncio.run(_status())
 

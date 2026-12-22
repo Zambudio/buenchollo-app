@@ -11,6 +11,7 @@ de integración del CI, nunca contra Supabase.
 """
 
 import asyncio
+import json
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -23,13 +24,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import get_settings
 from app.modules.blog.domain.models import BlogPost
+from app.modules.blog_autopublish.application import job
 from app.modules.blog_autopublish.application.builder import BuiltArticle
 from app.modules.blog_autopublish.application.job import run_cycle
+from app.modules.blog_autopublish.application.requeue import requeue
 from app.modules.blog_autopublish.application.service import AutopublishService
 from app.modules.blog_autopublish.domain.article import Article, ArticleMeta
 from app.modules.blog_autopublish.domain.calendar import TIMEZONE
 from app.modules.blog_autopublish.domain.models import BlogDriveImport
-from app.modules.blog_autopublish.domain.ports import FolderRef
+from app.modules.blog_autopublish.domain.ports import AIUnavailableError, FolderRef
 from app.modules.users.domain.models import Profile
 
 _DB_URL = get_settings().database_url or ""
@@ -257,3 +260,50 @@ async def test_una_reserva_moving_caducada_se_recupera(engine, ctx):
     assert await _sync(engine, mover, user_id) == 1
     assert mover.moved == [f"it-{tag}-mesh"]
     assert (await _status(engine, record_id)).status == "published"
+
+
+# ── IA caída y vuelta a la cola ──────────────────────────────────────────────
+
+
+async def test_con_la_ia_caida_no_queda_ni_post_ni_registro(engine, ctx, monkeypatch):
+    tag, user_id = ctx
+    monkeypatch.setattr(job, "_ai_alert_sent_at", NOW)  # sin aviso real
+    folder = FolderRef(f"it-{tag}-ia", "IA", datetime(2031, 1, 1, tzinfo=timezone.utc))
+    builder = _Builder(tag)
+
+    def down(folder, categories):
+        raise AIUnavailableError("modelo retirado")
+
+    builder.build = down
+    summary = await _cycle(engine, _Source([folder], threading.Barrier(1)), builder, user_id)
+
+    assert "IA no disponible" in summary
+    assert await _count(engine, BlogPost, BlogPost.slug, tag) == 0
+    assert await _count(engine, BlogDriveImport, BlogDriveImport.drive_folder_id, tag) == 0
+
+
+async def test_requeue_copia_y_borra_solo_el_borrador_intacto(engine, ctx, tmp_path):
+    tag, user_id = ctx
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        for name in ("intacto", "editado"):
+            post = BlogPost(title=name, slug=f"it-{tag}-{name}", status="draft", author_id=user_id)
+            session.add(post)
+            await session.flush()
+            session.add(BlogDriveImport(drive_folder_id=f"it-{tag}-{name}", folder_name=name,
+                                        status="needs_review", post_id=post.id))
+        await session.commit()
+        await session.execute(
+            update(BlogPost).where(BlogPost.slug == f"it-{tag}-editado")
+            .values(updated_at=func.now() + timedelta(minutes=5))
+        )
+        await session.commit()
+
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        assert await requeue(session, f"it-{tag}-intacto", tmp_path) is None
+        assert "editado" in await requeue(session, f"it-{tag}-editado", tmp_path)
+
+    backup = json.loads((tmp_path / f"it-{tag}-intacto.json").read_text(encoding="utf-8"))
+    assert backup["post"]["slug"] == f"it-{tag}-intacto" and backup["import"]["status"] == "needs_review"
+    assert [p.name for p in tmp_path.iterdir()] == [f"it-{tag}-intacto.json"]
+    assert await _count(engine, BlogPost, BlogPost.slug, tag) == 1
+    assert await _count(engine, BlogDriveImport, BlogDriveImport.drive_folder_id, tag) == 1

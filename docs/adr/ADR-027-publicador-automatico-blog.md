@@ -35,7 +35,9 @@ Opción 3.
   hay, se quita; con menos de 2, borrador.
 - **Idempotencia**: tabla `blog_drive_imports` (una fila por carpeta, `drive_folder_id` único) y comprobación de slug.
 - **Fallos**: el post queda en borrador, el registro guarda lo que falta y se avisa al canal Admin con `AdminAlert`.
-- **IA**: `gpt-5-nano` para decidir y redactar, por coste. El modelo de redacción es configurable
+- **IA caída** (2026-12-22): un fallo general de OpenAI lanza `AIUnavailableError`, para la pasada sin consumir la cola y manda un
+  solo aviso; no se confunde con una duda sobre el artículo.
+- **IA**: `gpt-6-luna` (`gpt-5-nano` hasta que OpenAI lo apagó el 2026-12-11) para decidir y redactar, por coste. El modelo de redacción es configurable
   (`BLOG_AUTOPUBLISH_WRITER_MODEL`).
 - **rembg** en su propio contenedor, sin puerto ni secretos; modelo `isnet-general-use` (el de por defecto, BRIA,
   es de uso no comercial).

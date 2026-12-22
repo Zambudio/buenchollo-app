@@ -129,6 +129,13 @@
   Opciones: un `pg_advisory_lock` alrededor del refresco o que el panel solo encole el job
   del scheduler. Detectado en la revisión de Codex del PR #144.
 
+## 🔴 Alta — modelo de OpenAI con fecha de apagado (2026-12-22)
+
+- **TD-75 — `OPENAI_MODEL=gpt-4o` se apaga el 2027-01-14** ([lista de OpenAI](https://developers.openai.com/api/docs/deprecations),
+  sustituto `gpt-6-luna`). Lo usa `llm_client.py` como respaldo de los modelos gratuitos (textos de Telegram, fichas de
+  producto) y en las llamadas con `provider="openai"`. No basta con cambiar el `.env`: `gpt-6-luna` rechaza `max_tokens`
+  (pide `max_completion_tokens`; comprobado el 2026-12-22). Hay que adaptar el cliente antes de esa fecha.
+
 ## 🟠 Media — redes de afiliación (Awin / Tradedoubler, 2026-11-08)
 
 - **TD-46 — Integración Awin/Tradedoubler sin validar en vivo.** En producción desde

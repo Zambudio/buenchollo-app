@@ -443,7 +443,7 @@ class ArticleBuilder:
             try:
                 index = self._assistant.choose_product(product.name, analysis, passing)
             except RuntimeError:
-                report.problem = "la IA no pudo confirmar el producto en Amazon"
+                report.problem = "la IA no dio una respuesta válida al confirmar el producto en Amazon"
                 return report, ProductAssets(reason=reason)
         else:
             index = 0 if len(passing) == 1 else None
