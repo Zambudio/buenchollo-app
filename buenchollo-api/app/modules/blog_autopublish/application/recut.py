@@ -4,7 +4,8 @@ En dos pasos, para que se publique justo lo que se ha revisado:
 
 1. `plan` (simulación): vuelve a bajar la foto de Amazon, la recorta con el
    método actual y deja en una carpeta el original, lo publicado y lo nuevo de
-   cada foto que cambiaría. No escribe en la base de datos ni en Storage.
+   cada foto que cambiaría. No escribe en la base de datos ni en Storage. El plan
+   se guarda foto a foto: si se corta, al repetirlo sigue por donde iba.
 2. `apply`: sube lo nuevo con otro nombre (las URL llevan un año de caché) y
    cambia la dirección en el artículo. El archivo anterior no se borra.
 
@@ -28,7 +29,12 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.modules.blog.domain.models import BlogPost
 from app.modules.blog.domain.utils import slugify
-from app.modules.blog_autopublish.domain.ports import BackgroundRemover, ImageStore, ProductCatalog
+from app.modules.blog_autopublish.domain.ports import (
+    BackgroundRemover,
+    CutoutUnavailableError,
+    ImageStore,
+    ProductCatalog,
+)
 
 _STATUSES = ("published", "scheduled")
 _OURS = "/blog-images/autopublish/"  # las fotos subidas a mano no se tocan
@@ -119,8 +125,14 @@ async def plan(
 ) -> list[Item]:
     """`download(url)` baja lo publicado. `include`: ASIN que se rehacen aunque
     el recorte normal no pierda nada (p. ej. manchas vistas a ojo)."""
-    if (directory / _PLAN).exists():
-        raise FileExistsError(f"ya hay un plan en {directory}: usa otra carpeta")
+    items = read_plan(directory) if (directory / _PLAN).exists() else []
+    if any(item.new_url for item in items):
+        raise FileExistsError(f"el plan de {directory} ya se ha aplicado: usa otra carpeta")
+    # Lo que dio error, o ahora se fuerza con `include`, se repite.
+    items = [
+        item for item in items if not item.method.startswith("error") and (item.folder or item.asin not in include)
+    ]
+    done = {(item.post_id, item.old_url) for item in items}
     query = select(BlogPost).where(BlogPost.status.in_(_STATUSES)).order_by(BlogPost.published_at, BlogPost.slug)
     if slugs:
         query = query.where(BlogPost.slug.in_(slugs))
@@ -128,6 +140,7 @@ async def plan(
         (post.id, post.slug, *photo)
         for post in (await session.execute(query)).scalars()
         for photo in product_photos(post.content)
+        if (post.id, photo[2]) not in done
     ]
     await session.rollback()  # sin transacción abierta durante el recorte, que es lento
 
@@ -138,15 +151,16 @@ async def plan(
         for fact in catalog.facts(asins[start : start + _FACTS_BATCH])
     }
     directory.mkdir(parents=True, exist_ok=True)
-    items = []
     for post_id, slug, name, asin, url in photos:
         item = Item(post_id, slug, name, asin, url, method="")
         try:
             _recut(item, sources.get(asin), catalog, remover, download, directory, asin in include)
+        except CutoutUnavailableError:
+            raise  # fallarían todas: lo hecho queda en el plan
         except Exception as exc:  # noqa: BLE001 — se informa y se sigue con la siguiente
             item.method = f"error: {type(exc).__name__}: {str(exc)[:150]}"
         items.append(item)
-    _write_plan(directory, items)
+        _write_plan(directory, items)
     return items
 
 

@@ -122,7 +122,11 @@ class FakeCatalog:
         return {a: True for a in asins}
 
     def download_image(self, url):
-        return _png()
+        photo = Image.new("RGB", (200, 200), "white")
+        photo.paste((10, 10, 10), (20, 20, 180, 180))
+        buffer = io.BytesIO()
+        photo.save(buffer, "PNG")
+        return buffer.getvalue()
 
     def affiliate_url(self, asin):
         return f"https://www.amazon.es/dp/{asin}?tag=test-21"

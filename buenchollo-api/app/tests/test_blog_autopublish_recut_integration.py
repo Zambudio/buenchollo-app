@@ -17,7 +17,7 @@ from app.core.config import get_settings
 from app.modules.blog.domain.models import BlogPost
 from app.modules.blog_autopublish.application import recut
 from app.modules.blog_autopublish.domain.editor_doc import image, product_card
-from app.modules.blog_autopublish.domain.ports import ProductFacts
+from app.modules.blog_autopublish.domain.ports import CutoutUnavailableError, ProductFacts
 
 _DB_URL = get_settings().database_url or ""
 
@@ -116,14 +116,13 @@ async def test_simular_aplicar_y_deshacer(session, post, tmp_path):
     assert (folder / "actual.webp").read_bytes() == b"publicada"
     assert (folder / "original").read_bytes() == _photo(LOST)
     assert await _content(session, post) == original, "simular no escribe"
-    with pytest.raises(FileExistsError):
-        await recut.plan(session, Catalog(), Remover(), lambda url: b"", directory)
-
     assert await recut.apply(session, store, directory, skip=[LOST]) == []
     await recut.apply(session, store, directory)
     changed = await _content(session, post)
     new_url = recut.read_plan(directory)[0].new_url
     assert recut.swap_urls(original, {items[0].old_url: new_url})[0] == changed != original
+    with pytest.raises(FileExistsError, match="ya se ha aplicado"):
+        await recut.plan(session, Catalog(), Remover(), lambda url: b"", directory)
     assert post.updated_at == EDITED, "la fecha de actualización del artículo no cambia"
     assert len(list((directory / "copias").iterdir())) == 1
 
@@ -136,3 +135,25 @@ async def test_simular_aplicar_y_deshacer(session, post, tmp_path):
     await session.commit()
     await recut.undo(session, directory)
     assert await _content(session, post) == {**original, "content": [*original["content"], {"type": "paragraph"}]}
+
+
+async def test_una_simulacion_cortada_sigue_por_donde_iba(session, post, tmp_path):
+    directory = tmp_path / "plan"
+
+    class Dies(Remover):
+        left = 3  # las tres pasadas de la primera foto; en la segunda se cae
+
+        def mask(self, photo, model):
+            if not self.left:
+                raise CutoutUnavailableError("caído")
+            self.left -= 1
+            return super().mask(photo, model)
+
+    with pytest.raises(CutoutUnavailableError):
+        await recut.plan(session, Catalog(), Dies(), lambda url: b"publicada", directory, slugs=[post.slug])
+    assert [i.asin for i in recut.read_plan(directory)] == [LOST], "lo hecho queda guardado"
+
+    downloads = []
+    items = await recut.plan(session, Catalog(), Remover(), downloads.append, directory, slugs=[post.slug])
+    assert [(i.asin, bool(i.folder)) for i in items] == [(LOST, True), (GOOD, False), (GONE, False)]
+    assert downloads == [], "la primera no se repite"

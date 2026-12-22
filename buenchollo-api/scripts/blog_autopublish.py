@@ -201,6 +201,7 @@ def _download(url: str) -> bytes:
 
 async def _recut(args) -> int:
     from app.modules.blog_autopublish.application import recut
+    from app.modules.blog_autopublish.domain.ports import CutoutUnavailableError
     from app.modules.blog_autopublish.infrastructure.amazon_catalog import AmazonCatalog
     from app.modules.blog_autopublish.infrastructure.factory import build_image_store
     from app.modules.blog_autopublish.infrastructure.rembg_client import RembgClient
@@ -208,10 +209,14 @@ async def _recut(args) -> int:
     settings, directory = get_settings(), Path(args.dir)
     async with job_session(settings) as session:
         if args.dry_run:
-            items = await recut.plan(
-                session, AmazonCatalog(settings), RembgClient(settings.rembg_url), _download, directory,
-                slugs=args.slug, include=args.include,
-            )
+            try:
+                items = await recut.plan(
+                    session, AmazonCatalog(settings), RembgClient(settings.rembg_url), _download, directory,
+                    slugs=args.slug, include=args.include,
+                )
+            except CutoutUnavailableError as exc:
+                print(f"El quitafondos no funciona ({exc}). Lo hecho está guardado: repite el comando para seguir.")
+                return 1
             for item in items:
                 print(f"{'CAMBIA' if item.folder else '      '} {item.slug} | {item.name} ({item.asin}): {item.method}")
             print(f"\n{sum(bool(i.folder) for i in items)} de {len(items)} cambiarían. Revisa las fotos en {directory}")

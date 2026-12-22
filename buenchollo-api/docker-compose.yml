@@ -84,23 +84,26 @@ services:
   # (docs/guides/BLOG-AUTOPUBLICADOR.md). Sin puerto publicado: solo lo usa el
   # scheduler por la red interna (REMBG_URL=http://buenchollo-rembg:7000). Sin
   # secretos ni .env. Los modelos se descargan la primera vez y quedan en el
-  # volumen rembg-models. Versión fijada: actualizar = cambiar el tag y recrear.
-  # 2.0.89 no sirve: su FastAPI 0.165.1 falla en cada petición con la telemetría
-  # de OpenTelemetry 1.46.0 (500 en /api/remove). Probar antes de subir el tag.
+  # volumen rembg-models. Versión fijada: actualizar = cambiar el tag, recrear y
+  # probar (rembg_server.py usa piezas internas de rembg).
   buenchollo-rembg:
     image: danielgatis/rembg:2.0.88
     container_name: buenchollo-rembg
     logging: *default-logging
     restart: always
-    # Un solo modelo en memoria a la vez: el recorte usa dos (isnet y u2net) y al
-    # NAS le quedan ~800 MB libres. Cambiar de modelo cuesta unos segundos.
-    command: s --host 0.0.0.0 --port 7000 --no-ui --max-sessions 1
+    # Servidor propio en vez de `rembg s`: un proceso por máscara, de uno en uno,
+    # que termina al acabar. Nunca hay dos modelos en memoria; en reposo, ninguno.
+    entrypoint: ["python", "/rembg_server.py"]
+    # @@LIM@@
+    mem_limit: 1000m
+    memswap_limit: 1000m
     environment:
       # Sin esto, la 2.0.88 guarda los modelos en /root/.rembg, fuera del volumen,
       # y los vuelve a descargar cada vez que se recrea el contenedor.
       U2NET_HOME: /root/.u2net
     volumes:
       - rembg-models:/root/.u2net
+      - ./scripts/rembg_server.py:/rembg_server.py:ro
 
   # Copia de seguridad cada 3 días de la base de datos (AUD-03): pg_dump validado,
   # sin los feeds de afiliación (se redescargan) para no gastar la transferencia

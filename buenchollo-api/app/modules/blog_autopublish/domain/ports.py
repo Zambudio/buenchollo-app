@@ -69,7 +69,8 @@ class ProductCatalog(Protocol):
 
 class BackgroundRemover(Protocol):
     def mask(self, image: bytes, model: str) -> bytes:
-        """PNG en grises del tamaño de la foto: blanco el producto, negro el fondo."""
+        """PNG en grises del tamaño de la foto: blanco el producto, negro el fondo.
+        Lanza `CutoutUnavailableError` si no se pudo calcular."""
         ...
 
 
@@ -89,7 +90,16 @@ class CoverGenerationError(Exception):
     """No se pudo generar la portada; el mensaje es el motivo, sin secretos."""
 
 
-class AIUnavailableError(Exception):
+class ServiceUnavailableError(Exception):
+    """Falta algo que necesitan todos los artículos: se para la pasada en vez de
+    dejarlos en borrador. El mensaje es el motivo, sin secretos."""
+
+
+class CutoutUnavailableError(ServiceUnavailableError):
+    """El quitafondos no funciona para ninguna foto (caído, sin memoria, lento)."""
+
+
+class AIUnavailableError(ServiceUnavailableError):
     """La IA no funciona para ningún artículo (modelo retirado, clave, cuota,
     servicio caído); el mensaje es el motivo, sin secretos. No dice nada del
     artículo: se para la pasada en vez de dejarlo en borrador."""

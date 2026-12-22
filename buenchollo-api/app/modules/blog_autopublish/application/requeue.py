@@ -18,7 +18,7 @@ from sqlalchemy import DateTime, inspect, literal_column, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.blog.domain.models import BlogPost
-from app.modules.blog_autopublish.domain.models import AI_ALERT_KEY, BlogDriveImport
+from app.modules.blog_autopublish.domain.models import ALERT_KEY, BlogDriveImport
 
 _REQUEUEABLE = ("needs_review", "error")
 # Al crear el post, `updated_at` y `created_at` salen con microsegundos de
@@ -42,8 +42,8 @@ def skip_reason(record: BlogDriveImport | None, post: BlogPost | None, *, same_t
     otra. No necesita marcador, así que vale para los borradores ya creados."""
     if record is None:
         return "no está en el registro (¿ya ha vuelto a la cola?)"
-    if record.drive_folder_id == AI_ALERT_KEY:
-        return "es el registro del aviso de IA caída, no una carpeta"
+    if record.drive_folder_id == ALERT_KEY:
+        return "es el registro del aviso de caída, no una carpeta"
     if record.status not in _REQUEUEABLE:
         return f"su estado es «{record.status}»"
     if post is None:

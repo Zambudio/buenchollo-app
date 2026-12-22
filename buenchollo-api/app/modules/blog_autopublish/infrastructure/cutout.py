@@ -10,7 +10,8 @@ color del fondo:
 3. Si no, se rehace juntando isnet, u2net, una pasada con los blancos
    oscurecidos y las piezas que el color demuestra que no son fondo.
 4. Si no es fiable, o su borde sale a escalones porque el producto se confunde
-   con el fondo, la foto original entera sobre una tarjeta clara.
+   con el fondo, o la máscara se lleva fondo de más, la foto original entera
+   sobre una tarjeta clara.
 
 Solo se decide qué píxeles se ven: nunca se pinta ni se inventa producto."""
 
@@ -39,6 +40,7 @@ _MIN_PIECE = 0.004  # trozos más pequeños son ruido
 _MAX_SHADOW = 0.25  # una «sombra» mayor que esto puede ser una carcasa blanca
 _FAINT = 12  # contraste con el fondo por debajo del cual el ruido del JPEG mueve el borde
 _MAX_GUESSED = 0.02  # parte del contorno que puede quedar sin fijar
+_MAX_BACKGROUND = 0.5  # parte del contorno que puede caer en pleno fondo liso
 _PALE = 32  # gris casi blanco: suelo, halo o carcasa blanca
 _GAMMA = 10  # 248 → 193 con fondo 255: la carcasa blanca deja de confundirse con el fondo
 
@@ -74,7 +76,7 @@ def cut_out(photo: bytes, mask_of: MaskFn) -> Cutout:
     if not scene.has_loss(np.asarray(main_mask), second, support):
         # Junto a un soporte, los restos a medio borrar son suyos: no se hacen opacos.
         solid = main_mask if support.any() else _solid(main_mask, scene.core(main))
-        return Cutout(_apply(image, solid), Method.CUTOUT)
+        return _finish(image, scene, solid, Method.CUTOUT)
 
     boosted = (np.asarray(_mask(mask_of(_darken_whites(pixels), MAIN_MODEL), image)) >= 128) & ~support
     product = scene.complete(main, second, boosted)
@@ -86,12 +88,25 @@ def cut_out(photo: bytes, mask_of: MaskFn) -> Cutout:
     else:
         product = scene.rebuild(main, second, boosted)
         if product is None:
-            return Cutout(_framed(image, scene.content_box()), Method.FRAMED)
+            return _card(image, scene)
         # Nunca menos de lo que ya daba el recorte normal.
         mask = ImageChops.lighter(_soft_edges(product, scene.scale), main_mask)
     if scene.guessed_edge(product, main, second) > _MAX_GUESSED:
-        return Cutout(_framed(image, scene.content_box()), Method.FRAMED)
-    return Cutout(_apply(image, mask), Method.REBUILT)
+        return _card(image, scene)
+    return _finish(image, scene, mask, Method.REBUILT)
+
+
+def _finish(image: Image.Image, scene: _Scene, mask: Image.Image, method: Method) -> Cutout:
+    if scene.edge_in_background(np.asarray(mask) >= 128) > _MAX_BACKGROUND:
+        return _card(image, scene)
+    return Cutout(_apply(image, mask), method)
+
+
+def _card(image: Image.Image, scene: _Scene) -> Cutout:
+    box = scene.content_box()
+    if box is None:
+        raise ValueError("la foto no tiene ningún producto")
+    return Cutout(_framed(image, box), Method.FRAMED)
 
 
 # ── análisis contra el color del fondo ───────────────────────────────────────
@@ -138,6 +153,14 @@ class _Scene:
 
     def content_box(self) -> tuple[int, int, int, int] | None:
         return Image.fromarray(_open(self._inside, 1).astype(np.uint8) * 255).getbbox()
+
+    def edge_in_background(self, visible: np.ndarray) -> float:
+        """Parte del contorno que está en pleno fondo liso, lejos del producto: la
+        máscara se ha llevado un bloque de fondo. Se mira el contorno y no la
+        superficie porque una carcasa blanca también puede ser lisa como el fondo."""
+        r = self.scale  # el margen añadido hace contar también el borde de la foto
+        edge = visible & ~_erode(np.pad(visible, r), r)[r:-r, r:-r]
+        return float((edge & _erode(self._outside, 2 * self.scale)).sum() / max(1, edge.sum()))
 
     def core(self, main: np.ndarray) -> np.ndarray:
         """Interior del producto. Sin los huecos a medio borrar (el centro de un anillo)."""

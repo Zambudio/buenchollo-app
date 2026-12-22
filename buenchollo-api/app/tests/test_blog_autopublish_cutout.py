@@ -222,6 +222,41 @@ def test_mancha_clara_enorme_sin_borde_va_a_la_tarjeta():
     assert result.method is Method.FRAMED
 
 
+@pytest.mark.parametrize("extra", [30, 100])
+def test_mascara_con_fondo_de_mas_va_a_la_tarjeta(extra):
+    """u2net no pierde nada, pero se lleva un bloque de fondo alrededor."""
+    left, right = (120, 120, 180, 280), (181, 120, 280, 280)
+    photo = _photo((left, (40, 40, 40)), (right, (120, 60, 60)))
+    wide = _mask((120 - extra, 120 - extra, 280 + extra, 280 + extra))
+    result = cut_out(_bytes(photo), Models(main=_mask(left), second=wide))
+    assert result.method is Method.FRAMED
+
+
+def test_recorte_normal_con_fondo_de_mas_va_a_la_tarjeta():
+    box = (120, 120, 280, 280)
+    result = cut_out(_bytes(_photo((box, (40, 40, 40)))), Models(main=_mask((90, 90, 310, 310))))
+    assert result.method is Method.FRAMED
+
+
+def test_mascara_que_da_la_foto_entera_por_producto_va_a_la_tarjeta():
+    """isnet pierde la mitad y u2net responde todo blanco: saldría un cuadrado blanco."""
+    left, right = (120, 120, 180, 280), (181, 120, 280, 280)
+    photo = _photo((left, (40, 40, 40)), (right, (120, 60, 60)))
+    result = cut_out(_bytes(photo), Models(main=_mask(left), second=_mask((0, 0, SIZE, SIZE))))
+    assert result.method is Method.FRAMED
+
+
+def test_unos_pixeles_de_borde_suave_no_son_fondo_de_mas():
+    box = (120, 120, 280, 280)
+    result = cut_out(_bytes(_photo((box, (40, 40, 40)))), Models(main=_mask((118, 118, 282, 282))))
+    assert result.method is Method.CUTOUT
+
+
+def test_foto_en_blanco_es_un_error_aunque_el_modelo_vea_algo():
+    with pytest.raises(ValueError, match="ningún producto"):
+        cut_out(_bytes(_photo()), Models(main=_mask((50, 50, 350, 350))))
+
+
 def test_foto_grande_se_reduce_antes_de_pedir_las_mascaras():
     big = _photo(((80, 80, 320, 320), (30, 60, 90))).resize((1600, 1600))
 

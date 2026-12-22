@@ -8,10 +8,13 @@ No escribe en la base de datos: eso lo hace `AutopublishService`.
 
 from __future__ import annotations
 
+import io
 import re
 import logging
 import uuid
 from dataclasses import dataclass, field, replace
+
+from PIL import Image
 
 from app.modules.blog.domain.utils import slugify
 from app.modules.blog_autopublish.domain.article import (
@@ -55,6 +58,7 @@ from app.modules.blog_autopublish.domain.ports import (
     BackgroundRemover,
     CoverGenerationError,
     CoverGenerator,
+    CutoutUnavailableError,
     EditorialAssistant,
     FileRef,
     FolderRef,
@@ -158,6 +162,7 @@ class ArticleBuilder:
 
     def build(self, folder: FolderRef, categories: list[Category]) -> BuiltArticle:
         article, files = self.read_article(folder)
+        self._check_cutouts()
         self._reasons = [p.reason for p in article.products if p.reason]
         slug = slugify(article.meta.slug or article.title)
         built = BuiltArticle(folder=folder, fields={})
@@ -196,6 +201,18 @@ class ArticleBuilder:
         if not meta.tags:
             built.notes.append("El Markdown no trae tags")
         return built
+
+    def _check_cutouts(self) -> None:
+        """Una máscara de prueba con cada modelo antes de empezar: si el quitafondos
+        no funciona, se sabe sin haber gastado IA ni subido imágenes."""
+        try:
+            from app.modules.blog_autopublish.infrastructure.cutout import MAIN_MODEL, SECOND_MODEL
+        except ImportError as exc:
+            raise CutoutUnavailableError(f"falta «{exc.name}»: hay que reconstruir la imagen Docker") from exc
+        sample = io.BytesIO()
+        Image.linear_gradient("L").save(sample, format="PNG")
+        for model in (MAIN_MODEL, SECOND_MODEL):
+            self._remover.mask(sample.getvalue(), model)
 
     # ── piezas ───────────────────────────────────────────────────────────────
 
@@ -495,6 +512,8 @@ class ArticleBuilder:
             cutout = cut_out(raw, self._remover.mask)
             webp = product_canvas(cutout.image)
             logger.info("Foto de %s: %s", name, cutout.method.value)
+        except CutoutUnavailableError:
+            raise
         except Exception:
             logger.exception("Foto sin fondo fallida para %s", name)
             return None

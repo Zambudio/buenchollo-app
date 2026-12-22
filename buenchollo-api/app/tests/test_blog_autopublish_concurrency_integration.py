@@ -36,7 +36,7 @@ from app.modules.blog_autopublish.application.requeue import BackupError, each, 
 from app.modules.blog_autopublish.application.service import AutopublishService
 from app.modules.blog_autopublish.domain.article import Article, ArticleMeta
 from app.modules.blog_autopublish.domain.calendar import TIMEZONE
-from app.modules.blog_autopublish.domain.models import AI_ALERT_KEY, IMPORT_STATUSES, BlogDriveImport
+from app.modules.blog_autopublish.domain.models import ALERT_KEY, IMPORT_STATUSES, BlogDriveImport
 from app.modules.blog_autopublish.domain.ports import AIUnavailableError, AmazonCandidate, FolderRef
 from app.modules.blog_autopublish.infrastructure.repository import DriveImportRepository
 from app.modules.users.domain.models import Profile
@@ -284,7 +284,7 @@ async def alerts(engine, monkeypatch):
 
     async def clean():
         async with AsyncSession(engine) as session:
-            await DriveImportRepository(session).clear_ai_alert()
+            await DriveImportRepository(session).clear_alert()
 
     await clean()
     yield sent
@@ -325,7 +325,7 @@ async def test_un_reinicio_o_un_run_job_no_repiten_el_aviso(engine, ctx, alerts)
 async def test_procesos_a_la_vez_mandan_un_solo_aviso(engine, alerts):
     async def claim(moment):
         async with AsyncSession(engine) as session:
-            return await DriveImportRepository(session).claim_ai_alert("caída", moment, timedelta(hours=24))
+            return await DriveImportRepository(session).claim_alert("la IA", "caída", moment, timedelta(hours=24))
 
     assert sorted(await asyncio.gather(*(claim(NOW) for _ in range(5)))) == [False] * 4 + [True]
     assert not await claim(NOW + timedelta(hours=23))
@@ -334,12 +334,22 @@ async def test_procesos_a_la_vez_mandan_un_solo_aviso(engine, alerts):
     assert sorted(await asyncio.gather(*(claim(later) for _ in range(5)))) == [False] * 4 + [True]
 
 
+async def test_si_ahora_falla_otra_cosa_se_avisa_enseguida(engine, alerts):
+    async def claim(what, moment):
+        async with AsyncSession(engine) as session:
+            return await DriveImportRepository(session).claim_alert(what, "caída", moment, timedelta(hours=24))
+
+    assert await claim("la IA", NOW)
+    assert await claim("el quitafondos", NOW + timedelta(hours=1))
+    assert not await claim("el quitafondos", NOW + timedelta(hours=2))
+
+
 async def test_al_recuperarse_la_ia_se_olvida_la_caida(engine, ctx, alerts):
     tag, user_id = ctx
     await _cycle(engine, _outage_source(tag), _DownBuilder(tag), user_id)
     await _cycle(engine, _outage_source(tag), _Builder(tag), user_id)
     async with AsyncSession(engine) as session:
-        assert await DriveImportRepository(session).claim_ai_alert("otra", NOW, timedelta(hours=24))
+        assert await DriveImportRepository(session).claim_alert("la IA", "otra", NOW, timedelta(hours=24))
 
 
 async def test_el_aviso_no_es_una_carpeta_en_ninguna_consulta(engine, ctx, alerts, monkeypatch, capsys, tmp_path):
@@ -370,9 +380,9 @@ async def test_el_aviso_no_es_una_carpeta_en_ninguna_consulta(engine, ctx, alert
 
     before, printed = await snapshot(), await status_output()
     async with AsyncSession(engine) as session:
-        assert await DriveImportRepository(session).claim_ai_alert("caída", NOW, timedelta(hours=24))
+        assert await DriveImportRepository(session).claim_alert("la IA", "caída", NOW, timedelta(hours=24))
     async with AsyncSession(engine) as session:
-        stored = await session.scalar(select(func.count()).where(BlogDriveImport.drive_folder_id == AI_ALERT_KEY))
+        stored = await session.scalar(select(func.count()).where(BlogDriveImport.drive_folder_id == ALERT_KEY))
     assert stored == 1, "el aviso está guardado"
 
     assert folder_id in before[0] and folder_id in before[1]
@@ -380,10 +390,10 @@ async def test_el_aviso_no_es_una_carpeta_en_ninguna_consulta(engine, ctx, alert
     assert await status_output() == printed and "aviso" not in printed
 
     # `requeue` no lo borra (se perdería el control de avisos) ni hace copia.
-    assert "aviso" in await _requeue(engine, AI_ALERT_KEY, tmp_path)
+    assert "aviso" in await _requeue(engine, ALERT_KEY, tmp_path)
     assert not list(tmp_path.iterdir())
     async with AsyncSession(engine) as session:
-        assert not await DriveImportRepository(session).claim_ai_alert("caída", NOW, timedelta(hours=24))
+        assert not await DriveImportRepository(session).claim_alert("la IA", "caída", NOW, timedelta(hours=24))
 
 
 async def test_el_aviso_guardado_no_cambia_los_pendientes_de_la_cola(engine, ctx, alerts, monkeypatch):
@@ -392,12 +402,12 @@ async def test_el_aviso_guardado_no_cambia_los_pendientes_de_la_cola(engine, ctx
     monkeypatch.setattr(job, "publishes_today", lambda day, pending: seen.append(pending) or False)
     # Una carpeta que se llamara como la fila técnica también contaría.
     created = datetime(2031, 1, 1, tzinfo=timezone.utc)
-    folders = [FolderRef(f"it-{tag}-a", "A", created), FolderRef(AI_ALERT_KEY, "B", created)]
+    folders = [FolderRef(f"it-{tag}-a", "A", created), FolderRef(ALERT_KEY, "B", created)]
     for _ in range(2):
         source = _Source(folders, threading.Barrier(1))
         async with AsyncSession(engine, expire_on_commit=False) as session:
             await job.run_cycle(AutopublishService(session, source, _Builder(tag), user_id), source, NOW)
-            await DriveImportRepository(session).claim_ai_alert("caída", NOW, timedelta(hours=24))
+            await DriveImportRepository(session).claim_alert("la IA", "caída", NOW, timedelta(hours=24))
     assert seen == [2, 2]
 
 
