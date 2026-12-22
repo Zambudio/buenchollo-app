@@ -6,9 +6,11 @@ llevan fondo liso, así que lo que el modelo quita se puede contrastar con el
 color del fondo:
 
 1. Si isnet no ha perdido nada, se usa su recorte tal cual.
-2. Si ha perdido algo, se rehace juntando isnet, u2net, una pasada con los
-   blancos oscurecidos y las piezas que el color demuestra que no son fondo.
-3. Si ni así es fiable, la foto original entera sobre una tarjeta clara.
+2. Si ha perdido algo y a la máscara de u2net no le falta nada, se usa esa.
+3. Si no, se rehace juntando isnet, u2net, una pasada con los blancos
+   oscurecidos y las piezas que el color demuestra que no son fondo.
+4. Si no es fiable, o su borde sale a escalones porque el producto se confunde
+   con el fondo, la foto original entera sobre una tarjeta clara.
 
 Solo se decide qué píxeles se ven: nunca se pinta ni se inventa producto."""
 
@@ -34,7 +36,10 @@ _MIN_UNIFORM_BORDER = 0.75  # con menos borde liso, la foto no tiene fondo que q
 _MAX_LOST = 0.015  # parte del producto que puede faltar sin rehacer el recorte
 _MAX_TRANSLUCENT = 0.025  # ídem con interior semitransparente (manchas)
 _MIN_PIECE = 0.004  # trozos más pequeños son ruido
-_MAX_PALE_SHADOW = 0.25  # una «sombra» clara y gris mayor que esto puede ser una carcasa blanca
+_MAX_SHADOW = 0.25  # una «sombra» mayor que esto puede ser una carcasa blanca
+_FAINT = 12  # contraste con el fondo por debajo del cual el ruido del JPEG mueve el borde
+_MAX_GUESSED = 0.02  # parte del contorno que puede quedar sin fijar
+_PALE = 32  # gris casi blanco: suelo, halo o carcasa blanca
 _GAMMA = 10  # 248 → 193 con fondo 255: la carcasa blanca deja de confundirse con el fondo
 
 # (foto PNG, modelo) → máscara en escala de grises, del tamaño de la foto
@@ -63,16 +68,25 @@ def cut_out(photo: bytes, mask_of: MaskFn) -> Cutout:
     png = _png(image)
     main_mask = _mask(mask_of(png, MAIN_MODEL), image)
     main = np.asarray(main_mask) >= 128
-    second = np.asarray(_mask(mask_of(png, SECOND_MODEL), image)) >= 128
-    if not scene.has_loss(np.asarray(main_mask), second):
-        return Cutout(_apply(image, _solid(main_mask, scene.core(main))), Method.CUTOUT)
+    support = scene.drop_support(main)
+    second = (np.asarray(_mask(mask_of(png, SECOND_MODEL), image)) >= 128) & ~support
+    if not scene.has_loss(np.asarray(main_mask), second, support):
+        # Junto a un soporte, los restos a medio borrar son suyos: no se hacen opacos.
+        solid = main_mask if support.any() else _solid(main_mask, scene.core(main))
+        return Cutout(_apply(image, solid), Method.CUTOUT)
 
-    boosted = np.asarray(_mask(mask_of(_darken_whites(pixels), MAIN_MODEL), image)) >= 128
-    product = scene.rebuild(main, second, boosted)
-    if product is None:
+    boosted = (np.asarray(_mask(mask_of(_darken_whites(pixels), MAIN_MODEL), image)) >= 128) & ~support
+    product = scene.complete(main, second, boosted)
+    if product is not None:
+        mask = _soft_edges(product, scene.scale)
+    else:
+        product = scene.rebuild(main, second, boosted)
+        if product is None:
+            return Cutout(_framed(image, scene.content_box()), Method.FRAMED)
+        # Nunca menos de lo que ya daba el recorte normal.
+        mask = ImageChops.lighter(_soft_edges(product, scene.scale), main_mask)
+    if scene.guessed_edge(product, main, second) > _MAX_GUESSED:
         return Cutout(_framed(image, scene.content_box()), Method.FRAMED)
-    # Nunca menos de lo que ya daba el recorte normal.
-    mask = ImageChops.lighter(_soft_edges(product, scene.scale), main_mask)
     return Cutout(_apply(image, mask), Method.REBUILT)
 
 
@@ -96,10 +110,27 @@ class _Scene:
         self.uniform = bool((np.abs(border - background).max(axis=1) <= 5).mean() >= _MIN_UNIFORM_BORDER)
         self._distance = np.abs(pixels - background).max(axis=2)
         self._colour = pixels.max(axis=2) - pixels.min(axis=2)
-        self._outside = _connected_to_border(self._distance <= _FLAT)
-        self._inside = ~self._outside
+        self._set_outside(_connected_to_border(self._distance <= _FLAT))
+
+    def _set_outside(self, outside: np.ndarray) -> None:
+        self._outside = outside
+        self._inside = ~outside
         self._area = max(1, int(self._inside.sum()))
         self._depth = {k: _erode(self._inside, k * self.scale) for k in (1, 3, 7, 11)}
+
+    def drop_support(self, main: np.ndarray) -> np.ndarray:
+        """Da por fondo lo que cruza la foto de lado a lado cuando el producto no
+        llega a los lados: es donde se apoya (un monitor, una mesa)."""
+        support = np.zeros_like(main)
+        columns = np.nonzero(main.any(axis=0))[0]
+        margin = 0.05 * main.shape[1]
+        if len(columns) and columns[0] >= margin and columns[-1] < main.shape[1] - margin:
+            lost = [piece.mask for piece in self._pieces(main) if piece.kind == "lost"]
+            left, right = ([mask for mask in lost if mask[:, side].any()] for side in (0, -1))
+            if left and right:
+                support = np.logical_or.reduce(left + right)
+                self._set_outside(self._outside | support)
+        return support
 
     def content_box(self) -> tuple[int, int, int, int] | None:
         return Image.fromarray(_open(self._inside, 1).astype(np.uint8) * 255).getbbox()
@@ -108,9 +139,10 @@ class _Scene:
         """Interior del producto. Sin los huecos a medio borrar (el centro de un anillo)."""
         return _erode(main, 4 * self.scale) & (self._distance > _FLAT)
 
-    def has_loss(self, main_mask: np.ndarray, second: np.ndarray) -> bool:
+    def has_loss(self, main_mask: np.ndarray, second: np.ndarray, support: np.ndarray) -> bool:
         main = main_mask >= 128
-        translucent = self.core(main) & (main_mask < 230)
+        near = _dilate(support, 8 * self.scale)  # la pinza que lo agarra se confunde con él
+        translucent = _apart(self.core(main) & (main_mask < 230), near)
         if translucent.sum() > _MAX_TRANSLUCENT * self._area:
             return True
         lost = np.zeros_like(main)
@@ -120,22 +152,86 @@ class _Scene:
             elif piece.kind == "shadow":
                 # Cuerpo y sombra pueden ir en el mismo trozo: decide el segundo modelo.
                 lost |= _open(piece.mask & second, 2 * self.scale)
-                if piece.pale and piece.mask.sum() > _MAX_PALE_SHADOW * self._area:
+                if piece.pale and self._doubtful(piece, piece.mask):
                     return True
-        return bool(lost.sum() > _MAX_LOST * self._area)
+        return bool(_apart(lost, near).sum() > _MAX_LOST * self._area)
+
+    def complete(self, main: np.ndarray, second: np.ndarray, boosted: np.ndarray) -> np.ndarray | None:
+        """Una máscara de los modelos a la que no le falta nada, si la hay: su
+        contorno es más limpio que el que sale de juntar piezas por color."""
+        everything = main | second | boosted
+        for mask in (second, main | second):
+            mask = mask | ~_connected_to_border(~mask)
+            missing = self._sizeable(_open(everything & ~mask, 2 * self.scale))
+            pieces = self._pieces(mask)
+            for piece in pieces:
+                if piece.kind == "lost":
+                    missing |= piece.mask
+            if any(self._doubtful(piece, piece.mask) for piece in pieces):
+                continue
+            if missing.sum() <= _MAX_LOST * self._area:
+                return self._pierce(mask, main, everything)
+        return None
+
+    def _doubtful(self, piece: _Piece, unseen: np.ndarray) -> bool:
+        """Mancha grande que puede ser sombra o carcasa, sin forma de saberlo."""
+        return (piece.kind == "shadow" or (piece.kind == "lost" and piece.pale)) and bool(
+            unseen.sum() > _MAX_SHADOW * self._area
+        )
+
+    def guessed_edge(self, product: np.ndarray, main: np.ndarray, second: np.ndarray) -> float:
+        """Parte del contorno que no se puede fijar: el producto casi no se
+        distingue del fondo y ningún modelo ha visto ese borde en la foto normal.
+        Ahí lo dibujan los bloques del JPEG y sale a escalones u ondulado. Los
+        dientes de verdad (una rueda, un peine) contrastan y no cuentan."""
+        r = self.scale
+        edge = product & ~_erode(product, r)
+        contrast = _filter_max(np.where(product, self._distance, 0), 3 * r)
+        seen = np.zeros_like(product)
+        for mask in (main, second):
+            seen |= _dilate(mask, 3 * r) & ~_erode(mask, 3 * r)
+        return float((edge & (contrast <= _FAINT) & ~seen).sum() / max(1, edge.sum()))
+
+    def _pierce(self, product: np.ndarray, main: np.ndarray, voted: np.ndarray) -> np.ndarray:
+        for hole in self._holes(main, voted):
+            product = product & ~_dilate(hole, self.scale)
+        return product
+
+    def _without_residue(self, product: np.ndarray, voted: np.ndarray) -> np.ndarray:
+        """Quita las tiras casi blancas y finas del contorno que ningún modelo ve en
+        la foto normal: suelo o halo junto a un producto que contrasta mucho más."""
+
+        def thin(tone: float, radius: int, near: int) -> np.ndarray:
+            contrasts = _filter_max(self._distance, near * self.scale) > 3 * _PALE
+            pale = product & contrasts & (self._distance <= tone)
+            pad = radius * self.scale  # fuera de la foto no hay nada: el grosor acaba en su borde
+            thick = _open(np.pad(pale, pad), pad)[pad:-pad, pad:-pad]
+            return pale & ~_dilate(thick, 2 * self.scale)
+
+        # El halo de un par de píxeles lo incluyen también los modelos.
+        residue = (thin(_PALE, 12, near=24) & ~voted) | thin(_FAINT, 2, near=3)
+        residue = product & _connected_to_border(~product | residue)
+        outer = _dilate(~product, 2 * self.scale) & self._inside
+        objects, _ = _label(product)
+        strips, count = _label(residue)
+        for index in range(1, count + 1):
+            strip = strips == index
+            whole = objects == objects[strip][0]
+            edge = self._distance[strip & outer]
+            # Un suelo se desvanece; una pieza blanca acaba en un escalón. Y en un
+            # accesorio pequeño, lo claro es el accesorio.
+            if strip.sum() < 0.1 * whole.sum() and (not len(edge) or np.median(edge) <= _FAINT):
+                product = product & ~strip
+        return product
 
     def rebuild(self, main: np.ndarray, second: np.ndarray, boosted: np.ndarray) -> np.ndarray | None:
         product = (main | second) & (self._inside | boosted)
         shadow = np.zeros_like(main)
-        whitish = False
         for piece in self._pieces(product):
-            if piece.kind != "hole" and piece.pale and (piece.mask & ~boosted).sum() > _MAX_PALE_SHADOW * self._area:
-                # Una mancha casi blanca que ni la pasada oscurecida ve: puede ser
-                # sombra o carcasa, y su borde con el fondo no se puede fijar.
+            if self._doubtful(piece, piece.mask & ~boosted):
                 return None
             if piece.kind == "lost":
                 product = product | piece.mask
-                whitish |= piece.pale and piece.mask.sum() > 0.25 * self._area
             elif piece.kind == "shadow":
                 shadow |= piece.mask
         shadow = _dilate(shadow, 3 * self.scale)
@@ -143,16 +239,9 @@ class _Scene:
         # cuerpo, porque en el contorno recoge también ruido del JPEG.
         extra = boosted & ~product & ~shadow
         product = product | self._sizeable(_open(extra, 2 * self.scale))
-        if whitish:
-            # Una carcasa casi blanca se funde con el fondo (254 frente a 255): se
-            # sigue su borde hasta el último tono distinto y se alisan los bloques
-            # del JPEG, que solo tocan lo casi blanco.
-            trace = product | ((self._distance >= 1) & ~shadow & _dilate(product, 8 * self.scale))
-            product = _open(trace, 6 * self.scale) | (product & (self._distance > 12))
         product = product | ~_connected_to_border(~product)  # motas interiores
-        for hole in self._holes(main, main | second | boosted):
-            product = product & ~_dilate(hole, self.scale)
-        return product
+        product = self._without_residue(product, main | second)
+        return self._pierce(product, main, main | second | boosted)
 
     def _holes(self, main: np.ndarray, voted: np.ndarray) -> Iterator[np.ndarray]:
         yield from (piece.mask for piece in self._pieces(main) if piece.kind == "hole")
@@ -163,7 +252,7 @@ class _Scene:
         for index in range(1, count + 1):
             hole = labels == index
             around = _dilate(hole, 3 * self.scale) & ~hole
-            if np.percentile(self._distance[around], 60) >= 60:
+            if np.percentile(self._distance[around], 80) >= 60:
                 yield hole
 
     def _sizeable(self, mask: np.ndarray) -> np.ndarray:
@@ -192,7 +281,8 @@ class _Scene:
         if edge is None:
             return _Piece(piece, "shadow", pale)
         grows = inner is None or inner >= 1.25 * edge
-        return _Piece(piece, "shadow" if edge <= 12 and grows else "lost", pale)
+        fades = inner is not None and edge <= 30 and inner >= 1.8 * edge  # sombra más marcada
+        return _Piece(piece, "shadow" if (edge <= 12 and grows) or fades else "lost", pale)
 
     def _median(self, where: np.ndarray) -> float | None:
         return float(np.median(self._distance[where])) if where.sum() > 8 else None
@@ -267,6 +357,11 @@ def _filter(mask: np.ndarray, kind, radius: int) -> np.ndarray:
     return np.asarray(Image.fromarray(mask.astype(np.uint8) * 255).filter(kind(2 * radius + 1))) > 0
 
 
+def _filter_max(values: np.ndarray, radius: int) -> np.ndarray:
+    """El mayor valor de alrededor."""
+    return np.asarray(Image.fromarray(values.astype(np.uint8)).filter(ImageFilter.MaxFilter(2 * radius + 1)))
+
+
 def _erode(mask: np.ndarray, radius: int) -> np.ndarray:
     return _filter(mask, ImageFilter.MinFilter, radius)
 
@@ -277,6 +372,17 @@ def _dilate(mask: np.ndarray, radius: int) -> np.ndarray:
 
 def _open(mask: np.ndarray, radius: int) -> np.ndarray:
     return _dilate(_erode(mask, radius), radius)
+
+
+def _apart(mask: np.ndarray, other: np.ndarray) -> np.ndarray:
+    """Los trozos de `mask` que no tocan `other`."""
+    if not other.any():
+        return mask
+    labels, count = _label(mask)
+    keep = np.ones(count + 1, dtype=bool)
+    keep[labels[other]] = False
+    keep[0] = False
+    return keep[labels]
 
 
 def _connected_to_border(mask: np.ndarray) -> np.ndarray:

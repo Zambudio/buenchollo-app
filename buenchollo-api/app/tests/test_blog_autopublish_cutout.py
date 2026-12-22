@@ -63,14 +63,75 @@ def _white_nas() -> Image.Image:
     return Image.fromarray(pixels)
 
 
-def test_carcasa_blanca_perdida_como_en_el_ts233():
+def test_borde_que_solo_ve_la_pasada_oscurecida_va_a_la_tarjeta():
+    """El TS-233: la carcasa se recupera, pero su borde lo dibujan los bloques del
+    JPEG y sale a escalones. Mejor la foto entera."""
     whole = _mask((STRIP[0], STRIP[1], BODY[2], BODY[3]))
     result = cut_out(_bytes(_white_nas()), Models(main=_mask(STRIP), boosted=whole))
+    assert result.method is Method.FRAMED
+    alpha, side = _alpha(result), result.image.width
+    middle = slice(side // 8, -(side // 8))
+    assert (alpha[middle] == 255).all() and (alpha[:, middle] == 255).all(), "la foto entera, opaca"
 
+
+def test_carcasa_blanca_que_ve_el_segundo_modelo_sale_con_su_contorno():
+    whole = _mask((STRIP[0], STRIP[1], BODY[2], BODY[3]))
+    result = cut_out(_bytes(_white_nas()), Models(main=_mask(STRIP), second=whole))
     assert result.method is Method.REBUILT
     alpha = _alpha(result)
     assert (alpha[66:335, 106:295] == 255).all(), "la carcasa entera, opaca"
-    assert (alpha[:50] == 0).all() and (alpha[:, 312:] == 0).all(), "el fondo, fuera"
+    assert (alpha[:56] == 0).all() and (alpha[:, 305:] == 0).all(), "el fondo, fuera"
+
+
+def test_los_dientes_de_verdad_no_cuentan_como_borde_a_escalones():
+    teeth = [((60 + 20 * k, 40, 69 + 20 * k, 79), (50, 50, 50)) for k in range(14)]
+    body = (60, 80, 340, 340)
+    photo = _photo((body, (50, 50, 50)), *teeth)
+    result = cut_out(_bytes(photo), Models(main=_mask((60, 200, 340, 340))))
+    assert result.method is Method.REBUILT
+    alpha = _alpha(result)
+    assert alpha[50:70, 64].min() == 255 and alpha[50:70, 75].max() == 0
+
+
+def test_el_soporte_que_cruza_la_foto_no_es_producto():
+    """La cámara sobre el borde de un monitor: el recorte de hoy ya está bien."""
+    camera, bar = (120, 100, 280, 240), (0, 241, SIZE - 1, 265)
+    photo = _photo((camera, (40, 40, 40)), (bar, (60, 60, 60)))
+    main = _mask(camera)
+    result = cut_out(_bytes(photo), Models(main=main))
+    assert result.method is Method.CUTOUT
+    assert (_alpha(result) == np.asarray(main)).all()
+
+
+def test_un_producto_que_llega_a_los_lados_no_es_un_soporte():
+    left, right = (0, 150, 180, 250), (181, 150, SIZE - 1, 250)
+    photo = _photo((left, (40, 40, 40)), (right, (120, 60, 60)))
+    result = cut_out(_bytes(photo), Models(main=_mask(left)))
+    assert result.method is Method.REBUILT
+    assert (_alpha(result)[156:245, 6:-6] == 255).all()
+
+
+def test_el_suelo_claro_pegado_al_producto_se_quita():
+    """La tira blanca de la Renpho Elis 1: se desvanece hacia el fondo."""
+    glass, phone = (60, 60, 340, 380), (40, 200, 110, 350)
+    photo = _photo((glass, (35, 44, 59)), (phone, (90, 120, 200)))
+    pixels = np.asarray(photo).copy()
+    for row in range(381, SIZE):
+        fade = np.abs(np.arange(120, 341) - 230) / 110 * 25  # se apaga hacia los lados
+        pixels[row, 120:341] = (230 + fade)[:, None]
+    result = cut_out(_bytes(Image.fromarray(pixels)), Models(main=_mask(phone)))
+    assert result.method is Method.REBUILT
+    alpha = _alpha(result)
+    assert (alpha[66:375, 116:335] == 255).all()
+    assert (alpha[385:] == 0).all()
+
+
+def test_un_accesorio_claro_y_pequeno_no_es_un_resto():
+    mouse, plug, cap = (60, 60, 260, 260), (320, 300, 340, 320), (320, 321, 340, 340)
+    photo = _photo((mouse, (60, 60, 60)), (plug, (228, 228, 228)), (cap, (30, 30, 30)))
+    result = cut_out(_bytes(photo), Models(main=_mask(mouse)))
+    assert result.method is Method.REBUILT
+    assert (_alpha(result)[304:316, 324:336] == 255).all()
 
 
 def test_carcasa_blanca_que_ningun_modelo_ve_no_se_publica_recortada():
