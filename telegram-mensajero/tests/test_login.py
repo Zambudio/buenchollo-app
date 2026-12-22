@@ -5,9 +5,12 @@ import subprocess
 
 import pytest
 from telethon import errors
+from telethon.tl import types
+from telethon.tl.functions import auth, messages, updates
 
 from mensajero import login as login_module
 from mensajero import session, terminal
+from mensajero.gateway import Gateway, UnknownDelivery
 from mensajero.login import MAX_ATTEMPTS, log_in
 from mensajero.terminal import UserError, ask_hidden
 
@@ -143,3 +146,107 @@ def test_client_does_not_retry_nor_listen_to_chats(monkeypatch, tmp_path):
             await client.disconnect()
 
     assert asyncio.run(go()) == (0, 0, False, True, False)
+
+
+class FakeNetwork:
+    """Sustituye la conexión del cliente real de Telethon."""
+
+    def __init__(self, migrations):
+        self.migrations = list(migrations)
+        self.requests = []
+
+    def send(self, request, ordered=False):
+        request = getattr(request, "query", request)
+        self.requests.append(request)
+        future = asyncio.get_running_loop().create_future()
+        try:
+            future.set_result(self._answer(request))
+        except Exception as exc:
+            future.set_exception(exc)
+        return future
+
+    def _answer(self, request):
+        if isinstance(request, updates.GetStateRequest):
+            raise errors.AuthKeyUnregisteredError(None)
+        if isinstance(request, auth.SendCodeRequest):
+            if self.migrations:
+                raise self.migrations.pop(0)
+            return types.auth.SentCode(types.auth.SentCodeTypeApp(5), "hash")
+        raise errors.ServerError(None, "INTERNAL")
+
+    def count(self, kind):
+        return sum(isinstance(r, kind) for r in self.requests)
+
+
+async def _real_client(monkeypatch, tmp_path, network):
+    monkeypatch.setenv("TELEGRAM_API_ID", "1")
+    monkeypatch.setenv("TELEGRAM_API_HASH", "x")
+    client = session.build_client(tmp_path / "a.session")
+    centres = []
+
+    async def switch(new_dc):
+        centres.append(new_dc)
+
+    monkeypatch.setattr(client, "_switch_dc", switch)
+    monkeypatch.setattr(client, "_sender", network)
+    return client, centres
+
+
+@pytest.mark.parametrize("migration", [errors.PhoneMigrateError(None, 4), errors.NetworkMigrateError(None, 4)])
+def test_first_login_follows_the_account_to_its_data_centre(monkeypatch, tmp_path, migration):
+    network = FakeNetwork([migration])
+
+    async def go():
+        client, centres = await _real_client(monkeypatch, tmp_path, network)
+        await login_module.request_code(client, PHONE)
+        client.session.close()
+        return centres
+
+    assert asyncio.run(go()) == [4]
+    assert network.count(auth.SendCodeRequest) == 2
+
+
+def test_data_centre_is_followed_only_once(monkeypatch, tmp_path):
+    network = FakeNetwork([errors.PhoneMigrateError(None, 4), errors.PhoneMigrateError(None, 2)])
+
+    async def go():
+        client, _ = await _real_client(monkeypatch, tmp_path, network)
+        try:
+            await login_module.request_code(client, PHONE)
+        finally:
+            client.session.close()
+
+    with pytest.raises(errors.PhoneMigrateError):
+        asyncio.run(go())
+    assert network.count(auth.SendCodeRequest) == 2
+
+
+def test_real_client_never_repeats_a_send(monkeypatch, tmp_path):
+    network = FakeNetwork([])
+
+    async def go():
+        client, _ = await _real_client(monkeypatch, tmp_path, network)
+        gateway = Gateway(client)
+        await gateway.open_target(None)
+        try:
+            await gateway.copy(types.Message(id=5, peer_id=types.PeerChannel(1), date=None, message="x"))
+        finally:
+            client.session.close()
+
+    with pytest.raises(UnknownDelivery):
+        asyncio.run(go())
+    assert network.count(messages.SendMessageRequest) == 1
+
+
+@pytest.mark.skipif(os.name != "nt", reason="permisos de Windows")
+def test_permissions_of_other_users_are_removed(tmp_path):
+    folder = tmp_path / "previa"
+    folder.mkdir()
+    path = folder / "mensajero.session"
+    path.write_text("x")
+    for item in (folder, path):
+        subprocess.run(["icacls", str(item), "/grant", "*S-1-1-0:R"], capture_output=True, check=True)
+    session.protect_folder(path)
+    for item in (folder, path):
+        acl = subprocess.run(["icacls", str(item)], capture_output=True, text=True, check=True).stdout
+        assert acl.count(":(") == 1 and "(F)" in acl

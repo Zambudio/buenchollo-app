@@ -20,7 +20,7 @@ async def log_in(client: Any, ask: Callable[[str], str] = ask_hidden) -> bool:
     if await client.is_user_authorized():
         return False
     phone = ask("Teléfono con prefijo, por ejemplo +34...")
-    await client.send_code_request(phone)
+    await request_code(client, phone)
     print("Telegram te ha enviado un código a la aplicación.")
     try:
         await _attempts(
@@ -32,6 +32,15 @@ async def log_in(client: Any, ask: Callable[[str], str] = ask_hidden) -> bool:
             errors.PasswordHashInvalidError, "Contraseña incorrecta.",
         )
     return True
+
+
+async def request_code(client: Any, phone: str) -> None:
+    """Si la cuenta es de otro centro de datos, Telegram rechaza la petición y
+    Telethon se cambia a él, pero sin reintentos propios no la repite."""
+    try:
+        await client.send_code_request(phone)
+    except (errors.PhoneMigrateError, errors.NetworkMigrateError):
+        await client.send_code_request(phone)
 
 
 async def _attempts(step: Callable[[], Any], wrong: type[Exception], message: str) -> None:

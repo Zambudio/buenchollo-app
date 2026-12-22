@@ -33,7 +33,7 @@ def protect_folder(path: Path) -> None:
         raise UserError("La carpeta de la sesión contiene otros archivos. Usa una carpeta solo para ella.")
     try:
         if os.name == "nt":
-            _restrict_windows(folder)
+            _restrict_windows(folder, path)
         else:
             folder.chmod(0o700)
             if path.exists():
@@ -42,16 +42,22 @@ def protect_folder(path: Path) -> None:
         raise UserError("No se han podido restringir los permisos de la carpeta de la sesión.") from None
 
 
-def _restrict_windows(folder: Path) -> None:
+def _restrict_windows(folder: Path, path: Path) -> None:
     system = Path(os.environ["SystemRoot"]) / "System32"
     who = subprocess.run(
         [system / "whoami.exe", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, check=True, timeout=30
     )
     sid = next(csv.reader([who.stdout.strip()]))[1]
-    subprocess.run(
-        [system / "icacls.exe", folder, "/inheritance:r", "/grant:r", f"*{sid}:(OI)(CI)F"],
-        capture_output=True, check=True, timeout=30,
-    )
+
+    def icacls(*args: str | Path) -> None:
+        subprocess.run([system / "icacls.exe", *args], capture_output=True, check=True, timeout=30)
+
+    # `/inheritance:r` solo quita lo heredado: `/reset` borra antes los permisos
+    # dados a mano a otros usuarios, también en el archivo.
+    icacls(folder, "/reset")
+    if path.exists():
+        icacls(path, "/reset")
+    icacls(folder, "/inheritance:r", "/grant:r", f"*{sid}:(OI)(CI)F")
 
 
 def build_client(path: Path) -> TelegramClient:

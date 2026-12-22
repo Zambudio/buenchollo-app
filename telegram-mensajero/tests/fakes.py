@@ -10,10 +10,11 @@ SOURCE_ID, TEST_ID, MAIN_ID = 100, 200, 300
 TEXT = "🍄 Teclado\n\n🛒 https://example.com/x\n\n🔗 Web"
 
 
-def channel(chat_id, username=None, usernames=None):
+def channel(chat_id, username=None, usernames=None, broadcast=True, **flags):
     return types.Channel(
         id=chat_id, title="Chat", photo=types.ChatPhotoEmpty(), date=None, access_hash=chat_id * 7,
         username=username, usernames=usernames,
+        broadcast=broadcast, **flags,
     )
 
 
@@ -91,7 +92,12 @@ class FakeTelegram:
     def _deliver(self, request, random_id, text, entities, media):
         new_id = 900 + len(self.sent)
         changes = self.change.get(type(request), {})
-        self.sent[new_id] = post(new_id, **{"message": text, "entities": entities, "media": media, **changes})
+        target = getattr(request, "to_peer", None) or request.peer
+        if isinstance(target, types.InputPeerChannel):
+            where = {"peer_id": types.PeerChannel(target.channel_id), "post": True}
+        else:
+            where = {"peer_id": types.PeerUser(1), "post": False}
+        self.sent[new_id] = post(new_id, **{**where, "message": text, "entities": entities, "media": media, **changes})
         return types.Updates(
             updates=[types.UpdateMessageID(id=new_id, random_id=random_id)], users=[], chats=[], date=None, seq=0
         )

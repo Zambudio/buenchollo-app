@@ -12,9 +12,10 @@ Diseño y siguientes pasos: [`2026-12-22-mensajero-telegram-design.md`](../super
 ## Antes de empezar
 
 - Tu cuenta tiene que tener **Telegram Premium**. Sin él, los iconos se pierden al publicar en un canal.
-- En Telegram, crea un **canal privado de prueba** (*Nuevo canal* > *Canal privado*) donde solo estés tú.
-- Usa **PowerShell**. En otras terminales la herramienta puede negarse a pedirte los datos.
-- Necesitas Python 3.11 o posterior (`py --version`).
+- En Telegram, crea un **canal privado de prueba** (*Nuevo canal* > *Canal privado*) donde solo estés tú. Tiene que ser
+  un **canal, no un grupo**: en un grupo siempre se ve quién escribe y la herramienta lo rechaza.
+- Todo se hace en **PowerShell**: menú Inicio, escribe `PowerShell` y ábrelo. Copia cada comando, pégalo con el botón
+  derecho y pulsa Intro. En otras terminales la herramienta puede negarse a pedirte los datos.
 
 ## 1. Conseguir api_id y api_hash
 
@@ -25,15 +26,48 @@ Diseño y siguientes pasos: [`2026-12-22-mensajero-telegram-design.md`](../super
 
 ## 2. Preparar la herramienta (una vez)
 
-En PowerShell, dentro de una copia **local** del proyecto (no la carpeta compartida del NAS, que es la que ejecuta producción):
+La herramienta va en una **carpeta nueva de tu PC**, `C:\Users\<tu usuario>\mensajero-telegram`. No uses ni cambies nada en
+`Z:\IA\02_Proyectos`: la copia del proyecto que hay ahí es la que ejecuta la web en producción.
+
+**2.1. Comprueba que tienes Git y Python.** Cada comando debe responder con un número de versión; Python, 3.11 o posterior:
 
 ```powershell
-cd telegram-mensajero
-py -m venv .venv
-.\.venv\Scripts\python -m pip install -r requirements.txt
+git --version
+py --version
 ```
 
+Si alguno responde que «no se reconoce», instálalo, **cierra PowerShell, vuelve a abrirlo** y repite la comprobación:
+
+```powershell
+winget install --id Git.Git -e
+winget install --id Python.Python.3.13 -e
+```
+
+**2.2. Descarga la herramienta.** Tarda menos de un minuto y no pide usuario ni contraseña:
+
+```powershell
+git clone --depth 1 --branch Zambudio/mensajero-telegram https://github.com/Zambudio/buenchollo-app.git "$HOME\mensajero-telegram"
+```
+
+Si dice `Remote branch ... not found`, la rama ya se ha integrado: repite el comando con `develop` en lugar de
+`Zambudio/mensajero-telegram`. Si dice `already exists and is not an empty directory`, ya la tenías descargada: sigue con el 2.3.
+
+**2.3. Entra en la carpeta e instala lo necesario:**
+
+```powershell
+cd "$HOME\mensajero-telegram\telegram-mensajero"
+py -m venv .venv
+.\.venv\Scripts\python -m pip install --require-hashes -r requirements.txt
+```
+
+Está listo cuando aparece `Successfully installed ... telethon-1.46.0`. El aviso sobre una versión nueva de `pip` no importa.
+
+> **Cada vez que abras una ventana nueva de PowerShell**, vuelve primero a la carpeta:
+> `cd "$HOME\mensajero-telegram\telegram-mensajero"`. Si un comando dice que no encuentra `.\.venv\Scripts\python`, es que falta este paso.
+
 ## 3. Iniciar sesión (una vez)
+
+En la carpeta del paso 2.3:
 
 ```powershell
 .\.venv\Scripts\python -m mensajero.login
@@ -75,11 +109,12 @@ Envía dos mensajes silenciosos al canal de prueba y dice qué conserva cada uno
 - **(a) Reenvío sin autor**: Telegram reenvía el mensaje sin citar al original.
 - **(b) Copia**: tu cuenta publica un mensaje nuevo con el mismo texto, iconos y foto.
 
-La última línea, «Sirve para publicar», resume el resultado. **Mira también los dos mensajes en el móvil** y comprueba
-que los iconos se mueven. Después puedes borrarlos a mano.
+Las últimas líneas, «Sirve para publicar», resumen el resultado. Si «Muestra remitente» dice **«no se sabe»**, la herramienta
+no puede asegurarlo: no lo des por bueno. **Mira también los dos mensajes en el móvil** y comprueba
+que los iconos se mueven y que no aparece tu nombre. Después puedes borrarlos a mano.
 
 Si no indicas canal de prueba, el destino es *Mensajes guardados*. Vale para ver que todo funciona, pero **no para
-decidir**: ahí cualquiera puede usar iconos animados, aunque no tenga Premium.
+decidir**: ahí cualquiera puede usar iconos animados, aunque no tenga Premium, y el resultado sale como «sin decidir».
 
 <details>
 <summary>Para no escribir los datos cada vez</summary>
@@ -102,6 +137,10 @@ PowerShell guarda en su historial los comandos que escribes, también los valore
 |---|---|
 | «Telegram pide esperar N segundos» | Espera ese tiempo antes de repetir. Insistir puede alargarlo |
 | «No se sabe si ha llegado» | Mira el canal de prueba antes de repetir: puede que el mensaje esté |
+| «Enviado, pero no se ha podido comprobar» | El mensaje **ya está** en el canal de prueba: míralo ahí. Si repites, se envía otra vez |
+| «Telegram ha limitado la cuenta o cerrado la sesión» | No repitas la prueba. Escribe a [@SpamBot](https://t.me/SpamBot) en Telegram, que dice si hay un límite |
+| «El destino de prueba tiene que ser un canal, no un grupo» | Crea un canal privado y usa su enlace |
+| «El enlace del mensaje es de otro chat» | Copia el enlace del mensaje desde el chat de admin |
 | «Tu cuenta no está en ese chat» | El enlace es de otro chat o tu cuenta no ha entrado en él |
 | «Ese mensaje no tiene iconos animados» | Elige un mensaje del chat de admin que sí los muestre |
 | «La sesión ya no vale» | Repite el paso 3 |
@@ -111,10 +150,15 @@ PowerShell guarda en su historial los comandos que escribes, también los valore
 Hazlo si no vas a seguir, si pierdes el PC o ante cualquier duda:
 
 1. En Telegram: **Ajustes > Dispositivos > BuenCholloTech mensajero > Cerrar sesión**. Desde ese momento el archivo no sirve.
-2. Borra la carpeta `C:\Users\<tu usuario>\.buenchollo-mensajero`.
+2. Borra la carpeta `C:\Users\<tu usuario>\.buenchollo-mensajero`. Si ya no vas a usar la herramienta, borra también
+   `C:\Users\<tu usuario>\mensajero-telegram`.
 
 ## Qué puede hacer la herramienta con tu cuenta
 
-El archivo de sesión permite todo; el código, no. Solo lee el mensaje que le indicas en el chat de admin y los dos que
-ella misma crea, y solo escribe en el destino de prueba. No lista tus chats, no recibe sus mensajes, no entra en
-ninguno y no borra nada. Cualquier otra petición se bloquea antes de llegar a Telegram (`mensajero/gateway.py`).
+El archivo de sesión permite todo; el código, no. La prueba solo lee el mensaje que le indicas en el chat de admin y los
+dos que ella misma crea, y solo escribe en el destino de prueba. No lista tus chats, no recibe sus mensajes, no entra en
+ninguno y no borra nada. Cualquier otra petición de la prueba se bloquea antes de llegar a Telegram (`mensajero/gateway.py`).
+
+Fuera de ese control quedan el inicio de sesión y lo que la librería pide por su cuenta para conectar: si la sesión vale, quién
+eres y, **solo al iniciar sesión**, una puesta al día del estado de la cuenta en la que Telegram puede incluir mensajes recientes de
+otros chats. La herramienta no los lee, no los muestra ni los guarda.

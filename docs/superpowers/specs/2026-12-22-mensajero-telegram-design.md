@@ -49,7 +49,9 @@ fork activo, sería el recambio. Aviso: el repositorio de Telethon en GitHub est
 | Hacen falta los chats sin recorrer la lista | Se resuelven con su enlace de invitación (`messages.checkChatInvite`) o @nombre; nunca se entra en un chat |
 | Escribir en el canal principal | Se rechaza por nombre y, además, cualquier destino con nombre público |
 | Llegan mensajes de otros chats | `receive_updates=False`; no se guardan nombres ni teléfonos en la sesión |
-| Reintentos ciegos | Telethon repite por defecto; aquí, `request_retries=0` y sin esperas automáticas. Un `FloodWait` detiene la prueba |
+| Reintentos ciegos | Telethon repite por defecto; aquí, `request_retries=0` y sin esperas automáticas. Un `FloodWait` o un límite de la cuenta detienen la prueba. Única repetición: pedir el código otra vez si Telegram remite a otro centro de datos |
+| Decir que no se ve el remitente cuando sí | El destino tiene que ser un canal, no un grupo. Solo es «no» en un canal y sin ningún rastro de autor; lo dudoso es «no se sabe» y no cuenta como válido |
+| Dependencias en un proceso con acceso a la cuenta | Todas fijadas con hash en `requirements.txt` (generado desde `requirements.in`) |
 | Falso positivo | En Mensajes guardados cualquier cuenta puede usar custom emoji: la herramienta avisa y pide repetir en un canal privado |
 
 La prueba decide entre dos métodos. Si sirven los dos, **se prefiere el reenvío** (`drop_author`): es una sola petición, no
@@ -70,45 +72,95 @@ reconstruye nada y es lo más parecido al gesto manual.
 
 Requisitos: cuenta con Premium, permiso para publicar en el canal principal y **firmas desactivadas** en él (con ellas saldría el nombre).
 
+### Quién decide qué
+
+- El **servicio** responde de que una clave se envíe como mucho una vez.
+- La **API** responde de que, para una clave, publique el mensajero **o** el bot, nunca los dos.
+
+**La regla: el bot solo publica si nunca se llamó al mensajero o si este ha confirmado por escrito que no lo ha enviado ni lo enviará.**
+Un error de red, un tiempo agotado o un servicio caído después de llamar no son esa confirmación.
+
 ### Recorrido
 
-1. El bot publica el post en el chat de admin, como hoy, y obtiene su `message_id`.
-2. La API crea un encargo con una **clave única por publicación** (el id de la programación o uno generado por el panel) y lo
-   guarda en su BD antes de llamar.
-3. Llama a `POST /relays` con `{clave, message_id, caduca}`. El servicio responde con el resultado.
-4. Si salió, la API registra el `message_id` del canal y emite `DealPostPublished` como siempre: Instagram, Facebook y
-   WhatsApp no cambian.
+1. La API crea el encargo en su BD (`telegram_relays`) con su clave.
+2. El bot publica el post en el chat de admin y se guarda el `message_id`. Si no lo hay, el encargo pasa a `por_bot`.
+3. La API pregunta si el servicio está listo (`GET /health`). Si no, pasa a `por_bot`: aún no se le ha pedido nada.
+4. Guarda `llamando` **y confirma la transacción**. Solo entonces llama a `POST /relays` con `{clave, message_id, caduca}`.
+5. Con respuesta `enviado`, registra el `message_id` del canal y emite `DealPostPublished` como siempre: las demás redes no cambian.
+6. Con `rechazado`, pasa a `por_bot`. Con cualquier otra cosa, **anula** (más abajo).
 
-Con la publicación automática habrá un mensaje extra en el chat de admin por chollo. Si molesta, un segundo chat privado como origen.
+Cada chollo deja un mensaje en el chat de admin. Si molesta, un segundo chat privado como origen. Si la API cae entre los pasos 2
+y 4, puede repetirse ahí; en el canal, no.
 
-### No publicarlo dos veces
+### Estados en la API
 
-El servicio guarda en SQLite, **antes de enviar**, `clave` (única), `random_id`, estado y `message_id`:
+`creado` → `llamando` → `enviado` | `dudoso` | `por_bot`; `creado` → `por_bot`; `por_bot` → `bot_enviando` → `enviado` | `fallido` | `dudoso`
 
-`reservado` → `enviado` | `rechazado` | `dudoso`
+- Cada paso es un `UPDATE … WHERE clave = … AND estado = <anterior>` **confirmado antes** de la acción externa. Quien no cambia
+  ninguna fila no hace nada: dos procesos no pueden dar el mismo paso.
+- Ningún estado vuelve atrás. Repetir el proceso con un encargo en `bot_enviando`, `enviado` o `dudoso` devuelve ese estado y
+  no publica, aunque el servicio siga contestando `rechazado` a esa clave.
+- Tras un reinicio: `creado` y `por_bot` continúan; `llamando` va a la anulación; `bot_enviando` pasa a `dudoso`.
+- `fallido` es solo un rechazo expreso de Telegram al bot. Se reintenta por el bot, nunca por el mensajero.
 
-- La misma clave nunca genera otro envío: devuelve el estado guardado. Dos llamadas a la vez chocan en la clave única.
-- Al arrancar, lo que siga en `reservado` pasa a `dudoso`: el proceso cayó a mitad.
-- Una petición caducada se rechaza sin enviar, para que no salga después de que el bot ya lo haya publicado.
-- Telegram rechaza un `random_id` repetido (`RANDOM_ID_DUPLICATE`), pero no documenta durante cuánto tiempo lo recuerda. Se
-  guarda como ayuda para diagnosticar; la garantía no depende de ello.
+### Estados en el servicio
 
-### Si falla
+SQLite con `clave` única: `reservado` → `enviado` | `rechazado` | `dudoso`; y `anulado`, final desde el principio.
 
-La regla: **el bot solo publica cuando es seguro que el mensajero no lo ha hecho.**
+- **Reservar** es una sola transacción (`BEGIN IMMEDIATE`): si la clave existe, devuelve su estado; si ha caducado, la guarda como
+  `rechazado`; si no, la guarda como `reservado`. Solo envía quien acaba de crear la reserva, después de confirmarla.
+- **Anular** (`POST /relays/{clave}/cancel`) es otra transacción sobre la misma clave: si no existe, la crea como `anulado`; si existe,
+  devuelve su estado sin tocarlo. Una petición retrasada que llegue después encuentra `anulado` y no envía.
+- Al arrancar, lo que siga en `reservado` pasa a `dudoso`.
+- Las claves no se borran. El servicio devuelve en cada respuesta un identificador de su base de datos; la API guarda en `llamando` el que vio
+  en el paso 3. Si al anular es otro (volumen perdido o restaurado), un `anulado` no demuestra nada y el encargo queda `dudoso`.
+- El `random_id` se guarda para diagnosticar. Telegram rechaza los repetidos, pero no documenta durante cuánto tiempo.
 
-| Situación | ¿Llegó? | Qué se hace |
-|---|---|---|
-| Servicio apagado o conexión rechazada | Seguro que no | Sale por el bot, sin animación |
-| Telegram lo rechaza (4xx), sesión revocada, `FloodWait`, petición caducada | Seguro que no | Sale por el bot y se avisa al chat de operaciones |
-| El post no llegó al chat de admin, o no se sabe | No hay encargo | Sale por el bot |
-| La API no recibe respuesta del servicio | Dudoso | Consulta `GET /relays/{clave}` durante un plazo corto; solo si responde «rechazado» o «no existe y ya ha caducado» sale por el bot |
-| El servicio no recibe respuesta de Telegram, o error 5xx | Dudoso | **No se publica otra vez.** Se avisa al dueño con el enlace del mensaje |
-| Llega sin iconos | Sí | Se da por publicado y se avisa |
+### Anular antes de usar el bot
 
-El caso dudoso se trata como hoy en `send_deal_post`: se da por enviado, porque es preferible una publicación de menos que dos
-iguales. Mejora posible: que el servicio lea los últimos mensajes del canal principal para confirmarlo, lo que exige ampliar su
-permiso de lectura a ese canal. Tras un `FloodWait`, el servicio no intenta nada hasta que venza y todo sale por el bot.
+Desde `llamando`, la API repite la anulación durante un plazo corto y decide solo con la respuesta:
+
+| Respuesta | Encargo |
+|---|---|
+| `anulado` o `rechazado`, de la misma base de datos | `por_bot` |
+| `enviado` | `enviado`, con su `message_id` |
+| `reservado` | Se está enviando: se vuelve a preguntar; al acabar el plazo, `dudoso` |
+| `dudoso`, otra base de datos o sin respuesta | `dudoso` |
+
+`dudoso` **no se publica otra vez**: se avisa al dueño, que mira el canal y lo cierra a mano como publicado o como no publicado. Es
+preferible una publicación de menos que dos iguales, como ya hace `send_deal_post`.
+
+### Una clave por publicación
+
+- **Programaciones**: el id de la programación.
+- **Panel**: la genera el navegador al abrir el formulario y la conserva hasta un resultado final. Un doble clic, un reintento tras un error o
+  recargar la página envían la misma. La API la exige y la guarda con restricción única.
+- **Dos claves para lo mismo** (dos pestañas, o panel y programación a la vez): índice único parcial por canal y chollo, o por canal y
+  huella del texto si no hay chollo, sobre los encargos sin terminar, `dudoso` incluido. La segunda recibe un 409 con el estado de la primera.
+- **Volver a publicar** un chollo ya `enviado` es legítimo, pero si salió hace poco el servidor lo rechaza salvo confirmación
+  expresa («Ya se publicó hace 2 minutos. ¿Publicarlo otra vez?»). Así, un reintento con clave nueva tampoco duplica sin querer.
+
+### Casos de fallo
+
+| Situación | Qué se hace |
+|---|---|
+| Interruptor o servicio apagado antes de llamar; el post no llegó al chat de admin, o no se sabe | Bot, sin animación |
+| Telegram lo rechaza (4xx), sesión revocada, cuenta limitada, `FloodWait`, petición caducada | El servicio guarda `rechazado`: bot, y aviso a operaciones |
+| La petición caduca justo cuando el servicio la recibe | Reserva y anulación compiten por la misma clave: gana una y la otra ve su resultado |
+| Conexión rechazada, corte o tiempo agotado tras `llamando`, en la primera llamada o en otra | Anular; sin respuesta clara, `dudoso` |
+| El servicio envió, cayó antes de responder y volvió | Contesta `enviado` o `dudoso`; nunca bot |
+| Telegram no responde al servicio, o da 5xx | `dudoso` |
+| El proceso se repite cuando el bot ya publicó | Estado final: no se publica |
+| Llega sin iconos | Se da por publicado y se avisa |
+
+Tras un `FloodWait`, el servicio no intenta nada hasta que venza y contesta `rechazado`.
+
+**Requisito previo en el código actual**: `TelegramBot._send_photo` (foto original) envía por URL si el envío con archivo lanza una
+excepción, también un tiempo agotado en el que la foto pudo llegar. Ese camino puede duplicar por sí solo. El bot de respaldo
+tiene que distinguir la entrega dudosa ahí, como ya hace con la tarjeta, antes de activar la fase 2.
+
+**Tests que debe traer la fase 2**: un corte en cada paso del recorrido y su reinicio, anulación contra reserva simultáneas, doble clic, panel
+contra programación y base de datos del servicio vacía. En todos, como mucho una publicación en el canal.
 
 ### Riesgos que acepta el dueño
 

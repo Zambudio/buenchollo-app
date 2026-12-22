@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from telethon.tl import types
 
-YES, NO, PARTIAL, ABSENT = "sí", "no", "parcial", "el original no tenía"
+YES, NO, PARTIAL, ABSENT, UNKNOWN = "sí", "no", "parcial", "el original no tenía", "no se sabe"
 
 _LINKS = (types.MessageEntityTextUrl, types.MessageEntityUrl)
 _STYLES = (
@@ -22,14 +22,18 @@ class Report:
     links: str
     photo: str
     buttons: str
-    shows_sender: bool
+    sender: str
+
+    @property
+    def content_kept(self) -> bool:
+        """Los botones no cuentan: los posts de hoy no llevan."""
+        kept = (self.text, self.custom_emoji, self.formatting, self.links, self.photo)
+        return self.custom_emoji == YES and all(k in (YES, ABSENT) for k in kept)
 
     @property
     def usable(self) -> bool:
-        """Sirve para publicar: todo igual, sin remitente. Los botones no cuentan
-        porque los posts de hoy no llevan."""
-        kept = (self.text, self.custom_emoji, self.formatting, self.links, self.photo)
-        return self.custom_emoji == YES and all(k in (YES, ABSENT) for k in kept) and not self.shows_sender
+        """Sirve para publicar: todo igual y seguro que sin remitente."""
+        return self.content_kept and self.sender == NO
 
 
 def custom_emoji(message: types.Message) -> set[tuple]:
@@ -75,11 +79,21 @@ def _kept(original: Collection, result: Collection, *, count: bool = False) -> s
     return f"{PARTIAL} ({kept} de {len(original)})" if count else PARTIAL
 
 
-def _shows_sender(message: types.Message) -> bool:
+def _sender(message: types.Message) -> str:
+    """¿Se ve quién lo envía? Solo es un «no» en un canal y sin rastro de autor;
+    lo que no se puede asegurar es «no se sabe»."""
     header = message.fwd_from
-    # `saved_from_*` es la referencia interna de Mensajes guardados, no una cita.
-    quoted = header is not None and bool(header.from_id or header.from_name or header.post_author)
-    return quoted or bool(message.post_author or message.via_bot_id)
+    quoted = header is not None and (
+        header.from_id or header.from_name or header.post_author or header.saved_from_id or header.saved_from_name
+    )
+    author = message.from_id if message.from_id != message.peer_id else None
+    if (
+        quoted or author or message.post_author or message.via_bot_id
+        or message.via_business_bot_id or message.guestchat_via_from
+    ):
+        return YES
+    in_channel = bool(message.post) and isinstance(message.peer_id, types.PeerChannel)
+    return NO if in_channel and header is None else UNKNOWN
 
 
 def compare(original: types.Message, result: types.Message) -> Report:
@@ -90,5 +104,5 @@ def compare(original: types.Message, result: types.Message) -> Report:
         links=_kept(_links(original), _links(result), count=True),
         photo=_kept(_has_photo(original), _has_photo(result)),
         buttons=_kept(_buttons(original), _buttons(result), count=True),
-        shows_sender=_shows_sender(result),
+        sender=_sender(result),
     )

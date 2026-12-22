@@ -7,7 +7,7 @@ from telethon.tl import types
 from telethon.tl.functions import channels, messages
 
 from mensajero import gateway as gateway_module
-from mensajero.gateway import Forbidden, Gateway, Rejected, UnknownDelivery, WaitRequired
+from mensajero.gateway import AccountLimited, Forbidden, Gateway, Rejected, UnknownDelivery, WaitRequired
 from mensajero.terminal import UserError
 from tests.fakes import SOURCE_ID, SOURCE_LINK, TEST_ID, TEST_LINK, FakeTelegram, channel, post
 
@@ -82,6 +82,41 @@ def test_public_channel_and_source_are_not_valid_targets():
         asyncio.run(opened(telegram, SOURCE_LINK))
 
 
+@pytest.mark.parametrize("flags", [
+    {"broadcast": False, "megagroup": True},
+    {"broadcast": False, "gigagroup": True},
+    {"broadcast": True, "megagroup": True},
+    {"broadcast": True, "monoforum": True},
+    {"broadcast": False},
+])
+def test_only_a_channel_is_a_valid_target(flags):
+    telegram = FakeTelegram()
+    telegram.chats["prueba"] = channel(TEST_ID, **flags)
+    with pytest.raises(UserError, match="no un grupo"):
+        asyncio.run(opened(telegram))
+
+
+def test_source_can_be_a_group():
+    telegram = FakeTelegram()
+    telegram.chats["origen"] = channel(SOURCE_ID, broadcast=False, megagroup=True)
+    asyncio.run(opened(telegram))
+
+
+def test_link_must_belong_to_the_source():
+    telegram = FakeTelegram()
+    telegram.chats["origen"] = channel(SOURCE_ID, "admin_chat")
+
+    async def go():
+        gateway = await opened(telegram)
+        for chat in (None, str(SOURCE_ID), "admin_chat", "ADMIN_chat"):
+            gateway.require_source(chat)
+        for chat in (str(TEST_ID), "buenchollotech", "1"):
+            with pytest.raises(UserError, match="otro chat"):
+                gateway.require_source(chat)
+
+    asyncio.run(go())
+
+
 def test_never_joins_a_chat():
     telegram = FakeTelegram()
     telegram.chats["prueba"] = types.ChatInvite("Chat", types.PhotoEmpty(1), 3, 0)
@@ -137,6 +172,10 @@ def test_chats_cannot_be_changed_once_set():
 @pytest.mark.parametrize("error, expected", [
     (errors.FloodWaitError(None, 42), WaitRequired),
     (errors.SlowModeWaitError(None, 42), WaitRequired),
+    (errors.PeerFloodError(None), AccountLimited),
+    (errors.UserRestrictedError(None), AccountLimited),
+    (errors.AuthKeyUnregisteredError(None), AccountLimited),
+    (errors.FloodError(None, "FLOOD"), AccountLimited),
     (errors.ChatForwardsRestrictedError(None), Rejected),
     (errors.ChatWriteForbiddenError(None), Rejected),
     (errors.ServerError(None, "INTERNAL"), UnknownDelivery),

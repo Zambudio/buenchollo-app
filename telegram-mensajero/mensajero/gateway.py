@@ -19,6 +19,10 @@ MAIN_CHANNEL = "buenchollotech"
 _INVITE = re.compile(r"(?:https?://)?t\.me/(?:\+|joinchat/)([\w-]+)/?")
 _USERNAME = re.compile(r"(?:@|(?:https?://)?t\.me/)([A-Za-z]\w{3,31})/?")
 
+_ACCOUNT_ERRORS = (
+    errors.PeerFloodError, errors.UserRestrictedError, errors.FloodError, errors.UnauthorizedError, errors.AuthKeyError,
+)
+
 Peer = types.InputPeerSelf | types.InputPeerChannel
 
 
@@ -34,6 +38,10 @@ class WaitRequired(Exception):
 
 class Rejected(Exception):
     """Telegram ha dicho que no: es seguro que no se ha enviado."""
+
+
+class AccountLimited(Exception):
+    """Telegram ha limitado o cerrado la cuenta: seguir la perjudicaría."""
 
 
 class UnknownDelivery(Exception):
@@ -57,6 +65,7 @@ class Gateway:
     def __init__(self, invoke: Callable[[Any], Awaitable[Any]]) -> None:
         self._invoke = invoke
         self._source: types.InputPeerChannel | None = None
+        self._source_names: set[str] = set()
         self._target: Peer | None = None
         # Mensajes creados aquí: los únicos que se leen fuera del origen.
         self._own_ids: set[int] = set()
@@ -68,6 +77,13 @@ class Gateway:
             raise Forbidden("El origen ya está fijado")
         chat = await self._resolve(reference)
         self._source = types.InputPeerChannel(chat.id, chat.access_hash)
+        self._source_names = {str(chat.id), *_usernames(chat)}
+
+    def require_source(self, chat: str | None) -> None:
+        """`chat`: el que figura en el enlace de un mensaje (None si solo se dio
+        el número). En otro chat, ese número sería un mensaje distinto."""
+        if chat is not None and chat.lower() not in self._source_names:
+            raise UserError("El enlace del mensaje es de otro chat, no del chat de origen.")
 
     async def open_target(self, reference: str | None) -> None:
         """Mensajes guardados (None) o un canal privado de prueba. Un chat con
@@ -84,6 +100,9 @@ class Gateway:
             raise UserError("Ese es el canal principal: la prueba nunca escribe en él.")
         if names:
             raise UserError("El destino de prueba tiene que ser un canal privado, sin nombre público.")
+        # En un grupo se vería quién lo envía: el resultado no valdría para un canal.
+        if not chat.broadcast or chat.megagroup or chat.gigagroup or chat.monoforum:
+            raise UserError("El destino de prueba tiene que ser un canal, no un grupo.")
         if self._source is not None and chat.id == self._source.channel_id:
             raise UserError("El destino de prueba no puede ser el chat de origen.")
         self._target = types.InputPeerChannel(chat.id, chat.access_hash)
@@ -161,6 +180,8 @@ class Gateway:
             result = await self._timed(request)
         except errors.RPCError as exc:
             _raise_if_wait(exc)
+            if isinstance(exc, _ACCOUNT_ERRORS):
+                raise AccountLimited(type(exc).__name__) from None
             # 4xx es un rechazo; con un 5xx Telegram pudo procesarlo antes de fallar.
             if 400 <= abs(exc.code or 0) < 500:
                 raise Rejected(type(exc).__name__) from None

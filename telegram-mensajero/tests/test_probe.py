@@ -3,11 +3,11 @@ import asyncio
 
 import pytest
 from telethon import errors
-from telethon.tl.functions import messages
+from telethon.tl.functions import channels, messages
 
 from mensajero import probe as probe_module
-from mensajero.gateway import Gateway, WaitRequired
-from mensajero.probe import OK, UNKNOWN, WAIT, message_id, probe
+from mensajero.gateway import AccountLimited, Gateway, WaitRequired
+from mensajero.probe import OK, UNKNOWN, UNVERIFIED, WAIT, message_link, probe
 from mensajero.terminal import UserError
 from tests.fakes import SOURCE_LINK, TEST_LINK, FakeTelegram, post
 
@@ -76,15 +76,57 @@ def test_saved_messages_warns_about_false_positive(capsys):
     assert "Premium: no" in out and "repite la prueba en un canal privado" in out
 
 
-@pytest.mark.parametrize("value", ["45", "https://t.me/c/123/45", "t.me/c/123/6/45", "https://t.me/c/123/45?single"])
-def test_message_id(value):
-    assert message_id(value) == 45
+def test_saved_messages_never_decides(capsys):
+    assert run(FakeTelegram(), send=True, target=None) == OK
+    out = capsys.readouterr().out
+    assert "Muestra remitente: no se sabe" in out and "Muestra remitente: no\n" not in out
+    assert "Sirve para publicar: sin decidir" in out
 
 
-@pytest.mark.parametrize("value", ["", "0", "-4", "hola", "https://example.com/45"])
-def test_bad_message_id(value):
+@pytest.mark.parametrize("error, detail", [
+    (ConnectionError(), "No hay conexión"), (errors.FloodWaitError(None, 90), "90 segundos"), (ValueError("x"), "ValueError"),
+])
+def test_says_it_was_sent_when_it_cannot_be_read(error, detail, capsys):
+    telegram = FakeTelegram()
+
+    async def invoke(request):
+        if telegram.sent and isinstance(request, channels.GetMessagesRequest):
+            raise error
+        return await telegram(request)
+
+    assert run(invoke, send=True) == UNVERIFIED
+    out = capsys.readouterr().out
+    assert "Enviado, pero no se ha podido comprobar" in out and detail in out
+    assert len(telegram.writes) == 1
+
+
+def test_account_limit_stops_the_probe():
+    telegram = FakeTelegram()
+    telegram.fail[messages.ForwardMessagesRequest] = errors.PeerFloodError(None)
+    with pytest.raises(AccountLimited):
+        run(telegram, send=True)
+    assert len(telegram.writes) == 1
+
+
+@pytest.mark.parametrize("value, expected", [
+    ("45", (None, 45)),
+    ("https://t.me/c/123/45", ("123", 45)),
+    ("t.me/c/123/6/45", ("123", 45)),
+    ("https://t.me/c/123/45?single", ("123", 45)),
+    ("https://t.me/c/123/45?thread=6", ("123", 45)),
+    ("https://t.me/admin_chat/45", ("admin_chat", 45)),
+])
+def test_message_link(value, expected):
+    assert message_link(value) == expected
+
+
+@pytest.mark.parametrize("value", [
+    "", "0", "-4", "hola", "https://example.com/45", "https://t.me/c/45", "https://t.me/+abcdef/45",
+    "https://t.me/admin_chat/45?comment=7",
+])
+def test_bad_message_link(value):
     with pytest.raises(argparse.ArgumentTypeError):
-        message_id(value)
+        message_link(value)
 
 
 def test_main_hides_error_details(monkeypatch, capsys):
