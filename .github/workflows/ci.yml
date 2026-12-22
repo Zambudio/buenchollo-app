@@ -249,7 +249,10 @@ jobs:
       - name: pip-audit (backend deps)
         # --strict: falla si encuentra CUALQUIER vulnerabilidad. Si en el
         # futuro se acepta una excepción documentada, usar --ignore-vuln <ID>.
-        run: pip-audit -r buenchollo-api/requirements.txt --strict
+        # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940, moderada): Pillow 13.0.0, sin versión
+        # corregida. Solo afecta a ImageMath, que no usan ni la API ni sus dependencias.
+        # Revisar el 2027-01-15, o antes si Pillow publica la corrección (TD-76).
+        run: pip-audit -r buenchollo-api/requirements.txt --strict --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
       # ── Node: npm audit sobre deps de producción ──────────────────────────
       - name: Setup Node 20
