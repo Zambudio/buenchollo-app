@@ -1,5 +1,7 @@
 """Emparejado de productos con Amazon, categorías y poda de productos retirados."""
 
+import pytest
+
 from app.modules.blog_autopublish.domain.article import BulletList, Paragraph, Table, parse_article, plain
 from app.modules.blog_autopublish.domain.matching import (
     article_topic,
@@ -299,3 +301,28 @@ def test_un_producto_que_dice_con_que_es_compatible_sigue_valiendo():
         ("X-Sense XS01-WX", "X-Sense Detector de Humo, Compatible con la Aplicación de X-Sense Home Security, XS01-WX"),
     ):
         assert best_candidates(name, [title]) == [0], title
+
+
+RAZER = "Razer Pro Click V2"
+# Título real de amazon.es (B0G5YGJG9L, 2026-12-22).
+RAZER_CASE = (
+    "OURHZTB Funda ergonómica para mouse inalámbrico Razer Pro Click V2, funda rígida de transporte de viaje, "
+    "funda protectora a prueba de golpes, bolsa de almacenamiento"
+)
+
+
+@pytest.mark.parametrize("case", [RAZER_CASE, "Geekria Estuche rígido para ratón Razer Pro Click V2"])
+def test_una_funda_para_el_modelo_nunca_es_la_coincidencia_exacta(case):
+    """Con palabras entre «para» y la marca la funda llega a la IA, pero no gana
+    por orden ni aunque sea la única."""
+    mouse = "Razer Pro Click V2 - Ratón inalámbrico ergonómico"
+    assert exact_name_match(RAZER, [case, mouse]) == 1
+    assert exact_name_match(RAZER, [case]) is None
+
+
+def test_lo_que_va_tras_el_modelo_no_quita_la_coincidencia_exacta():
+    assert exact_name_match(RAZER, ["Ratón Razer Pro Click V2 para oficina, compatible con Windows"]) == 0
+
+
+def test_la_raya_tambien_cierra_el_compatible_con():
+    assert title_names_model("X-Sense XS01-WX", "X-Sense Detector Compatible con la App – XS01-WX")

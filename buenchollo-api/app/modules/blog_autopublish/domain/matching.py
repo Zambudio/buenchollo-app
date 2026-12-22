@@ -21,7 +21,9 @@ def _token_set(text: str) -> set[str]:
 
 
 # «compatible con …» hasta el siguiente separador del título.
-_COMPATIBLE = re.compile(r"\bcompatib.*?(?=[|;,(]| - |$)", re.I)
+_COMPATIBLE = re.compile(r"\bcompatib.*?(?=[|;,(]| [-–—] |$)", re.I)
+# Desde aquí un modelo puede ser el de otro producto: «Funda para ratón Razer…».
+_FOR_OTHER = re.compile(r"\b(?:compatib|para\b|for\b).*", re.I | re.S)
 
 
 def title_names_model(name: str, title: str) -> bool:
@@ -57,7 +59,7 @@ _BUNDLE = re.compile(r"\+\s*(?:pack|kit|lote|\d)|\bpack de\b|\blote de\b|\bkit d
 
 
 def is_bundle_or_accessory(title: str) -> bool:
-    """Packs con accesorios, recambios o accesorios «compatibles con»."""
+    """Packs con accesorios, kits y recambios (no mira «compatible con»)."""
     return bool(_BUNDLE.search(title))
 
 
@@ -97,7 +99,8 @@ def exact_name_match(name: str, titles: list[str]) -> int | None:
     """Primer título que identifica el modelo sin ambigüedad: empieza por la
     marca y el código de modelo («Fellowes LX85 - …», sin «Slim», «Pro»…) o,
     en nombres con dos o más palabras de serie («Leitz IQ Home Office P4»),
-    contiene la marca y el modelo completo seguido."""
+    contiene la marca y el modelo completo seguido. Si van detrás de «para» o
+    «compatible con» no es exacto («Funda para ratón Razer…»): decide la IA."""
     wanted = _tokens(name)
     if not wanted:
         return None
@@ -119,7 +122,7 @@ def exact_name_match(name: str, titles: list[str]) -> int | None:
     if len(series) < 2:
         return None
     for index, title in enumerate(titles):
-        tokens = _tokens(title)
+        tokens = _tokens(_FOR_OTHER.sub("", title))
         if wanted[0] in tokens and not is_bundle_or_accessory(title) and any(
             tokens[i:i + size] == model and (i + size == len(tokens) or not _other_model(tokens[i + size], codes))
             for i in range(len(tokens) - size + 1)
