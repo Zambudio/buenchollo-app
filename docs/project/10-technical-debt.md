@@ -154,6 +154,14 @@
   medir allí tiempo y memoria con los dos modelos, y ejecutar `recut` en simulación, revisar y aplicar
   ([`BLOG-AUTOPUBLICADOR.md`](../guides/BLOG-AUTOPUBLICADOR.md)).
 
+## 🟢 Baja — descarte de libros en el publicador del blog (2026-12-22)
+
+- **TD-78 — Dos mejoras opcionales de la revisión de la PR #189.**
+  (a) Los nombres de grupo de `_NOT_A_DEVICE` (`amazon_catalog.py`) son textos de amazon.es en español. Los nueve se vieron en
+  búsquedas reales el 2026-12-22 (tabla en la PR), pero nada avisa si Amazon los cambia: ese contenido dejaría de descartarse.
+  (b) Un artículo sobre software o tarjetas regalo se quedaría en borrador, con aviso, porque sus productos se descartan. No
+  hay ninguno en la cola; falta decirlo en la guía.
+
 ## 🟠 Media — redes de afiliación (Awin / Tradedoubler, 2026-11-08)
 
 - **TD-46 — Integración Awin/Tradedoubler sin validar en vivo.** En producción desde
