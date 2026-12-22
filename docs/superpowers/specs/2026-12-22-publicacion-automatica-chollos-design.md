@@ -1,10 +1,92 @@
 # Publicación automática de chollos — diseño y plan
 
-- **Fecha**: 2026-12-22 · **Estado**: propuesto (fase 1; sin código todavía)
+- **Fecha**: 2026-12-22 · **Estado**: aprobado y desarrollado; pendiente de revisión y despliegue
 - **Rama**: `Zambudio/chollos-automaticos`, desde `develop` (`8eec7ff`)
 - **Se instala apagado.** Encenderlo es una acción aparte, desde el panel.
 
 En este documento **[V]** es un dato comprobado (código, API o consulta de solo lectura en producción, 2026-12-22), **[C]** un cálculo hecho con datos comprobados y **[S]** una suposición sin demostrar.
+
+## 0. Lo que cambió al aprobarlo y al desarrollarlo
+
+**Esta sección manda sobre el resto del documento.** Lo demás queda como se propuso.
+
+### Decisiones del dueño
+
+| Tema | Queda así |
+|---|---|
+| Enlace | `👉 Ver en Amazon` con la URL dentro, como Chollorreria, siempre con nuestro tag. WhatsApp, Facebook e Instagram, como hoy. Solo en lo automático |
+| Descuento | **Mínimo 20 %** (15 % si el precio anterior es ≥300 €) y **máximo 50 %**, este último incluido. Sustituye a § 5.5, puntos 3-5 |
+| Calidad | Lista de marcas revisada y editable en el panel, con destacadas (`*`) que puntúan más. Sustituye a § 5.5, punto 7 |
+| Ritmo | **15, 30 o 60 min.** 15 con ≥16 listos de ≥4 familias; 30 con ≥8 de ≥2; si no, 60. Para volver a subir hace falta un 25 % más. Los filtros no se relajan nunca |
+| Lo manual | Sigue igual y va a Admin. Cierra § 11 |
+| Iconos animados | Se pierden cuando publica el bot; aceptado para lo automático |
+
+### Decisiones menores del desarrollo
+
+1. **Filtros medidos**: se guarda cuántos productos descarta cada filtro y cuántos caen solo por ese. Se ve en el panel.
+2. **Colas de redes con `sending_at`**: tras una caída a mitad de envío, WhatsApp, Facebook e Instagram tampoco repiten.
+3. **Envío sin confirmar** (caída entre enviar y anotar): se da por publicado y no se reenvía. Si era manual, llega un aviso a Admin.
+4. **Lo automático solo sale con la tarjeta de precio**: el envío con foto original puede duplicarse si Telegram tarda.
+5. Editar a mano una programación automática la convierte en manual. Si ya se está enviando, la API responde 409.
+6. Una automática con más de 15 min de retraso vuelve a la cola.
+7. El precio anterior se comprueba también al publicar, no solo el actual.
+8. Pulsar «Prueba» otra vez pide otra tanda de 10.
+9. Un título sin traducir (francés, italiano o alemán) se descarta. Salió en la muestra real.
+10. Si la IA no da una categoría válida se usa la de la búsqueda, en vez de descartar.
+
+### Qué cambia para lo manual
+
+Solo en caso de avería: un error pasajero de Amazon se reintenta hasta 30 min en vez de fallar, y tras una caída a mitad de envío no se repite el mensaje.
+
+### Muestra real (2026-12-22, 21:23; solo lectura)
+
+73 llamadas a Amazon, sin ningún 429. **643 productos vistos, 164 pasan, 135 distintos** tras unir variantes. No incluye el cruce con lo ya publicado ni el historial de precios.
+
+| Filtro | Descarta | Solo por este |
+|---|---|---|
+| Marca no admitida | 306 | 71 |
+| Sin precio anterior | 190 | 97 |
+| Descuento insuficiente | 156 | 51 |
+| Descuento de más del 50 % | 44 | 13 |
+| Accesorio o recambio | 11 | 1 |
+| Sin stock | 9 | 0 |
+| Sin precio | 9 | 1 |
+| Título en otro idioma | 4 | 1 |
+
+El vendedor no aparece porque la búsqueda ya pide solo lo que envía Amazon. 28 candidatos, el mejor de cada búsqueda y como mucho tres por marca:
+
+| Producto | Marca | Precio | Antes | Dto. | Búsqueda |
+|---|---|---|---|---|---|
+| Amazon Echo Show 8 (última generación) | Amazon | 109,99 € | 219,99 € | 50,0 % | altavoz-wifi |
+| roborock Q10 S5+ Set Robot Aspirador y Fregasuelo 2 en 1 10000 Pa | roborock | 249,99 € | 439,99 € | 43,2 % | robot-aspirador |
+| Corsair MP600 Core XT 1TB M.2 PCIe Gen4 NVMe SSD | Corsair | 216,99 € | 389,99 € | 44,4 % | ssd |
+| Logitech G G305 Lightspeed Ratón Gaming Inalámbrico | Logitech G | 29,99 € | 59,99 € | 50,0 % | raton-gaming |
+| Amazon eero 6+ Router | eero | 179,99 € | 329,99 € | 45,5 % | mesh |
+| Corsair HS55 SURROUND Auriculares con Cable para Juegos | Corsair | 39,99 € | 68,99 € | 42,0 % | auriculares-gaming |
+| Logitech G G413 TKL SE Teclado Mecánico Gaming | Logitech G | 37,11 € | 69,99 € | 47,0 % | teclado-mecanico |
+| POCO C95 Pro, smartphone de 8+256 GB | Xiaomi | 209,99 € | 329,90 € | 36,3 % | smartphone |
+| Sony WH-CH730N Auriculares inalámbricos con cancelación de Ruido | Sony | 89,00 € | 149,99 € | 40,7 % | auriculares-anc |
+| SteelSeries Apex 3, Teclado RGB para gaming | SteelSeries | 42,59 € | 79,99 € | 46,8 % | teclado-gaming |
+| Ninja MAX PRO, Freidora de Aire sin Aceite 6,2L | Ninja | 89,00 € | 149,99 € | 40,7 % | freidora |
+| HP OmniBook 3 Ordenador Portátil 16" Ryzen 7 | HP | 759,00 € | 1099,00 € | 30,9 % | portatil |
+| HUAWEI WiFi BE3 Pro | HUAWEI | 54,99 € | 99,99 € | 45,0 % | router |
+| Logitech G Saitek Paquete de Equipo Pesado | Logitech G | 151,99 € | 249,99 € | 39,2 % | volante |
+| Hisense 65E7S, Hi-QLED Smart TV 65 Pulgadas | Hisense | 399,77 € | 579,00 € | 31,0 % | tv |
+| Sony BRAVIA Theatre Bar 5 Barra de Sonido 3.1 Canales HT-B500 | Sony | 259,00 € | 399,00 € | 35,1 % | barra-sonido |
+| Logitech Webcam C920S Pro HD | Logitech | 56,00 € | 99,99 € | 44,0 % | webcam |
+| Logitech Lift Ratón Ergonómico Vertical | Logitech | 39,99 € | 69,99 € | 42,9 % | raton-ergonomico |
+| Lenovo LOQ 24-10, Monitor Gaming FHD 23.8" (IPS) | Lenovo | 79,90 € | 119,99 € | 33,4 % | monitor-gaming |
+| Logitech MK540 Advanced Combo Teclado y Ratón Inalámbrico | Logitech | 34,99 € | 59,99 € | 41,7 % | pack-teclado |
+| Epson EcoTank ET-2955 Impresora de Depósito de Tinta | Epson | 239,99 € | 369,34 € | 35,0 % | impresora |
+| MSI mag 275UPDA E14 Monitor Gaming de 27" | MSI | 249,00 € | 352,99 € | 29,5 % | monitor-4k |
+| JBL Flip 7, Altavoz Bluetooth portátil inalámbrico Potente | JBL | 102,00 € | 149,99 € | 32,0 % | altavoz-bluetooth |
+| JBL Sense Lite, Auriculares Inalámbricos Abiertos True Wireless | JBL | 67,50 € | 99,99 € | 32,5 % | auriculares-deporte |
+| HyperX Quadcast 2 Frost | HyperX | 99,99 € | 149,99 € | 33,3 % | microfono |
+| Belkin BoostCharge Pro Cargador USB C GaN 70W 3 Puertos Kit de Adaptadores | Belkin | 27,99 € | 44,99 € | 37,8 % | cargador |
+| The Crew Motorfest (Nintendo Switch 2) | Ubisoft | 24,99 € | 49,99 € | 50,0 % | nintendo |
+| Thermalright TR Levita Vision 360 UB ARGB White | Thermalright | 133,57 € | 231,90 € | 42,4 % | refrigeracion |
+
+**135 es la reserva de una vuelta, no la oferta diaria.** Cuántos chollos nuevos aparecen al día se sabrá en los primeros días.
 
 ## 1. Qué se pide
 

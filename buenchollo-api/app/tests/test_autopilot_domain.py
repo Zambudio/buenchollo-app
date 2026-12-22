@@ -251,3 +251,30 @@ def test_la_rotacion_pasa_por_todas_las_busquedas_sin_repetir():
         batch, cursor = next_batch(cursor, 6)
         seen += [t.key for t in batch]
     assert len(set(seen)) == len(seen) == len(TARGETS) and cursor == 0
+
+
+# ── Ajustes sacados de la muestra real de Amazon ─────────────────────────────
+
+def test_un_titulo_sin_traducir_no_se_publica():
+    assert problems(offer(raw_title="Logitech Ergo M575S Souris trackball Sans Fil", brand="Logitech")) == [
+        R.FOREIGN_TITLE
+    ]
+
+
+@pytest.mark.parametrize("title", [
+    "Thermalright TR Peerless Assassin 120 Digital ARGB Black CPU Cooler",
+    "Logitech G G305 Lightspeed Ratón Gaming Inalámbrico",
+    "Assassin's Creed Black Flag Resynced Standard Edition (PS5)",
+])
+def test_los_nombres_en_ingles_si_valen(title):
+    assert not R.is_foreign(title)
+
+
+@pytest.mark.parametrize("brand", ["CMF BY NOTHING", "Royal Kludge", "RK ROYAL KLUDGE", "NOX XTREME PRODUCTS", "Imou"])
+def test_marcas_reconocidas_que_faltaban(brand):
+    assert BRANDS.accepts(brand)
+
+
+def test_un_titulo_cortado_dentro_de_un_parentesis_lo_cierra():
+    raw = "The Crew Motorfest (Nintendo Switch 2, código de descarga)"
+    assert display_title(raw) == "The Crew Motorfest (Nintendo Switch 2)"

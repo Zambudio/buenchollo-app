@@ -60,6 +60,8 @@ def display_title(raw: str) -> str:
         title = candidate
     if len(title) > MAX_TITLE:
         title = title[: MAX_TITLE - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    elif title.count("(") > title.count(")"):
+        title += ")"  # el corte cayó dentro de un paréntesis: «Juego (Switch 2, código)»
     return title
 
 

@@ -28,6 +28,7 @@ INFLATED = "referencia_inflada"
 NOT_BEST_PRICE = "no_mejora_historial"
 UNKNOWN_BRAND = "marca_no_admitida"
 ACCESSORY = "accesorio_o_recambio"
+FOREIGN_TITLE = "titulo_en_otro_idioma"
 ENDS_SOON = "termina_pronto"
 REPEATED = "repetido"  # ya programado o publicado hace poco
 
@@ -111,6 +112,18 @@ _ACCESSORY_START = re.compile(
 _COMPATIBLE = re.compile(r"\b(?:compatible con|compatibles con|repuesto para|recambio para|funda para|accesorios? para)\b")
 
 
+# Fichas de otro Amazon sin traducir. El inglés no cuenta: abunda en nombres de producto.
+_FOREIGN = re.compile(
+    r"\b(?:sans fil|souris|clavier|ecran|casque|ecouteurs|avec|senza fili|tastiera|cuffie|"
+    r"kabellos\w*|tastatur|kopfhorer|maus|fur)\b"
+)
+
+
+def is_foreign(raw_title: str) -> bool:
+    plain = "".join(c for c in unicodedata.normalize("NFKD", raw_title.lower()) if not unicodedata.combining(c))
+    return bool(_FOREIGN.search(plain))
+
+
 def is_accessory(raw_title: str) -> bool:
     plain = "".join(c for c in unicodedata.normalize("NFKD", raw_title.lower()) if not unicodedata.combining(c))
     head = re.split(r",\s|\s-\s|\|", plain)[0]
@@ -161,6 +174,8 @@ def problems_of(
         problems.append(UNKNOWN_BRAND)
     if not target.accessory and is_accessory(offer.raw_title):
         problems.append(ACCESSORY)
+    if is_foreign(offer.raw_title):
+        problems.append(FOREIGN_TITLE)
     return problems
 
 

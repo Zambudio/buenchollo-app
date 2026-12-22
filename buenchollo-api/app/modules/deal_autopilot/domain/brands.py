@@ -16,16 +16,16 @@ DEFAULT_BRANDS: tuple[str, ...] = tuple(
         # Audio
         "Sony*, Bose*, JBL*, Sennheiser*, Beats*, Bowers & Wilkins*, Marshall*, Apple*, Samsung*, Edifier, Soundcore, "
         "Anker*, Jabra*, Technics*, Audio-Technica*, beyerdynamic*, AKG*, Philips, Denon*, Yamaha*, Harman Kardon*, "
-        "Bang & Olufsen*, Klipsch*, Sonos*, Ultimate Ears*, Skullcandy, Nothing*, Shokz*, SoundPEATS, 1MORE, Creative, "
+        "Bang & Olufsen*, Klipsch*, Sonos*, Ultimate Ears*, Skullcandy, Nothing*, CMF, CMF BY NOTHING, Shokz*, SoundPEATS, 1MORE, Creative, "
         "Marley, JVC, Panasonic, Pioneer DJ, Hercules, Numark, PreSonus, Shure*, RØDE*, Blue, Elgato*, HyperX*, "
         "Focal*, Final Audio, EPOS*, Vieta Pro, Energy Sistem, ULTIMEA, Pioneer, Onkyo, Polk Audio*, Fender, Tribit",
         # Periféricos y gaming
         "Logitech*, Logitech G*, Razer*, Corsair*, SteelSeries*, ASUS*, ROG*, MSI*, Trust, GXTrust, Trust Gaming, "
-        "Keychron*, Cherry*, Glorious*, Redragon, Mars Gaming, The G-Lab, Epomaker, Akko, MonsGeek, YUNZII, Turtle Beach, "
+        "Keychron*, Cherry*, Glorious*, Redragon, Mars Gaming, The G-Lab, Epomaker, Akko, MonsGeek, YUNZII, Royal Kludge, RK ROYAL KLUDGE, Turtle Beach, "
         "Thrustmaster*, GameSir, 8BitDo*, PowerA, Power A, Nacon, Hori, Nintendo*, PlayStation*, Xbox*, Microsoft*, "
         "SCUF*, Backbone*, Electronic Arts, Square Enix, Ubisoft, SEGA, Capcom, Bandai Namco, Bandai, Warner Bros, "
         "Warner Bros. Games, Konami, Bethesda, Activision, 2K Games, Rockstar Games*, Fanatec*, Wacom*, XP-PEN, HUION, "
-        "OBSBOT*, Insta360*, Newskill, Rapoo, Atari, Meta*, Meta Quest*, Valve*, Secretlab*, Noblechairs*, Lian Li*",
+        "OBSBOT*, Insta360*, Newskill, Nox, NOX XTREME PRODUCTS, Rapoo, Atari, Meta*, Meta Quest*, Valve*, Secretlab*, Noblechairs*, Lian Li*",
         # Informática y componentes
         "HP*, Lenovo*, Dell*, Alienware*, Acer*, LG*, AOC*, BenQ*, ViewSonic*, iiyama, Gigabyte*, Gigabyte Technology*, "
         "AORUS*, HUAWEI*, Xiaomi*, Honor*, GMKtec, GEEKOM, Beelink, MINISFORUM, Intel*, AMD*, NVIDIA*, ASRock, "
@@ -43,7 +43,7 @@ DEFAULT_BRANDS: tuple[str, ...] = tuple(
         # Televisión, foto y casa
         "Hisense*, Sharp, Toshiba TV, Amazon*, Echo*, Ring*, Blink*, Roku*, NVIDIA SHIELD*, XGIMI*, Nebula*, "
         "Epson Home*, DJI*, GoPro*, Nikon*, Fujifilm*, Olympus*, OM SYSTEM*, SIGMA*, Tamron*, Manfrotto*, NEEWER, "
-        "Reolink, EZVIZ, eufy*, eufy Security*, Arlo*, Netatmo*, SwitchBot, Aqara*, Shelly*, SONOFF, meross, "
+        "Reolink, EZVIZ, Imou, eufy*, eufy Security*, Arlo*, Netatmo*, SwitchBot, Aqara*, Shelly*, SONOFF, meross, "
         "Philips Hue*, Hue*, Nanoleaf*, Govee, WiZ, Bosch*, SIEMENS*, Balay, AEG*, Electrolux*, Whirlpool, Candy, "
         "Haier, Beko, Miele*, roborock*, dreame*, ECOVACS*, iRobot*, Roomba*, Dyson*, Shark*, Ninja*, Cosori*, "
         "Instant Pot*, De'Longhi*, KRUPS*, Philips*, Nespresso*, Dolce Gusto, SMEG*, KitchenAid*, Moulinex, Tefal*, "

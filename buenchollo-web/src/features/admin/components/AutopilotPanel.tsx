@@ -41,6 +41,7 @@ const FILTER_LABELS: Record<string, string> = {
   no_mejora_historial: "Ha estado más barato",
   marca_no_admitida: "Marca no admitida",
   accesorio_o_recambio: "Accesorio o recambio",
+  titulo_en_otro_idioma: "Título en otro idioma",
   termina_pronto: "Termina en menos de 2 horas",
   repetido: "Ya publicado o programado",
 };
