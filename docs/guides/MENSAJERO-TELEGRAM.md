@@ -26,8 +26,11 @@ Diseño y siguientes pasos: [`2026-12-22-mensajero-telegram-design.md`](../super
 
 ## 2. Preparar la herramienta (una vez)
 
-La herramienta va en una **carpeta nueva de tu PC**, `C:\Users\<tu usuario>\mensajero-telegram`. No uses ni cambies nada en
-`Z:\IA\02_Proyectos`: la copia del proyecto que hay ahí es la que ejecuta la web en producción.
+La herramienta va en una **carpeta propia**, `Z:\IA\02_Proyectos\WEB-Buenchollo\mensajero-telegram`. No uses ni cambies la que está al
+lado, `BuenCholloTech`: es la copia que ejecuta la web en producción. Necesitas tener conectada la unidad `Z:` (el NAS).
+
+**Solo el archivo de sesión queda fuera de `Z:`**, en una carpeta de tu usuario de Windows que la herramienta crea sola: da acceso a tu
+cuenta, y en el NAS quedaría al alcance de otros equipos y usuarios y de sus copias.
 
 **2.1. Comprueba que tienes Git y Python.** Cada comando debe responder con un número de versión; Python, 3.11 o posterior:
 
@@ -43,19 +46,19 @@ winget install --id Git.Git -e
 winget install --id Python.Python.3.13 -e
 ```
 
-**2.2. Descarga la herramienta.** Tarda menos de un minuto y no pide usuario ni contraseña:
+**2.2. Descarga la herramienta.** Puede tardar unos minutos, porque escribe en el NAS, y no pide usuario ni contraseña:
 
 ```powershell
-git clone --depth 1 --branch Zambudio/mensajero-telegram https://github.com/Zambudio/buenchollo-app.git "$HOME\mensajero-telegram"
+git clone --depth 1 --branch Zambudio/mensajero-telegram https://github.com/Zambudio/buenchollo-app.git "Z:\IA\02_Proyectos\WEB-Buenchollo\mensajero-telegram"
 ```
 
 Si dice `Remote branch ... not found`, la rama ya se ha integrado: repite el comando con `develop` en lugar de
 `Zambudio/mensajero-telegram`. Si dice `already exists and is not an empty directory`, ya la tenías descargada: sigue con el 2.3.
 
-**2.3. Entra en la carpeta e instala lo necesario:**
+**2.3. Entra en la carpeta e instala lo necesario** (también tarda un poco):
 
 ```powershell
-cd "$HOME\mensajero-telegram\telegram-mensajero"
+cd "Z:\IA\02_Proyectos\WEB-Buenchollo\mensajero-telegram\telegram-mensajero"
 py -m venv .venv
 .\.venv\Scripts\python -m pip install --require-hashes -r requirements.txt
 ```
@@ -63,7 +66,7 @@ py -m venv .venv
 Está listo cuando aparece `Successfully installed ... telethon-1.46.0`. El aviso sobre una versión nueva de `pip` no importa.
 
 > **Cada vez que abras una ventana nueva de PowerShell**, vuelve primero a la carpeta:
-> `cd "$HOME\mensajero-telegram\telegram-mensajero"`. Si un comando dice que no encuentra `.\.venv\Scripts\python`, es que falta este paso.
+> `cd "Z:\IA\02_Proyectos\WEB-Buenchollo\mensajero-telegram\telegram-mensajero"`. Si un comando dice que no encuentra `.\.venv\Scripts\python`, es que falta este paso.
 
 ## 3. Iniciar sesión (una vez)
 
@@ -127,7 +130,7 @@ PowerShell guarda en su historial los comandos que escribes, también los valore
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | Los de my.telegram.org |
 | `MENSAJERO_ORIGEN` | Enlace de invitación (o @nombre) del chat de admin |
 | `MENSAJERO_DESTINO_PRUEBA` | Enlace de invitación del canal privado de prueba |
-| `MENSAJERO_SESION` | Otra ruta para la sesión, terminada en `.session` y en una carpeta solo para ella |
+| `MENSAJERO_SESION` | Otra ruta para la sesión, terminada en `.session` y en una carpeta de este PC solo para ella, nunca en `Z:` |
 
 </details>
 
@@ -151,7 +154,7 @@ Hazlo si no vas a seguir, si pierdes el PC o ante cualquier duda:
 
 1. En Telegram: **Ajustes > Dispositivos > BuenCholloTech mensajero > Cerrar sesión**. Desde ese momento el archivo no sirve.
 2. Borra la carpeta `C:\Users\<tu usuario>\.buenchollo-mensajero`. Si ya no vas a usar la herramienta, borra también
-   `C:\Users\<tu usuario>\mensajero-telegram`.
+   `Z:\IA\02_Proyectos\WEB-Buenchollo\mensajero-telegram`.
 
 ## Qué puede hacer la herramienta con tu cuenta
 
