@@ -65,6 +65,8 @@ class ScheduledDeal(Base):
         nullable=False,
     )
     cancellation_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Cuándo se avisó al admin de que iba con retraso (overdue_watchdog).
+    overdue_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), default=lambda: datetime.now(timezone.utc)
     )

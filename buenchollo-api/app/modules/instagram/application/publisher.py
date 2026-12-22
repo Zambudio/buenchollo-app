@@ -1,4 +1,4 @@
-"""Job del scheduler (cada 2 min) que publica en el feed de Instagram la cola
+"""Job del scheduler (cada 5 min) que publica en el feed de Instagram la cola
 `instagram_posts` y mantiene vivo el token.
 
 Por cada publicación pendiente: crea el contenedor con la URL pública de la

@@ -1,5 +1,5 @@
 # PROJECT_STATUS — BuenCholloTech
-*Actualización de producción: 2026-12-07 — portadas del blog siempre fotográficas: sin foto, el publicador genera una con IA en el estilo de la casa y nunca usa SVG (#168, `develop`→`main` #169); 10 portadas de la cola del 8 al 21-dic rehechas. Anterior, 2026-12-07 — el publicador automático del blog monta listas (también anidadas), tablas, «Resumen rápido» y recuadro de veredicto (#164, `develop`→`main` #165). Anterior, 2026-12-07 — artículos del blog con listas, tablas responsivas, resumen rápido y veredicto, y canonical/og:url siempre absolutos (#160, `develop`→`main` #161); cola del blog programada del 15 al 21-dic. Anterior, 2026-12-07 — publicador automático del blog desde Drive (#155, `develop`→`main` #157, Alembic `20261207120000`). Anterior, 2026-12-06 — categorías en «pasillos» con portada persistente y fin de los tops (ADR-026, #144/#146), ordenadas por chollos activos (#147/#148) y menú lateral con el mismo orden (TD-71, #149-#151). Alembic `20261206120000`; `develop` y `main` alineados. Anterior, 2026-12-05 — cola del Canal de WhatsApp de más reciente a más antiguo, sin publicar lo que ya no está en oferta, y tope de 48 al día (PR #140). Anterior, 2026-12-04 — recorte con marco ajustable y aviso de duplicado según estado al autorrellenar (PR #136). Anterior, 2026-12-03 — fichas «Sin oferta» encontrables y borradores aparcados revisados a diario (ADR-017 § 8-9); hero visual en la portada desde el 2026-12-02. Alembic `20261203120000`; `develop` y `main` alineados. Anterior, 2026-11-26 — `main` con Facebook automático en la página «Buenchollo Tech» (ADR-025), Canal de WhatsApp automático (ADR-024), Instagram (ADR-022) e iconos de las cuatro redes en la web.*
+*Actualización de producción: 2026-12-13 — menos transferencia de Supabase (#176, squash `32ac6a8` en `main`): copia de la BD cada 3 días, colas de redes cada 5 min e imágenes en WebP. Anterior, 2026-12-10 — scheduler colgado por el driver de logs de Synology: logs `json-file`, cola de logs no bloqueante y vigilante de programaciones atrasadas (#175, squash `2255e70`, Alembic `20261210120000`). Anterior, 2026-12-09 — tarjeta de oferta de Telegram: se reintenta solo cuando es seguro que no llegó, con plazos totales reales, y sin duplicar posts (#173, squash `358d0ec` en `main`). Anterior, 2026-12-07 — portadas del blog siempre fotográficas: sin foto, el publicador genera una con IA en el estilo de la casa y nunca usa SVG (#168, `develop`→`main` #169); 10 portadas de la cola del 8 al 21-dic rehechas. Anterior, 2026-12-07 — el publicador automático del blog monta listas (también anidadas), tablas, «Resumen rápido» y recuadro de veredicto (#164, `develop`→`main` #165). Anterior, 2026-12-07 — artículos del blog con listas, tablas responsivas, resumen rápido y veredicto, y canonical/og:url siempre absolutos (#160, `develop`→`main` #161); cola del blog programada del 15 al 21-dic. Anterior, 2026-12-07 — publicador automático del blog desde Drive (#155, `develop`→`main` #157, Alembic `20261207120000`). Anterior, 2026-12-06 — categorías en «pasillos» con portada persistente y fin de los tops (ADR-026, #144/#146), ordenadas por chollos activos (#147/#148) y menú lateral con el mismo orden (TD-71, #149-#151). Alembic `20261206120000`; `develop` y `main` alineados. Anterior, 2026-12-05 — cola del Canal de WhatsApp de más reciente a más antiguo, sin publicar lo que ya no está en oferta, y tope de 48 al día (PR #140). Anterior, 2026-12-04 — recorte con marco ajustable y aviso de duplicado según estado al autorrellenar (PR #136). Anterior, 2026-12-03 — fichas «Sin oferta» encontrables y borradores aparcados revisados a diario (ADR-017 § 8-9); hero visual en la portada desde el 2026-12-02. Alembic `20261203120000`; `develop` y `main` alineados. Anterior, 2026-11-26 — `main` con Facebook automático en la página «Buenchollo Tech» (ADR-025), Canal de WhatsApp automático (ADR-024), Instagram (ADR-022) e iconos de las cuatro redes en la web.*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
@@ -15,6 +15,73 @@
   devolver a la cola borradores que nadie ha editado (lo demuestra el `xmin` de PostgreSQL), con copia verificada. El sustituto
   tiene que ser del mismo tipo de producto: una única categoría dominante en Amazon, o no hay sustituto (12 de 70 temas de la cola). Con menos de 2 válidos, el borrador conserva todo el texto y el aviso lo dice. Sin migraciones ni dependencias.
 - **Pendiente**: desplegar, y devolver a la cola los 29 borradores (prueba con uno primero). `gpt-4o` se apaga el 2027-01-14 (TD-75).
+
+## 2026-12-13 · Menos transferencia de Supabase (PR #176, desplegado)
+
+- **Síntoma**: aviso de Supabase; la organización (este proyecto y Chollorreria) superó los 5 GB del plan gratuito. La gracia acaba el **2027-01-12** y no se repite.
+- **Causas** (estimadas; tabla en [ADR-028](docs/adr/ADR-028-presupuesto-transferencia-supabase.md)): sobre todo Chollorreria, que leía su cola entera cada minuto; aquí, las imágenes PNG del blog y el `pg_dump` diario con los feeds de afiliación.
+- **Cambios**: copia cada 3 días sin `affiliate_feed_products`; colas de Instagram, Facebook y WhatsApp cada 5 min; imágenes en WebP con caché de un año; `scripts/optimize_storage_images.py` para las ya subidas. Chollorreria: su ADR-012.
+- **Sin coste**: no se contrata nada. Plan B si se repite: mover la base de datos al NAS (TD-74).
+- **Desplegado** (squash `32ac6a8` en `main`, CI completo y Workers Builds en verde; comprobado en solo lectura el 2026-12-13 a las 21:07 UTC):
+  - **NAS**: share en `32ac6a8` y reinicio de `buenchollo-api`, `buenchollo-scheduler` y `buenchollo-db-backup` a las 10:56 UTC. Sin migraciones: Alembic sigue en `20261210120000`. El md5 de los ficheros cambiados que se revisaron (scheduler, colas, publicador del blog y scripts) es igual al de `main`.
+  - **Salud**: `/health` 200 con `environment: production` y `/health/ready` 200. Desde el reinicio, ningún `ERROR` en la API ni en el scheduler, y las tres colas al día (17 posts en Instagram, 17 en Facebook y 16 en WhatsApp, todos publicados).
+  - **Copia**: `bct-prod-20261213T105646Z.dump` ocupa 4,0 MB, frente a 11,7 MB de la del día anterior; el servicio ya espera al ciclo de 3 días.
+  - **Imágenes**: los 8 avatares y 258 de las 269 del blog son WebP (las otras 11, JPEG). Originales en `buenchollo-api/backups/storage-originales-20261213/`.
+- **Pendiente**: comprobar en el panel de Supabase que el consumo baja de verdad (TD-74). Todavía no se ha medido.
+
+## 2026-12-10 · Scheduler colgado por el driver de logs de Synology (PR #175, desplegado)
+
+- **Síntoma**: desde las 11:00 UTC no salió ninguna publicación programada, sin ningún error. En `telegram_publications` no hay nada entre las 10:30 y las 14:00 UTC; desde entonces vuelven a salir.
+- **Causa raíz**: el driver de logs «db» de Synology Container Manager dejó de leer la salida del contenedor. El hilo que escribía un log se quedó bloqueado con el lock del handler y, con él, todo el scheduler, incluido el bucle de APScheduler. Las llamadas HTTP ya tenían timeout: no eran la causa.
+- **Arreglo**:
+  - **Logs `json-file`** con rotación (3 × 10 MB) en todos los servicios del compose. Se leen con `docker logs`; el visor de Container Manager ya no los muestra.
+  - **Cola de logs no bloqueante** (`core/logging.py`), también para uvicorn: si la salida se bloquea se pierden líneas (antes las INFO/DEBUG), pero no se para nada. Al recuperarse, un `warning` dice cuántas se descartaron. `apscheduler` pasa a `WARNING`.
+  - **`command_timeout` de 120 s** en asyncpg, para la API y los jobs.
+  - **Vigilante de programaciones atrasadas** (`overdue_watchdog.py`): corre en la API, no en el scheduler. Cada 5 min busca programaciones con más de 15 min de retraso y avisa una vez por cada una al chat privado `TELEGRAM_OPS_CHAT_ID`, nunca al canal Admin, que en producción es el público. Sin chat válido, el aviso queda como `warning` en el log de la API.
+- **Migración `20261210120000`**: columna `scheduled_deals.overdue_notified_at`, para que los dos workers de uvicorn no avisen dos veces.
+- **Desplegado** (squash `2255e70` en `main`, CI completo en verde; comprobado en solo lectura el 2026-12-13):
+  - Contenedores recreados el 2026-12-10 a las 19:04 UTC. Los seis (`api`, `scheduler`, `db-backup`, `rembg`, `whatsapp` y `cloudflared`) usan `json-file` con 3 × 10 MB.
+  - Copias de la BD de ese día, antes de recrear: `bct-prod-20261210T184507Z.dump` y `bct-prod-20261210T185824Z.dump`.
+  - Alembic en `20261210120000` (head), y el md5 de los ficheros revisados (logging, database, main, run_scheduler, vigilante y compose) igual al de `main`.
+  - El scheduler publica las programaciones con normalidad y ninguna ha hecho saltar el vigilante. `docker logs buenchollo-scheduler` ya responde: se cierra el pendiente del 2026-12-09.
+- **Pendiente**:
+  - **`TELEGRAM_OPS_CHAT_ID` no está configurada en producción**: los avisos de retraso quedan solo en el log de la API, que lo advierte al arrancar. Pasos en [`08-deployment.md`](docs/project/08-deployment.md#-variables-clave-del-env-del-nas).
+  - Latido del propio scheduler (TD-72) y plazos totales en las llamadas HTTP (TD-73).
+- **Docs**: [`08-deployment.md`](docs/project/08-deployment.md), [`04-configuration.md`](docs/project/04-configuration.md) y [`09-troubleshooting.md`](docs/project/09-troubleshooting.md#-el-scheduler-no-publica-las-programaciones).
+
+## 2026-12-09 · Tarjeta de oferta: reintentos sin duplicar posts (PR #173, desplegado)
+
+- **Síntoma**: de vez en cuando un chollo con rebaja salía en el canal con el formato antiguo: foto simple del producto y, en el texto, «💶 Precio: 24,85 € (antes 28,99 €)» y «💰 Ahorro: 4,14 € | -14 %». El 2026-12-09 le pasó a «Rii RT721S Teclado Inalámbrico con Panel Táctil» (20:00, programada); Pedro lo volvió a publicar desde el panel a las 20:13 y salió bien.
+- **Causa raíz** (logs de `buenchollo-scheduler`, hora UTC):
+  ```
+  19:00:10 ERROR   telegram_bot  Telegram sendPhoto (imagen generada) falló: ('Connection aborted.', ConnectionResetError(104, 'Connection reset by peer'))
+  19:00:10 WARNING deal_photo    Telegram rechazó la tarjeta (...ConnectionResetError...); se envía la foto original
+  ```
+  La tarjeta se generó bien; lo que falló fue la red al subirla. `send_deal_post` trataba cualquier fallo que no fuese un tiempo de lectura agotado como un rechazo de Telegram: pasaba a la foto original, que vuelve a poner las líneas de precio. La foto original salió 3 s después (19:00:13), así que un reintento lo habría resuelto. Descartado código viejo: el contenedor ejecutaba lo mismo que `main` (md5 de `deal_photo.py` y `telegram_bot.py`), y las tres rutas que publican chollos (programadas, panel y reactivación) pasan por `send_deal_post`.
+- **Frecuencia** (`telegram_publications` desde el 2026-11-24, cuando entró la tarjeta): 5 de 285 publicaciones con «Precio:». 4 tenían rebaja y son este fallo, ~1,5 %, una cada 2-3 días, todas programadas: 2026-12-02 22:00 (cable UGREEN USB C 60W, 6,59 €), 2026-12-05 16:00 (calefactor eléctrico 1500W, 47,02 €), 2026-12-06 15:00 (cámara instantánea HiMont para niños, 34,29 €) y 2026-12-09 20:00 (Rii RT721S, 24,85 €). La quinta (2026-12-03, Nilox, desde el panel) no tenía precio anterior: la foto original era lo esperado. Solo el caso del 9-dic tiene logs; los anteriores se perdieron al recrear los contenedores el 2026-12-07 (también pudo fallar la descarga de la foto).
+- **Arreglo** (PR #173, revisado y aprobado por Codex en `272258f`):
+  - `telegram_bot.send_photo_bytes` clasifica cada fallo en tres casos:
+    - **Reintento** (seguro que no llegó): `ConnectTimeout`, `NewConnectionError`, 429 con `retry_after` de hasta 10 s y, con `RESET_IS_RETRYABLE = True`, `ConnectionResetError`/`BrokenPipeError`.
+    - **Entrega dudosa** (se da por enviada, ni reintento ni foto original, para no duplicar el post): `ReadTimeout`, respuesta cortada, `RemoteDisconnected`, 5xx y cualquier error de transporte desconocido.
+    - **Rechazo** (foto original): 4xx y 429 largo.
+  - `deal_photo` reintenta hasta 2 veces el envío de la tarjeta y la descarga de la foto, con plazos totales reales: 30 s el envío y 15 s la descarga. Cada petición ajusta su timeout al tiempo que quede, con 5 s como mucho para conectar. El worker de programaciones es secuencial y no se atasca.
+  - Cada salida con la foto original deja un único `warning` («Post publicado con la foto original en vez de la tarjeta: <motivo>»); los pasos intermedios van como `info`.
+- **Decisiones**:
+  - Se probó un aviso al canal Admin al salir con la foto original y se **retiró**: en producción el canal Admin es el canal público de chollos (283 de las 287 publicaciones desde el 24-nov salen allí), así que el aviso lo verían los suscriptores. Queda solo el `warning` del log.
+  - `RESET_IS_RETRYABLE` se queda en **True** (decisión de Pedro): el fallo real era un reset, y tratarlo como dudoso habría dejado ese chollo sin publicar. Se cambia en un solo sitio (`telegram_bot.py`).
+  - Coste aceptado: un 5xx o un error de transporte desconocido ya no provocan la foto original. Si de verdad no llegó, el chollo no sale en ese momento y hay que publicarlo a mano, en vez de arriesgar un post duplicado. Afecta también al resumen semanal y a la copia de WhatsApp, que usan el mismo envío.
+- **Tests**: 131 en la selección ampliada: `test_deal_photo` 53, `test_telegram_bot_safety` 31, `test_weekly_digest` 28 y `test_scheduled_publication_worker` 19. Cubren la clasificación de cada fallo, la no duplicación con el cliente real, el interruptor en sus dos valores, el límite total de los plazos y el warning único. CI completo en verde.
+- **Docs**: [`TELEGRAM-TARJETA-OFERTA.md`](docs/guides/TELEGRAM-TARJETA-OFERTA.md) (reglas y diagnóstico), [ADR-021](docs/adr/ADR-021-tarjeta-oferta-telegram.md) (revisión del 2026-12-09), [`09-troubleshooting.md`](docs/project/09-troubleshooting.md) y [`11-current-state.md`](docs/project/11-current-state.md).
+- **Desplegado** (PR #173 fusionado en `main` con squash, `358d0ec`, CI en verde):
+  - **Share del NAS**: de `4b453b7` a `358d0ec` con `git pull --ff-only` desde el PC. El cambio local de `buenchollo-api/data/categories.json` (hashtags que escribe la API en producción) se conserva intacto.
+  - **Reinicio**: `docker restart buenchollo-api buenchollo-scheduler` el 2026-12-09 a las 22:23 UTC. Sin rebuild: no hay dependencias ni migraciones nuevas.
+  - **Verificado**:
+    - `buenchollo-api` healthy; `/health` 200 con `environment: production` y `/health/ready` 200.
+    - Alembic en `20261207120000` (head).
+    - Logs de la API sin errores.
+    - md5 de `deal_photo.py` y `telegram_bot.py` dentro del contenedor iguales a `358d0ec`, y los dos contenedores cargan el código nuevo (`CARD_SEND_BUDGET_SECONDS` 30, `RESET_IS_RETRYABLE` True).
+    - `buenchollo-scheduler` (sin healthcheck): running, sin reinicios ni OOM, con `python -m app.run_scheduler` activo desde las 22:23:13 UTC y consumiendo CPU.
+  - **Pendiente** (cerrado el 2026-12-10 con el cambio a `json-file`, #175): revisar los logs de arranque del scheduler. `docker logs buenchollo-scheduler` se cuelga, incluso con `--tail`, porque siguen bloqueadas varias lecturas de `docker logs` de la investigación de esa tarde (corren como root). Hay que pararlas con `ssh -t nas-zambu "sudo pkill -f 'docker logs'"` y volver a mirar los logs.
 
 ## 2026-12-07 · Portadas del blog siempre fotográficas (item 33, desplegado)
 

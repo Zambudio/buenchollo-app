@@ -15,7 +15,8 @@ Decisión y alternativas: [ADR-021](../adr/ADR-021-tarjeta-oferta-telegram.md).
 | Logos de tiendas | `buenchollo-api/app/assets/images/stores/<clave>.png` |
 | Tipografía | `buenchollo-api/app/assets/fonts/SpaceGrotesk-latin.woff2` |
 | Especificación y referencia visual | `_handoff/plantilla-telegram-oferta/` (raíz de WEB-Buenchollo) |
-| Tests | `app/tests/test_deal_card.py`, `test_deal_photo.py` |
+| Envío y clasificación de fallos (reintento, entrega dudosa, rechazo) | `buenchollo-api/app/modules/telegram/infrastructure/telegram_bot.py` |
+| Tests | `app/tests/test_deal_card.py`, `test_deal_photo.py`, `test_telegram_bot_safety.py` |
 
 ## Qué envíos la llevan
 
@@ -27,7 +28,53 @@ semanal tiene su propio collage (`weekly_collage.py`).
 
 Sin precio anterior, con anterior ≤ actual, si la foto no se descarga o no se lee, si falla
 la composición, si Telegram rechaza la tarjeta o con `DEAL_CARD_ENABLED=false`. Nunca
-bloquea una publicación. Los fallos se registran como `warning` en los logs de la API.
+bloquea una publicación.
+
+Reintentos (2026-12-09), en `deal_photo.py` y `telegram_bot.py`. Descarga y envío tienen
+cada uno un **plazo total real**: cada petición recibe ese plazo y ajusta su timeout
+(conexión + lectura) al tiempo que quede, y no se empieza un intento con menos de 2 s de
+margen. El worker de programaciones publica de uno en uno y no se queda atascado.
+
+- **Descarga de la foto**: plazo de 15 s; hasta 2 reintentos (1 s entre intentos); cada
+  petición, como mucho 5 s para conectar y 10 s de lectura. La descarga se abandona al
+  llegar al plazo aunque el servidor siga mandando datos.
+- **Envío de la tarjeta**: plazo de 30 s; cada petición, como mucho 5 s para conectar y
+  25 s de lectura. Según el fallo:
+  - **Seguro que no llegó** → se reintenta la tarjeta (hasta 2 veces, dentro del plazo):
+    no se pudo conectar (`ConnectTimeout`, DNS, conexión rechazada) y 429 con un
+    `retry_after` de hasta 10 s. La conexión reiniciada (`ConnectionResetError`) o rota
+    (`BrokenPipeError`), como el fallo real del 2026-12-09, también se reintenta:
+    `RESET_IS_RETRYABLE = True` en `telegram_bot.py`, único sitio donde se decide
+    (decisión de Pedro del 2026-12-09; con `False` pasaría a entrega dudosa y ese chollo
+    no se publicaría).
+  - **Entrega dudosa** → se da por enviada, sin reintento ni foto original, para no
+    duplicar el post: tiempo de lectura agotado, respuesta cortada, cierre sin respuesta,
+    5xx y cualquier error de transporte desconocido.
+  - **Rechazo explícito** → foto original: 4xx (p. ej. `PHOTO_INVALID_DIMENSIONS`), 429
+    con una espera de más de 10 s, reintentos agotados o plazo agotado.
+
+Cada post que **debía** llevar tarjeta (había rebaja) y sale con la foto original deja un
+único `warning` en el log («Post publicado con la foto original en vez de la tarjeta: …»)
+con el motivo; los pasos intermedios (reintentos, cada descarga fallida, foto rechazada o
+demasiado grande) van como `info`. No se avisa por Telegram: el canal Admin es el canal
+público de chollos (allí salen las publicaciones programadas), así que un aviso técnico lo
+verían los suscriptores. Se probó y se retiró en el mismo PR #173.
+
+### Diagnóstico: un chollo salió con el formato antiguo
+
+Formato antiguo = foto simple del producto y, en el texto, «💶 Precio … (antes …)» y
+«💰 Ahorro …». Si había rebaja, es que no salió la tarjeta:
+
+1. Logs del contenedor que publicó (`buenchollo-scheduler` para las programadas,
+   `buenchollo-api` para el panel), alrededor de la hora del post (están en UTC):
+   `Post publicado con la foto original en vez de la tarjeta: <motivo>` dice por qué.
+   Los `info` anteriores muestran los reintentos.
+2. Frecuencia, en la BD: publicaciones con `text ~ 'Precio:'` y `previous_price > price`
+   en `telegram_publications` (sin rebaja, la foto original es lo esperado).
+3. Para corregir el post, se vuelve a publicar desde el panel.
+
+Incidente que motivó los reintentos (2026-12-09): [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)
+(entrada del 2026-12-09).
 
 ## Texto del post: sin precio ni ahorro (2026-11-23)
 

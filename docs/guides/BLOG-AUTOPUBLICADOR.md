@@ -38,7 +38,7 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   añade.
 - **Productos**: búsqueda en Amazon (Creators API). Solo se acepta un anuncio cuyo título nombra la marca y el código
   de modelo, sin packs ni recambios, preferiblemente con stock. Si hay duda, decide la IA. Foto: la de Amazon, sin
-  fondo (rembg, modelo `isnet-general-use`), centrada en un lienzo PNG transparente de 600 × 600, igual para todas. Bajo la foto, la ficha «Producto manual» con el enlace
+  fondo (rembg, modelo `isnet-general-use`), centrada en un lienzo WebP transparente de 600 × 600, igual para todas. Bajo la foto, la ficha «Producto manual» con el enlace
   largo `https://www.amazon.es/dp/<ASIN>?tag=<tag>` y el botón «Ver en Amazon».
 - **Producto que no está en Amazon.es**: se busca un **sustituto** del mismo tipo y papel en la comparativa. La IA
   reescribe su sección (H4, análisis, ventajas y «a tener en cuenta») solo con datos de su ficha, y ajusta sus

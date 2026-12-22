@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -23,14 +23,20 @@
 ## 🔴 Alta — requieren al propietario (auditoría 2026-11-18)
 
 - **TD-52 — Copia de seguridad fuera del NAS.** El servicio `db-backup` hace un `pg_dump`
-  diario validado con 14 días de retención, pero en el propio NAS: si se pierde el NAS, se
+  validado cada 3 días con 30 días de retención, pero en el propio NAS: si se pierde el NAS, se
   pierden las copias y el `.env` (todas las credenciales). Decidir destino externo (Synology
   Hyper Backup de `buenchollo-api/backups/` y de una copia cifrada del `.env`) y, si se
-  quiere RPO menor de 24 h, un plan de Supabase con backups gestionados o PITR. Ver
+  quiere RPO menor de 3 días, un plan de Supabase con backups gestionados o PITR. Ver
   `docs/guides/BACKUP-RESTORE.md`.
 - **TD-53 — Alta en Google Search Console y Bing Webmaster Tools.** Verificar el dominio por
   DNS en Cloudflare, enviar `/sitemap.xml`, revisar el informe de páginas no indexadas tras
   el despliegue SEO y activar *Crawler Hints* (IndexNow). Ver `13-seo.md` § 5.
+
+- **TD-74 — Vigilar la transferencia de Supabase antes del 2027-01-12.** Ese día acaba el periodo
+  de gracia y no se repite. Mirar *Usage → Egress* en el panel de la organización unos días
+  después de las optimizaciones del 2026-12-13: con los dos proyectos debe quedar por debajo de
+  ~150 MB/día (5 GB al mes). Si no, siguiente paso acordado con el propietario: mover la base de
+  datos al NAS. Ver [ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md).
 
 ## 🟠 Media — auditoría técnica 2026-11-18 (pendiente)
 
@@ -260,6 +266,13 @@
   borrada de cuenta hablan con Supabase por REST/Admin API, no con la base configurada.
   En producción da igual, pero en local obliga a mantener el scheduler apagado (su
   limpieza borraría chollos de PRODUCCIÓN). Proponer: pasar la limpieza a SQLAlchemy.
+
+## 🟠 Media — scheduler colgado (incidente 2026-12-10)
+
+Arreglado en el PR #175 (desplegado el 2026-12-10): logs en `json-file` con rotación, logging por cola que no bloquea, `apscheduler` en `WARNING`, `command_timeout` de asyncpg y aviso de las programaciones con más de 15 min de retraso al chat privado `TELEGRAM_OPS_CHAT_ID`, nunca al canal Admin. A 2026-12-13 esa variable no está configurada en producción, así que el aviso queda solo en el log de la API ([pasos](08-deployment.md#-variables-clave-del-env-del-nas)). Queda:
+
+- **TD-72 — Sin vigilancia del scheduler en sí.** El aviso solo salta si hay programaciones pendientes: si el scheduler se para un día sin programaciones, nadie se entera (revisión de precios, colas de redes, resúmenes). Opción: latido del scheduler (fichero o fila en la BD) y `healthcheck` del contenedor o aviso desde la API si no avanza.
+- **TD-73 — Timeouts por lectura, no totales.** `requests` aplica el timeout a cada lectura: un servidor que manda datos muy despacio puede alargar una llamada (Amazon, descargas de imágenes) mucho más que el timeout nominal. Los clientes de supabase-py (portadas, blog) van con el timeout por defecto de su versión. Fijar plazos totales donde importe.
 
 ## 🟡 Baja — observabilidad y hardening de cuenta
 

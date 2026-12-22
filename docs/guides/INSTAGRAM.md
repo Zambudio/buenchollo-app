@@ -16,7 +16,7 @@ bajada de precio ni el resumen semanal (no pasan por la cola).
    (`app/core/events.py`). El suscriptor de Instagram (`application/subscriber.py`, conectado en
    `app/core/bootstrap.py`) comprueba el canal (`INSTAGRAM_CHANNELS`) y deja el post en `instagram_posts` (texto
    adaptado y JPEG). Nunca bloquea ni hace fallar la publicación de Telegram.
-2. El job `publish_instagram_queue` del contenedor scheduler (cada 2 min) lo publica con la API oficial:
+2. El job `publish_instagram_queue` del contenedor scheduler (cada 5 min) lo publica con la API oficial:
    crea el contenedor con la URL pública de la imagen
    (`https://api.buenchollotech.com/v1/instagram/media/{id}.jpg`, que Instagram descarga), espera a que esté
    `FINISHED` y lo publica.
