@@ -150,8 +150,8 @@
 ## 🟠 Media — recortes del blog (2026-12-22)
 
 - **TD-77 — Desplegar el recorte comprobado y rehacer los 26 recortes malos.** Hasta el despliegue, el publicador sigue sacando
-  recortes a los que les falta producto. Hay que reconstruir las imágenes de API y scheduler (`numpy`), recrear `buenchollo-rembg`,
-  medir allí tiempo y memoria con los dos modelos, y ejecutar `recut` en simulación, revisar y aplicar
+  recortes a los que les falta producto. Hay que reconstruir las imágenes de API y scheduler (`numpy`), recrear `buenchollo-rembg`
+  (servidor propio con tope de memoria, ya medido en el NAS) y ejecutar `recut` por tandas: simular, revisar y aplicar
   ([`BLOG-AUTOPUBLICADOR.md`](../guides/BLOG-AUTOPUBLICADOR.md)).
 
 ## 🟢 Baja — descarte de libros en el publicador del blog (2026-12-22)

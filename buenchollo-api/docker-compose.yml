@@ -94,7 +94,9 @@ services:
     # Servidor propio en vez de `rembg s`: un proceso por máscara, de uno en uno,
     # que termina al acabar. Nunca hay dos modelos en memoria; en reposo, ninguno.
     entrypoint: ["python", "/rembg_server.py"]
-    # @@LIM@@
+    # Si algo se pasa del tope, muere solo ese proceso y el servidor sigue: el resto
+    # del NAS no lo nota. Medido en el NAS: isnet usa 795 MB como mucho y u2net 507;
+    # con 700 MB, isnet no cabe. Sin swap: ahí tardaría minutos.
     mem_limit: 1000m
     memswap_limit: 1000m
     environment:

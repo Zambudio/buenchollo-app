@@ -96,8 +96,9 @@ async def post(session):
     entity = BlogPost(title=slug, slug=slug, content=content, status="published", published_at=EDITED, updated_at=EDITED)
     session.add(entity)
     await session.commit()
+    post_id = entity.id
     yield entity
-    await session.execute(delete(BlogPost).where(BlogPost.id == entity.id))
+    await session.execute(delete(BlogPost).where(BlogPost.id == post_id))
     await session.commit()
 
 
@@ -138,7 +139,7 @@ async def test_simular_aplicar_y_deshacer(session, post, tmp_path):
 
 
 async def test_una_simulacion_cortada_sigue_por_donde_iba(session, post, tmp_path):
-    directory = tmp_path / "plan"
+    directory, slug = tmp_path / "plan", post.slug
 
     class Dies(Remover):
         left = 3  # las tres pasadas de la primera foto; en la segunda se cae
@@ -150,10 +151,10 @@ async def test_una_simulacion_cortada_sigue_por_donde_iba(session, post, tmp_pat
             return super().mask(photo, model)
 
     with pytest.raises(CutoutUnavailableError):
-        await recut.plan(session, Catalog(), Dies(), lambda url: b"publicada", directory, slugs=[post.slug])
+        await recut.plan(session, Catalog(), Dies(), lambda url: b"publicada", directory, slugs=[slug])
     assert [i.asin for i in recut.read_plan(directory)] == [LOST], "lo hecho queda guardado"
 
     downloads = []
-    items = await recut.plan(session, Catalog(), Remover(), downloads.append, directory, slugs=[post.slug])
+    items = await recut.plan(session, Catalog(), Remover(), downloads.append, directory, slugs=[slug])
     assert [(i.asin, bool(i.folder)) for i in items] == [(LOST, True), (GOOD, False), (GONE, False)]
     assert downloads == [], "la primera no se repite"

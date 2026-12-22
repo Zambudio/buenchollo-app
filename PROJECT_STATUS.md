@@ -13,8 +13,11 @@
   en tarjeta clara. También va a la tarjeta si el borde saldría a escalones. Con las 74 fotos que tienen original en Amazon: 50 con
   el contorno de siempre, 21 rehechas y 3 en tarjeta (TS-233, Deco BE65 y Thunrlge).
   Validado sin reajustar con otras 40 fotos de la cola: 27 normales, 8 rehechas y 5 en tarjeta; una sale algo peor (Fanttik E1 Max).
+  Cuatro de las 75 siguen con defectos visibles (Ecowitt, RingConn, RENPHO con pantalla grande y Sainlogic).
+- **Quitafondos**: `buenchollo-rembg` pasa a un proceso por máscara (`scripts/rembg_server.py`) con tope de 1000 MB. Medido en el NAS: 795 MB
+  de pico y menos de 20 MB en reposo; antes ocupaba unos 2 GB entre RAM y swap. Si falla, la pasada se para sin borradores y con un aviso.
 - **Herramienta**: `blog_autopublish.py recut` rehace los publicados y programados con simulación, copia y vuelta atrás. No ejecutada en producción.
-- **Dependencia nueva**: `numpy==2.4.6` (hay que reconstruir la imagen). `buenchollo-rembg` pasa a `--max-sessions 1` y `U2NET_HOME`.
+- **Dependencia nueva**: `numpy==2.4.6` (hay que reconstruir la imagen). Los modelos pasan al volumen (`U2NET_HOME`).
 - **Pendiente**: desplegar y rehacer los recortes (TD-77).
 
 ## 2026-12-22 · Publicador del blog: la IA caída ya no crea borradores ni enlaza accesorios (PR #178 y #183, desplegado)

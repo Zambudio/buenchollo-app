@@ -305,7 +305,7 @@ async def test_con_la_ia_caida_no_queda_ni_post_ni_carpeta_registrada(engine, ct
     tag, user_id = ctx
     summary = await _cycle(engine, _outage_source(tag), _DownBuilder(tag), user_id)
 
-    assert "IA no disponible" in summary
+    assert "la IA no funciona" in summary
     assert await _count(engine, BlogPost, BlogPost.slug, tag) == 0
     assert await _count(engine, BlogDriveImport, BlogDriveImport.drive_folder_id, tag) == 0
     assert len(alerts) == 1 and "model_not_found" in alerts[0]
