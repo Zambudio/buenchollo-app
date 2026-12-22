@@ -20,14 +20,26 @@ def _token_set(text: str) -> set[str]:
     return set(tokens) | {a + b for a, b in zip(tokens, tokens[1:])}
 
 
+# «compatible con …» hasta el siguiente separador del título.
+_COMPATIBLE = re.compile(r"\bcompatib.*?(?=[|;,(]| - |$)", re.I)
+
+
 def title_names_model(name: str, title: str) -> bool:
     """El título de Amazon nombra la marca (primera palabra) y todos los
-    códigos de modelo (palabras con cifras) del nombre del artículo."""
+    códigos de modelo (palabras con cifras) del nombre del artículo.
+
+    Lo que va en «compatible con …» o detrás de «para <marca>» es de otro
+    producto: una fuente «compatible con WORX M700» no es el robot."""
     wanted = _tokens(name)
     if not wanted:
         return False
-    available = _token_set(title)
+    own = _COMPATIBLE.sub("", title)
+    available = _token_set(own)
     brand = wanted[0]
+    tokens = _tokens(own)
+    position = tokens.index(brand) if brand in tokens else 0
+    if position and tokens[position - 1] in ("para", "for"):
+        return False
     codes = [t for t in wanted[1:] if any(c.isdigit() for c in t)]
     words = [t for t in wanted[1:] if t not in codes and len(t) > 2]
     if brand not in available or not all(code in available for code in codes):
