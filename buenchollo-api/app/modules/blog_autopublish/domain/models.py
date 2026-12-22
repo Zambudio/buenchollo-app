@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, Uuid, text
+from sqlalchemy import JSON, CheckConstraint, DateTime, ForeignKey, Index, String, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
@@ -20,6 +20,11 @@ from app.core.database import Base
 # - error: la carpeta no se pudo leer (sin Markdown, formato roto…).
 IMPORT_STATUSES = ("in_progress", "scheduled", "needs_review", "duplicate", "moving", "published", "error")
 
+# Fila que no es una carpeta: el aviso de IA caída en curso. `updated_at` es la
+# hora del último aviso. Va aquí (con el estado `error`, que ya admite el CHECK
+# de la tabla) para que lo compartan todos los procesos y sobreviva a reinicios.
+AI_ALERT_KEY = "aviso-ia-caida"
+
 
 class BlogDriveImport(Base):
     """Una carpeta de «Sin publicar» ya procesada: garantiza que nunca se
@@ -27,6 +32,9 @@ class BlogDriveImport(Base):
 
     __tablename__ = "blog_drive_imports"
     __table_args__ = (
+        CheckConstraint(
+            f"status IN ({', '.join(repr(status) for status in IMPORT_STATUSES)})", name="ck_blog_drive_imports_status"
+        ),
         # Dos pasadas a la vez no pueden reservar el mismo hueco de publicación.
         Index(
             "ux_blog_drive_imports_slot_in_progress",

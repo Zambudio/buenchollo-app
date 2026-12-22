@@ -42,7 +42,11 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   largo `https://www.amazon.es/dp/<ASIN>?tag=<tag>` y el botón «Ver en Amazon».
 - **Producto que no está en Amazon.es**: se busca un **sustituto** del mismo tipo y papel en la comparativa. La IA
   reescribe su sección (H4, análisis, ventajas y «a tener en cuenta») solo con datos de su ficha, y ajusta sus
-  menciones en el resto del texto. Si no hay sustituto, se quita el producto y sus menciones. Una tabla del Markdown que
+  menciones en el resto del texto. Solo se le ofrecen a la IA candidatos del
+  **mismo tipo** según Amazon (`domain/product_type.py`): al buscar el tema del artículo se ve qué categorías y qué palabras
+  del título comparten los resultados, y el candidato tiene que cumplir ambas. Así un medidor de CO₂ no sustituye a una
+  estación meteorológica aunque su título lo diga. Si el tipo no queda claro (p. ej. «gimbals», que en Amazon.es se
+  venden como «estabilizadores»), no hay sustituto. Si no hay sustituto, se quita el producto y sus menciones. Una tabla del Markdown que
   nombra un producto quitado o sustituido se quita entera (la IA no reescribe celdas). Con menos de 2
   productos válidos, el artículo se queda en borrador. Todo queda anotado en `notes` del registro.
 - **Comprobación de datos** (no hay revisión humana): tras reescribir, la sección se parte en afirmaciones (cada
@@ -80,7 +84,9 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
 
 - **Caída general** (modelo retirado, clave, cuota, OpenAI caído tras 2 reintentos, parámetros que el modelo no admite):
   la pasada se para, la carpeta **sigue en la cola** y no se crea ningún borrador. Llega **un** aviso al canal Admin con el
-  motivo real (`gpt-5-nano: HTTP 404 model_not_found …`) y, si sigue caída, un recordatorio cada 24 h. El job lo
+  motivo real (`gpt-5-nano: HTTP 404 model_not_found …`) y, si sigue caída, un recordatorio cada 24 h. La hora del último
+  aviso se guarda en `blog_drive_imports` (fila `aviso-ia-caida`, estado `error`; no es una carpeta), así que reiniciar el
+  scheduler o lanzar `run-job` a la vez no lo repite; se borra cuando un artículo se monta bien. El job lo
   reintenta cada hora y sigue solo cuando la IA vuelve. Código: `infrastructure/openai_chat.py` y `AIUnavailableError`.
 - **Problema de un artículo** (respuesta ilegible, contenido rechazado): solo ese artículo se queda en borrador.
 
@@ -135,8 +141,25 @@ Desde `buenchollo-api/`, con el `.env` cargado:
 | `… import --drive-folder-id <id> [--schedule 2026-12-12T21:00]` | Importa una carpeta de Drive: borrador o, con `--schedule` y completo, programado |
 | `… import --folder <carpeta local> [--schedule …]` | Igual desde una carpeta local (no queda en `blog_drive_imports`) |
 | `… run-job` | Una pasada del job ahora |
-| `… requeue --drive-folder-id <id> [<id> …] --backup-dir backups/<nombre>` | Devuelve a la cola borradores **sin editar**: copia en JSON el registro y el post, los borra y el job los vuelve a importar, uno al día. Lo programado, publicado o editado no se toca |
+| `… requeue --drive-folder-id <id> [<id> …] --backup-dir backups/<nombre>` | Devuelve a la cola borradores **sin editar** (ver abajo). `--dry-run` solo dice qué haría |
+| `… restore --backup <copia>.json [<copia> …]` | Deshace un `requeue` a partir de sus copias |
 | `… status` | Últimos registros de `blog_drive_imports` |
+
+### Devolver borradores a la cola (`requeue` / `restore`)
+
+`requeue` borra el post y su registro, y el job vuelve a importar la carpeta a su ritmo de un artículo al día.
+
+- **Copia antes de borrar**: `<id del registro>_<id del post>.json`, con hash SHA-256. Se escribe aparte, se relee y solo
+  entonces toma su nombre. Si el proceso se corta antes de confirmar, la base de datos no cambia: repite el comando y
+  aprovecha la copia. Una copia distinta o dañada para ese elemento.
+- **Solo borradores que se puede demostrar que nadie ha editado**: el publicador guarda el post y su registro en la misma
+  transacción, y PostgreSQL anota en cada fila la última que la escribió (`xmin`). Si no coinciden, alguien tocó el post
+  después, aunque fuera al instante. Además `created_at` y `updated_at` tienen que coincidir. No hace falta ningún
+  marcador, así que sirve para borradores antiguos. Una excepción: tras restaurar la base de
+  datos entera desde un `pg_dump`, el `xmin` es el de la restauración y ya no prueba nada; ahí no uses `requeue`.
+- **Uno a uno**: si uno falla, sigue con el resto y el comando acaba con código 1.
+- `restore` comprueba la copia y vuelve a crear las dos filas con sus ids y fechas. No pisa nada: si la carpeta ya se ha
+  vuelto a importar, lo dice y no la toca.
 
 ## Problemas conocidos
 

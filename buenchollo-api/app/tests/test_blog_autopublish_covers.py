@@ -241,6 +241,9 @@ class FakeImports:
     async def commit(self):
         pass
 
+    async def clear_ai_alert(self):
+        pass
+
 
 class FakeService:
     def __init__(self, known):

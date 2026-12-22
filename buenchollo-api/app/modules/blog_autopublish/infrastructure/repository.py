@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.blog.domain.models import BlogPost
-from app.modules.blog_autopublish.domain.models import BlogDriveImport
+from app.modules.blog_autopublish.domain.models import AI_ALERT_KEY, BlogDriveImport
 
 
 # Una reserva sin terminar más antigua que esto es de una pasada que murió:
@@ -63,6 +63,32 @@ class DriveImportRepository:
                 BlogDriveImport.drive_folder_id == folder_id, BlogDriveImport.status == "in_progress"
             )
         )
+        await self.session.commit()
+
+    async def claim_ai_alert(self, reason: str, now: datetime, interval: timedelta) -> bool:
+        """¿Toca avisar de que la IA está caída? Solo una pasada lo consigue
+        cada `interval`, aunque haya reinicios o varios procesos a la vez: lo
+        decide el UPSERT. Se confirma antes de avisar (como mucho, un aviso)."""
+        stmt = (
+            pg_insert(BlogDriveImport)
+            .values(
+                id=str(uuid.uuid4()), drive_folder_id=AI_ALERT_KEY, folder_name="(aviso de IA caída)",
+                status="error", missing=[reason], notes=[], updated_at=now,
+            )
+            .on_conflict_do_update(
+                index_elements=[BlogDriveImport.drive_folder_id],
+                set_={"missing": [reason], "updated_at": now},
+                where=BlogDriveImport.updated_at <= now - interval,
+            )
+            .returning(BlogDriveImport.id)
+        )
+        claimed = (await self.session.execute(stmt)).first() is not None
+        await self.session.commit()
+        return claimed
+
+    async def clear_ai_alert(self) -> None:
+        """La IA ha vuelto: la próxima caída avisa enseguida."""
+        await self.session.execute(delete(BlogDriveImport).where(BlogDriveImport.drive_folder_id == AI_ALERT_KEY))
         await self.session.commit()
 
     async def claim_move(self, record_id: str, status: str) -> bool:

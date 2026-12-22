@@ -23,24 +23,19 @@ MAX_ATTEMPTS_PER_RUN = 3
 MIN_LEAD = timedelta(minutes=15)
 # Con la IA caída, un aviso al empezar y un recordatorio al día, no uno por hora.
 AI_ALERT_INTERVAL = timedelta(hours=24)
-# Último aviso de la caída en curso (en memoria: reiniciar el scheduler repite el aviso).
-_ai_alert_sent_at: datetime | None = None
 
 
-async def _alert_ai_down(reason: str, now: datetime) -> None:
-    global _ai_alert_sent_at
-    if _ai_alert_sent_at is not None and now - _ai_alert_sent_at < AI_ALERT_INTERVAL:
+async def _alert_ai_down(service: AutopublishService, reason: str, now: datetime) -> None:
+    if not await service.imports.claim_ai_alert(reason, now, AI_ALERT_INTERVAL):
         return
     await events.publish(events.AdminAlert(text=(
         "🛑 Blog desde Drive: parado porque la IA no funciona.\n"
         f"• {reason}\n"
         "No se ha creado ningún borrador ni se ha gastado la cola. Lo reintento cada hora."
     )))
-    _ai_alert_sent_at = now
 
 
 async def run_cycle(service: AutopublishService, source: ArticleSource, now: datetime) -> str:
-    global _ai_alert_sent_at
     moved = await service.sync_published()
     local = now.astimezone(TIMEZONE)
     target = publish_at(local.date())
@@ -61,12 +56,14 @@ async def run_cycle(service: AutopublishService, source: ArticleSource, now: dat
             result = await service.import_folder(folder, target)
         except AIUnavailableError as exc:
             # La reserva ya está liberada: la carpeta sigue en la cola.
-            await _alert_ai_down(str(exc), now)
+            await _alert_ai_down(service, str(exc), now)
             return f"moved={moved} pendientes={len(eligible)} (parado: IA no disponible, {exc})"
         if result.status == "busy":
             return f"moved={moved} (otra pasada está importando)"
         await service.imports.session.commit()
-        _ai_alert_sent_at = None
+        if result.status in ("scheduled", "needs_review"):
+            # Montado con la IA: funciona. «error» y «duplicate» no la usan.
+            await service.imports.clear_ai_alert()
         if result.status == "scheduled":
             return f"moved={moved} programado «{folder.name}» para {target.isoformat()}"
     return f"moved={moved} pendientes={len(eligible)} (sin artículo completo hoy)"

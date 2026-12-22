@@ -165,7 +165,7 @@ def test_la_caida_atraviesa_el_montaje_en_cualquier_paso(step):
 class FakeImports:
     def __init__(self):
         self.session = self
-        self.known, self.released = set(), []
+        self.known, self.released, self.alerted_at = set(), [], None
 
     async def scheduled_between(self, start, end):
         return False
@@ -180,6 +180,16 @@ class FakeImports:
     async def release(self, folder_id):
         self.known.discard(folder_id)
         self.released.append(folder_id)
+
+    async def claim_ai_alert(self, reason, now, interval):
+        # La regla real (persistente y serializada) se prueba con PostgreSQL.
+        if self.alerted_at and now - self.alerted_at < interval:
+            return False
+        self.alerted_at = now
+        return True
+
+    async def clear_ai_alert(self):
+        self.alerted_at = None
 
     async def commit(self):
         pass
@@ -222,7 +232,6 @@ def alerts(monkeypatch):
         sent.append(event.text)
 
     monkeypatch.setattr(events, "publish", publish)
-    monkeypatch.setattr(job, "_ai_alert_sent_at", None)
     monkeypatch.setattr(job, "publishes_today", lambda day, pending: True)
     return sent
 
@@ -256,6 +265,14 @@ def test_tras_recuperarse_una_caida_nueva_vuelve_a_avisar(alerts):
     for hour in range(3):
         _run(service, NOW + timedelta(hours=hour))
     assert len(alerts) == 2
+
+
+def test_una_carpeta_que_no_usa_la_ia_no_da_la_caida_por_terminada(alerts):
+    down = AIUnavailableError("caída")
+    service = _service([down, "error", down])
+    _run(service)
+    _run(service, NOW + timedelta(hours=1))
+    assert len(alerts) == 1
 
 
 def test_un_borrador_normal_sigue_probando_la_siguiente_carpeta(alerts):

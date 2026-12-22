@@ -18,7 +18,10 @@ Uso (desde buenchollo-api/, con el .env cargado):
     python scripts/blog_autopublish.py run-job
 
     # Devolver a la cola borradores sin editar (copia previa en --backup-dir)
-    python scripts/blog_autopublish.py requeue --drive-folder-id <id> [<id> ...] --backup-dir backups/<nombre>
+    python scripts/blog_autopublish.py requeue --drive-folder-id <id> [<id> ...] --backup-dir backups/<nombre> [--dry-run]
+
+    # Deshacer un requeue a partir de sus copias
+    python scripts/blog_autopublish.py restore --backup backups/<nombre>/<copia>.json [...]
 
     # Estado de las carpetas procesadas
     python scripts/blog_autopublish.py status
@@ -164,13 +167,34 @@ async def _run_job() -> None:
         await session.commit()
 
 
-async def _requeue(args) -> None:
-    from app.modules.blog_autopublish.application.requeue import requeue
+async def _requeue(args) -> int:
+    from app.modules.blog_autopublish.application.requeue import each, requeue
 
     async with job_session(get_settings()) as session:
-        for folder_id in args.drive_folder_id:
-            reason = await requeue(session, folder_id, Path(args.backup_dir))
-            print(f"{folder_id}: {'NO se toca, ' + reason if reason else 'vuelve a la cola'}")
+        outcomes = await each(
+            args.drive_folder_id,
+            lambda folder_id: requeue(session, folder_id, Path(args.backup_dir), dry_run=args.dry_run),
+            session,
+        )
+    return _print_outcomes(outcomes, "se puede devolver a la cola" if args.dry_run else "vuelve a la cola")
+
+
+async def _restore(args) -> int:
+    from app.modules.blog_autopublish.application.requeue import each, restore
+
+    async with job_session(get_settings()) as session:
+        outcomes = await each([Path(path) for path in args.backup], lambda path: restore(session, path), session)
+    return _print_outcomes(outcomes, "restaurado")
+
+
+def _print_outcomes(outcomes, done: str) -> int:
+    """Una línea por elemento; código de salida 1 si alguno falló."""
+    for outcome in outcomes:
+        if not outcome.ok:
+            print(f"{outcome.item}: ERROR, {outcome.detail}")
+        else:
+            print(f"{outcome.item}: {'NO se toca, ' + outcome.detail if outcome.detail else done}")
+    return 0 if all(outcome.ok for outcome in outcomes) else 1
 
 
 async def _status() -> None:
@@ -285,6 +309,10 @@ def main() -> None:
     again = sub.add_parser("requeue")
     again.add_argument("--drive-folder-id", nargs="+", required=True)
     again.add_argument("--backup-dir", required=True, help="Carpeta para la copia JSON de cada registro y su post")
+    again.add_argument("--dry-run", action="store_true", help="Solo dice qué haría; no escribe nada")
+
+    undo = sub.add_parser("restore")
+    undo.add_argument("--backup", nargs="+", required=True, help="Copias JSON que escribió requeue")
 
     sub.add_parser("run-job")
     sub.add_parser("status")
@@ -299,7 +327,9 @@ def main() -> None:
     elif args.command == "run-job":
         asyncio.run(_run_job())
     elif args.command == "requeue":
-        asyncio.run(_requeue(args))
+        sys.exit(asyncio.run(_requeue(args)))
+    elif args.command == "restore":
+        sys.exit(asyncio.run(_restore(args)))
     else:
         asyncio.run(_status())
 

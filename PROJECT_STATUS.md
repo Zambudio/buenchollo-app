@@ -11,8 +11,9 @@
   `gpt-6-luna`, el modelo de texto más barato de la cuenta. La pasada de las 10:40 programó «Estaciones meteorológicas WiFi» para
   las 21:00; se corrigió a mano un sustituto inadecuado (medidor de CO₂ → la Netatmo original, que sí está en Amazon.es).
 - **API** (`blog_autopublish`): un fallo general de OpenAI (404, 401, 403, cuota, 5xx, red) para la pasada sin borradores ni gastar la
-  cola, con un solo aviso y el motivo real. Comando `requeue` para devolver a la cola borradores sin editar, con copia. El
-  sustituto se elige con más razonamiento y los nombres recortados no acaban en «del». Sin migraciones ni dependencias.
+  cola, con un solo aviso y el motivo real, también tras un reinicio o con dos procesos. Comandos `requeue` y `restore` para
+  devolver a la cola borradores que nadie ha editado (lo demuestra el `xmin` de PostgreSQL), con copia verificada. El sustituto
+  tiene que ser del mismo tipo de producto según las categorías de Amazon. Sin migraciones ni dependencias.
 - **Pendiente**: desplegar, y devolver a la cola los 29 borradores (prueba con uno primero). `gpt-4o` se apaga el 2027-01-14 (TD-75).
 
 ## 2026-12-07 · Portadas del blog siempre fotográficas (item 33, desplegado)

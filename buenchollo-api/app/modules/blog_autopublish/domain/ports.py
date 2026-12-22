@@ -38,6 +38,8 @@ class AmazonCandidate:
     asin: str
     title: str
     image_url: str | None
+    # Categorías reales de Amazon (ids), sin las promocionales.
+    categories: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

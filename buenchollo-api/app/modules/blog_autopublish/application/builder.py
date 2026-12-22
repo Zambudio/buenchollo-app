@@ -37,6 +37,7 @@ from app.modules.blog_autopublish.domain.matching import (
     is_bundle_or_accessory,
     match_category,
 )
+from app.modules.blog_autopublish.domain.product_type import ProductType, infer_type
 from app.modules.blog_autopublish.domain.pruning import (
     MIN_PRODUCTS,
     Slot,
@@ -280,11 +281,14 @@ class ArticleBuilder:
 
         used = {r.asin for r in built.products if r.asin}
         removed: list[str] = []
+        kind = self._product_type(article.title) if unavailable and self._assistant else None
+        if unavailable and self._assistant and kind is None:
+            built.notes.append("Sin sustitutos: Amazon no deja claro el tipo de producto del artículo")
         for product, report in unavailable:
             result = None
             # El modelo barato no siempre responde igual: un segundo intento.
-            for _attempt in range(SUBSTITUTE_ATTEMPTS if self._assistant else 0):
-                result = self._substitute(article, product, slug, used, built)
+            for _attempt in range(SUBSTITUTE_ATTEMPTS if kind else 0):
+                result = self._substitute(article, product, slug, used, built, kind)
                 if result is not None:
                     break
             if result is None:
@@ -307,6 +311,14 @@ class ArticleBuilder:
             else:
                 article = self._remove(article, removed, built)
         return article, assets
+
+    def _product_type(self, title: str) -> ProductType | None:
+        topic = article_topic(title)
+        try:
+            return infer_type(topic, self._catalog.search(topic))
+        except Exception:
+            logger.exception("Búsqueda del tipo de producto fallida para «%s»", topic)
+            return None
 
     def _rewrite(self, article: Article, fragments: list[tuple[Slot, str]], instruction: str,
                  built: BuiltArticle, sources: list[str] | None = None) -> Article:
@@ -335,7 +347,7 @@ class ArticleBuilder:
         return self._rewrite(article, fragments_to_rewrite(article, removed, old), instruction, built)
 
     def _substitute(self, article: Article, product: ProductSection, slug: str, used: set[str],
-                    built: BuiltArticle):
+                    built: BuiltArticle, kind: ProductType):
         """Producto equivalente en Amazon.es, su sección reescrita con los datos de
         su ficha y las menciones del resto del artículo ajustadas."""
         section = section_markdown(product)
@@ -347,7 +359,7 @@ class ArticleBuilder:
         try:
             results = [
                 c for c in self._catalog.search(query)
-                if c.asin not in used and not is_bundle_or_accessory(c.title)
+                if c.asin not in used and not is_bundle_or_accessory(c.title) and kind.matches(c)
             ][:10]
             titles = {c.asin: c.title for c in results}
             facts = [

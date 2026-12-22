@@ -11,7 +11,7 @@ de integración del CI, nunca contra Supabase.
 """
 
 import asyncio
-import json
+import importlib
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -22,17 +22,20 @@ import pytest_asyncio
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
+from app.core import events
 from app.core.config import get_settings
 from app.modules.blog.domain.models import BlogPost
 from app.modules.blog_autopublish.application import job
+from app.modules.blog_autopublish.application import requeue as requeue_module
 from app.modules.blog_autopublish.application.builder import BuiltArticle
 from app.modules.blog_autopublish.application.job import run_cycle
-from app.modules.blog_autopublish.application.requeue import requeue
+from app.modules.blog_autopublish.application.requeue import BackupError, each, requeue, restore, row_values
 from app.modules.blog_autopublish.application.service import AutopublishService
 from app.modules.blog_autopublish.domain.article import Article, ArticleMeta
 from app.modules.blog_autopublish.domain.calendar import TIMEZONE
 from app.modules.blog_autopublish.domain.models import BlogDriveImport
 from app.modules.blog_autopublish.domain.ports import AIUnavailableError, FolderRef
+from app.modules.blog_autopublish.infrastructure.repository import DriveImportRepository
 from app.modules.users.domain.models import Profile
 
 _DB_URL = get_settings().database_url or ""
@@ -262,48 +265,202 @@ async def test_una_reserva_moving_caducada_se_recupera(engine, ctx):
     assert (await _status(engine, record_id)).status == "published"
 
 
-# ── IA caída y vuelta a la cola ──────────────────────────────────────────────
+# ── IA caída: un solo aviso ──────────────────────────────────────────────────
 
 
-async def test_con_la_ia_caida_no_queda_ni_post_ni_registro(engine, ctx, monkeypatch):
-    tag, user_id = ctx
-    monkeypatch.setattr(job, "_ai_alert_sent_at", NOW)  # sin aviso real
+@pytest_asyncio.fixture
+async def alerts(engine, monkeypatch):
+    sent = []
+
+    async def publish(event):
+        sent.append(event.text)
+
+    monkeypatch.setattr(events, "publish", publish)
+
+    async def clean():
+        async with AsyncSession(engine) as session:
+            await DriveImportRepository(session).clear_ai_alert()
+
+    await clean()
+    yield sent
+    await clean()
+
+
+class _DownBuilder(_Builder):
+    def build(self, folder, categories):
+        raise AIUnavailableError("modelo-x: HTTP 404 model_not_found")
+
+
+def _outage_source(tag):
     folder = FolderRef(f"it-{tag}-ia", "IA", datetime(2031, 1, 1, tzinfo=timezone.utc))
-    builder = _Builder(tag)
+    return _Source([folder], threading.Barrier(1))
 
-    def down(folder, categories):
-        raise AIUnavailableError("modelo retirado")
 
-    builder.build = down
-    summary = await _cycle(engine, _Source([folder], threading.Barrier(1)), builder, user_id)
+async def test_con_la_ia_caida_no_queda_ni_post_ni_carpeta_registrada(engine, ctx, alerts):
+    tag, user_id = ctx
+    summary = await _cycle(engine, _outage_source(tag), _DownBuilder(tag), user_id)
 
     assert "IA no disponible" in summary
     assert await _count(engine, BlogPost, BlogPost.slug, tag) == 0
     assert await _count(engine, BlogDriveImport, BlogDriveImport.drive_folder_id, tag) == 0
+    assert len(alerts) == 1 and "model_not_found" in alerts[0]
 
 
-async def test_requeue_copia_y_borra_solo_el_borrador_intacto(engine, ctx, tmp_path):
+async def test_un_reinicio_o_un_run_job_no_repiten_el_aviso(engine, ctx, alerts):
+    """Cada pasada abre su sesión y no comparte memoria con la anterior."""
     tag, user_id = ctx
+    await _cycle(engine, _outage_source(tag), _DownBuilder(tag), user_id)
+    importlib.reload(job)
     async with AsyncSession(engine, expire_on_commit=False) as session:
-        for name in ("intacto", "editado"):
-            post = BlogPost(title=name, slug=f"it-{tag}-{name}", status="draft", author_id=user_id)
-            session.add(post)
-            await session.flush()
-            session.add(BlogDriveImport(drive_folder_id=f"it-{tag}-{name}", folder_name=name,
-                                        status="needs_review", post_id=post.id))
+        source = _outage_source(tag)
+        await job.run_cycle(AutopublishService(session, source, _DownBuilder(tag), user_id), source, NOW + timedelta(hours=5))
+    assert len(alerts) == 1
+
+
+async def test_procesos_a_la_vez_mandan_un_solo_aviso(engine, alerts):
+    async def claim(moment):
+        async with AsyncSession(engine) as session:
+            return await DriveImportRepository(session).claim_ai_alert("caída", moment, timedelta(hours=24))
+
+    assert sorted(await asyncio.gather(*(claim(NOW) for _ in range(5)))) == [False] * 4 + [True]
+    assert not await claim(NOW + timedelta(hours=23))
+    # El recordatorio también lo gana uno solo.
+    later = NOW + timedelta(hours=25)
+    assert sorted(await asyncio.gather(*(claim(later) for _ in range(5)))) == [False] * 4 + [True]
+
+
+async def test_al_recuperarse_la_ia_se_olvida_la_caida(engine, ctx, alerts):
+    tag, user_id = ctx
+    await _cycle(engine, _outage_source(tag), _DownBuilder(tag), user_id)
+    await _cycle(engine, _outage_source(tag), _Builder(tag), user_id)
+    async with AsyncSession(engine) as session:
+        assert await DriveImportRepository(session).claim_ai_alert("otra", NOW, timedelta(hours=24))
+
+
+# ── vuelta a la cola y restauración ──────────────────────────────────────────
+
+
+async def _draft(engine, tag, user_id, name="borrador"):
+    """Un borrador creado por el propio publicador (misma transacción que su registro)."""
+    folder = FolderRef(f"it-{tag}-{name}", name, datetime(2031, 1, 1, tzinfo=timezone.utc))
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        service = AutopublishService(session, None, _Builder(tag), user_id)
+        result = await service.import_folder(folder, None)
         await session.commit()
+    return folder.id, result.post_id
+
+
+async def _requeue(engine, folder_id, path, **kwargs):
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        return await requeue(session, folder_id, path, **kwargs)
+
+
+async def _restore(engine, path):
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        return await restore(session, path)
+
+
+async def _rows(engine, folder_id):
+    async with AsyncSession(engine) as session:
+        record = (await session.execute(
+            select(BlogDriveImport).where(BlogDriveImport.drive_folder_id == folder_id))).scalar_one_or_none()
+        post = await session.get(BlogPost, record.post_id) if record and record.post_id else None
+        return row_values(record) if record else None, row_values(post) if post else None
+
+
+async def test_requeue_y_restaurar_deja_todo_como_estaba(engine, ctx, tmp_path):
+    tag, user_id = ctx
+    folder_id, post_id = await _draft(engine, tag, user_id)
+    before = await _rows(engine, folder_id)
+
+    assert await _requeue(engine, folder_id, tmp_path, dry_run=True) is None
+    assert await _rows(engine, folder_id) == before and not list(tmp_path.iterdir()), "el ensayo no toca nada"
+
+    assert await _requeue(engine, folder_id, tmp_path) is None
+    assert await _rows(engine, folder_id) == (None, None)
+    assert await _count(engine, BlogPost, BlogPost.slug, tag) == 0
+    [backup] = tmp_path.iterdir()
+    assert before[0]["id"] in backup.name and post_id in backup.name
+
+    assert await _restore(engine, backup) is None
+    assert await _rows(engine, folder_id) == before
+    assert "ya existe" in await _restore(engine, backup)
+
+
+async def test_si_se_corta_entre_la_copia_y_el_commit_se_puede_repetir(engine, ctx, tmp_path, monkeypatch):
+    tag, user_id = ctx
+    folder_id, _ = await _draft(engine, tag, user_id)
+
+    async def crash(self):
+        raise RuntimeError("proceso cortado")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AsyncSession, "commit", crash)
+        with pytest.raises(RuntimeError):
+            await _requeue(engine, folder_id, tmp_path)
+    assert len(list(tmp_path.iterdir())) == 1
+    assert (await _rows(engine, folder_id))[1] is not None, "la base de datos no se tocó"
+
+    assert await _requeue(engine, folder_id, tmp_path) is None
+    assert await _rows(engine, folder_id) == (None, None)
+
+
+async def test_una_copia_que_no_coincide_para_el_borrado(engine, ctx, tmp_path):
+    tag, user_id = ctx
+    folder_id, _ = await _draft(engine, tag, user_id)
+    await _requeue(engine, folder_id, tmp_path)
+    [backup] = tmp_path.iterdir()
+    await _restore(engine, backup)
+    backup.write_text("{", encoding="utf-8")
+
+    with pytest.raises(BackupError):
+        await _requeue(engine, folder_id, tmp_path)
+    assert (await _rows(engine, folder_id))[1] is not None
+    with pytest.raises(BackupError):
+        await _restore(engine, backup)
+
+
+async def test_una_edicion_inmediata_no_se_confunde_con_un_borrador_intacto(engine, ctx, tmp_path):
+    """Aunque `updated_at` no cambie nada: lo escribió otra transacción."""
+    tag, user_id = ctx
+    folder_id, post_id = await _draft(engine, tag, user_id)
+    async with AsyncSession(engine) as session:
         await session.execute(
-            update(BlogPost).where(BlogPost.slug == f"it-{tag}-editado")
-            .values(updated_at=func.now() + timedelta(minutes=5))
+            update(BlogPost).where(BlogPost.id == post_id)
+            .values(title="Editado por el dueño", updated_at=BlogPost.created_at)
         )
         await session.commit()
 
-    async with AsyncSession(engine, expire_on_commit=False) as session:
-        assert await requeue(session, f"it-{tag}-intacto", tmp_path) is None
-        assert "editado" in await requeue(session, f"it-{tag}-editado", tmp_path)
+    assert "editado" in await _requeue(engine, folder_id, tmp_path)
+    assert (await _rows(engine, folder_id))[1]["title"] == "Editado por el dueño"
+    assert not list(tmp_path.iterdir())
 
-    backup = json.loads((tmp_path / f"it-{tag}-intacto.json").read_text(encoding="utf-8"))
-    assert backup["post"]["slug"] == f"it-{tag}-intacto" and backup["import"]["status"] == "needs_review"
-    assert [p.name for p in tmp_path.iterdir()] == [f"it-{tag}-intacto.json"]
-    assert await _count(engine, BlogPost, BlogPost.slug, tag) == 1
-    assert await _count(engine, BlogDriveImport, BlogDriveImport.drive_folder_id, tag) == 1
+
+async def test_no_se_restaura_encima_de_una_carpeta_ya_reimportada(engine, ctx, tmp_path):
+    tag, user_id = ctx
+    folder_id, _ = await _draft(engine, tag, user_id)
+    await _requeue(engine, folder_id, tmp_path)
+    [backup] = tmp_path.iterdir()
+    await _draft(engine, tag, user_id)
+    after = await _rows(engine, folder_id)
+
+    assert "ya existe" in await _restore(engine, backup)
+    assert await _rows(engine, folder_id) == after
+
+
+async def test_un_lote_sigue_aunque_falle_un_elemento(engine, ctx, tmp_path, monkeypatch):
+    tag, user_id = ctx
+    ids = [(await _draft(engine, tag, user_id, name))[0] for name in ("uno", "dos", "tres")]
+    original = requeue_module._write_backup
+
+    def broken(path, record, post):
+        if record["drive_folder_id"] == ids[1]:
+            raise OSError("disco lleno")
+        original(path, record, post)
+
+    monkeypatch.setattr(requeue_module, "_write_backup", broken)
+    async with AsyncSession(engine, expire_on_commit=False) as session:
+        outcomes = await each(ids, lambda item: requeue(session, item, tmp_path), session)
+
+    assert [o.ok for o in outcomes] == [True, False, True] and "disco lleno" in outcomes[1].detail
+    assert [(await _rows(engine, i))[0] is None for i in ids] == [True, False, True]

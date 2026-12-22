@@ -101,10 +101,13 @@ class FakeCatalog:
     }
 
     def search(self, keywords):
+        if keywords == "destructoras de papel":  # el tema: fija el tipo de producto
+            return [AmazonCandidate(f"T{i}", "Destructora de papel", None, frozenset({"destructoras"})) for i in range(5)]
         if keywords == "destructora minicorte":
             return [
                 AmazonCandidate("B0LX85", "Fellowes LX85 - Trituradora P-4", "https://m.media-amazon.com/lx85.jpg"),
-                AmazonCandidate("B012MS", "Fellowes Powershred 12Ms", "https://m.media-amazon.com/12ms.jpg"),
+                AmazonCandidate("B012MS", "Fellowes Powershred 12Ms Destructora de papel",
+                                "https://m.media-amazon.com/12ms.jpg", frozenset({"destructoras"})),
             ]
         return next((v for k, v in self.LISTINGS.items() if keywords.startswith(k)), [])
 
