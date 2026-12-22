@@ -101,10 +101,13 @@ class FakeCatalog:
     }
 
     def search(self, keywords):
+        if keywords == "destructoras de papel":  # el tema: fija el tipo de producto
+            return [AmazonCandidate(f"T{i}", "Destructora de papel", None, frozenset({"destructoras"})) for i in range(5)]
         if keywords == "destructora minicorte":
             return [
                 AmazonCandidate("B0LX85", "Fellowes LX85 - Trituradora P-4", "https://m.media-amazon.com/lx85.jpg"),
-                AmazonCandidate("B012MS", "Fellowes Powershred 12Ms", "https://m.media-amazon.com/12ms.jpg"),
+                AmazonCandidate("B012MS", "Fellowes Powershred 12Ms Destructora de papel",
+                                "https://m.media-amazon.com/12ms.jpg", frozenset({"destructoras"})),
             ]
         return next((v for k, v in self.LISTINGS.items() if keywords.startswith(k)), [])
 
@@ -291,6 +294,28 @@ def test_sin_sustituto_se_quita_el_producto_y_se_ajustan_menciones():
     fragments, instruction = assistant.rewrites[0]
     assert "ahora compara 2 modelos en vez de 3" in instruction
     assert any("tres modelos" in f for f in fragments)
+
+
+class OnlyFellowes(FakeCatalog):
+    LISTINGS = {"Fellowes LX85": FakeCatalog.LISTINGS["Fellowes LX85"]}
+
+
+def test_con_un_solo_valido_no_se_poda_y_se_explica():
+    assistant = FakeAssistant(substitute=False)
+    built = ArticleBuilder(FakeSource(), OnlyFellowes(), FakeRemover(), FakeStore(), assistant).build(FOLDER, CATEGORIES)
+
+    assert not built.complete
+    assert [p.asin for p in built.products] == ["B0LX85"]
+    text = "\n".join(_texts(built.fields["content"]))
+    assert "Diez hojas." in text and "Muy barata. La Hama Premium M10 es básica." in text
+    assert "Hemos comparado tres modelos P-4." in text and not assistant.rewrites
+    assert built.missing == [
+        "Producto «Rexel Momentum X410»: no está en Amazon.es y no hay sustituto; su texto se conserva sin ficha de compra",
+        "Producto «Hama Premium M10»: no está en Amazon.es y no hay sustituto; su texto se conserva sin ficha de compra",
+        "Productos válidos: 1 de 3. Con menos de 2 el artículo se queda en borrador",
+    ]
+    assert not any("se quita" in n for n in built.notes)
+    assert sum("su texto se conserva sin ficha de compra" in n for n in built.notes) == 2
 
 
 def test_categoria_inexistente_y_sin_ia_queda_en_borrador():

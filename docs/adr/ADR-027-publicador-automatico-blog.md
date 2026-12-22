@@ -32,10 +32,13 @@ Opción 3.
   fondo, listas en párrafos y ficha `productRecommendation` manual con el enlace largo de afiliado).
 - **Productos**: filtro determinista (marca + código de modelo en el título de Amazon, sin packs). La IA solo elige
   entre lo que pasa ese filtro. Producto ausente: sustituto equivalente redactado con los datos de su ficha; si no
-  hay, se quita; con menos de 2, borrador.
+  hay, se quita; con menos de 2, borrador con el texto original completo (lo arregla una persona).
 - **Idempotencia**: tabla `blog_drive_imports` (una fila por carpeta, `drive_folder_id` único) y comprobación de slug.
 - **Fallos**: el post queda en borrador, el registro guarda lo que falta y se avisa al canal Admin con `AdminAlert`.
-- **IA**: `gpt-5-nano` para decidir y redactar, por coste. El modelo de redacción es configurable
+- **IA caída** (2026-12-22): un fallo general de OpenAI lanza `AIUnavailableError`, para la pasada sin consumir la cola y manda un
+  solo aviso (persistido en `blog_drive_imports`); no se confunde con una duda sobre el artículo.
+- **Tipo del sustituto** (2026-12-22): lo deciden la única categoría dominante de Amazon y el título, no la IA; si hay empate o mezcla, no hay sustituto.
+- **IA**: `gpt-6-luna` (`gpt-5-nano` hasta que OpenAI lo apagó el 2026-12-11) para decidir y redactar, por coste. El modelo de redacción es configurable
   (`BLOG_AUTOPUBLISH_WRITER_MODEL`).
 - **rembg** en su propio contenedor, sin puerto ni secretos; modelo `isnet-general-use` (el de por defecto, BRIA,
   es de uso no comercial).

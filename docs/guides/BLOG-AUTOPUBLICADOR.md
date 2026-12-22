@@ -42,11 +42,19 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   largo `https://www.amazon.es/dp/<ASIN>?tag=<tag>` y el botón «Ver en Amazon».
 - **Producto que no está en Amazon.es**: se busca un **sustituto** del mismo tipo y papel en la comparativa. La IA
   reescribe su sección (H4, análisis, ventajas y «a tener en cuenta») solo con datos de su ficha, y ajusta sus
-  menciones en el resto del texto. Si no hay sustituto, se quita el producto y sus menciones. Una tabla del Markdown que
+  menciones en el resto del texto. Solo se le ofrecen a la IA candidatos del
+  **mismo tipo** según Amazon (`domain/product_type.py`): al buscar el tema del artículo se ve qué categoría domina
+  en los resultados y qué palabras comparten sus títulos, y el candidato tiene que cumplir ambas. La categoría es **una sola**:
+  la tienen al menos el 60 % de los resultados y ninguna otra reúne, entre los demás, más de la mitad que ella. Así un medidor de CO₂ no sustituye a una
+  estación meteorológica aunque su título lo diga. Si el tipo no queda claro (dos categorías
+  mezcladas, como en «robots limpiacristales», o un nombre que Amazon.es no usa, como «gimbals»), no hay sustituto: medido el
+  2026-12-22 con las 70 carpetas legibles de «Sin publicar», pasa en 12. Si no hay sustituto, se quita el producto y sus menciones. Una tabla del Markdown que
   nombra un producto quitado o sustituido se quita entera (la IA no reescribe celdas). Con menos de 2
-  productos válidos, el artículo se queda en borrador. Todo queda anotado en `notes` del registro.
+  productos válidos, el artículo se queda en borrador y **no se quita nada**: el texto de los productos que faltan se conserva,
+  sin ficha de compra, para que lo arregle una persona. El registro y el aviso dicen cuáles faltan y cuántos válidos hay.
+  Ese borrador no sale solo: ni el job, ni otra pasada, ni `import --schedule` lo programan; hay que hacerlo en el panel. Todo queda anotado en `notes` del registro.
 - **Comprobación de datos** (no hay revisión humana): tras reescribir, la sección se parte en afirmaciones (cada
-  frase de los párrafos y cada ventaja o contra) y `gpt-5-nano` juzga dos veces, por separado, si cada una consta
+  frase de los párrafos y cada ventaja o contra) y la IA juzga dos veces, por separado, si cada una consta
   en la ficha; solo se queda lo que respaldan los dos juicios (sin respuesta, el sustituto se descarta). Después, un
   filtro determinista (`domain/grounding.py`) quita toda frase o punto con una cifra que no aparece en la ficha
   (p. ej. «4 × 12 mm» si la ficha dice 4 × 40, «35 horas de batería», «USB-C 3.2») y toda frase que hable de
@@ -58,20 +66,39 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
     mejor representa el tema; si ve que todas son ilustraciones, las descarta.
   - Sin ninguna foto (p. ej. las carpetas «Claude - …», que solo traen SVG), se **genera** una con la API de imágenes
     de OpenAI (`BLOG_AUTOPUBLISH_COVER_MODEL`, por defecto `gpt-image-2.5-flare`, el más barato de la cuenta:
-    `gpt-image-1-mini` no está disponible en ella). `gpt-5-nano` describe la escena y escribe el **alt** de esa
+    `gpt-image-1-mini` no está disponible en ella). La IA de texto describe la escena y escribe el **alt** de esa
     foto, que sustituye al del Markdown. La imagen se pide a 1536 × 1024 con dos portadas publicadas como
     referencia de estilo (`app/assets/images/blog_cover_refs/`, endpoint de edición) y se recorta a 16:9.
     **Coste**: unos 0,02-0,03 USD por portada en calidad `medium`, solo en los artículos sin foto.
-  - Si la generación falla, el artículo se queda **en borrador** sin portada y llega el aviso al canal Admin con el
+  - Si OpenAI rechaza esa portada concreta, el artículo se queda **en borrador** sin portada y llega el aviso al canal Admin con el
     motivo (paso que falló, tipo de error y mensaje recortado; nunca la traza ni la clave).
   - Ese borrador **no se reintenta solo**: la carpeta queda registrada (`needs_review`) y las pasadas siguientes la
     saltan, así que no se generan más imágenes por ella. Se arregla subiendo una portada en el panel y programando el
     post, o borrando el post y su fila de `blog_drive_imports` para que la próxima pasada lo importe de nuevo (una
-    generación más).
+    generación más). Lo hace `requeue` (abajo), con copia previa.
   - La portada se sube en WebP (máx. 1600 px de ancho) a `blog-images/autopublish/<slug>/`.
 - **Categoría**: la del Markdown si existe; si no, la IA elige la más parecida (y lo anota).
-- **IA**: el modelo más barato de OpenAI (`gpt-5-nano`) para todo, por decisión del dueño. La descripción del PR del publicador explica la
+- **IA**: el modelo de texto más barato de OpenAI (`gpt-6-luna`: 0,10 USD de entrada y 0,50 USD de salida por millón de
+  tokens, comprobado el 2026-12-22) para todo, por decisión del dueño. Hasta el 2026-12-11 era `gpt-5-nano`, que OpenAI apagó. La descripción del PR del publicador explica la
   calidad de la reescritura de sustitutos con nano, con ejemplos.
+
+### Si la IA se cae
+
+«La IA no funciona» y «el producto no se confirma» son cosas distintas:
+
+- **Caída general** (modelo retirado, clave, cuota, OpenAI caído tras 2 reintentos, parámetros que el modelo no admite):
+  la pasada se para, la carpeta **sigue en la cola** y no se crea ningún borrador. Llega **un** aviso al canal Admin con el
+  motivo real (`gpt-5-nano: HTTP 404 model_not_found …`) y, si sigue caída, un recordatorio cada 24 h. La hora del último
+  aviso se guarda en `blog_drive_imports` (fila `aviso-ia-caida`, estado `error`; no es una carpeta: ni `status`, ni los
+  pendientes, ni `requeue` la tienen en cuenta), así que reiniciar el
+  scheduler o lanzar `run-job` a la vez no lo repite; se borra cuando un artículo se monta bien. El job lo
+  reintenta cada hora y sigue solo cuando la IA vuelve. Código: `infrastructure/openai_chat.py` y `AIUnavailableError`.
+- **Problema de un artículo** (respuesta ilegible, contenido rechazado): solo ese artículo se queda en borrador.
+
+Modelo retirado: mira el sustituto y el precio en la [lista de OpenAI](https://developers.openai.com/api/docs/deprecations),
+cambia `BLOG_AUTOPUBLISH_AI_MODEL` y `BLOG_AUTOPUBLISH_WRITER_MODEL` (o `BLOG_AUTOPUBLISH_COVER_MODEL`) en el `.env` del
+NAS y recrea el scheduler (`up -d --no-deps --force-recreate buenchollo-scheduler`; un `restart` no relee el `.env`).
+El modelo tiene que admitir `reasoning_effort` y, para elegir portada, imágenes.
 
 ## Configuración
 
@@ -81,7 +108,7 @@ Variables en el `.env` del NAS (ver [`04-configuration.md`](../project/04-config
 |---|---|
 | `BLOG_AUTOPUBLISH_ENABLED` | `true` para activar el job |
 | `BLOG_AUTOPUBLISH_AUTHOR_ID` | UUID del perfil que firma (un admin) |
-| `BLOG_AUTOPUBLISH_AI_MODEL` / `BLOG_AUTOPUBLISH_WRITER_MODEL` | `gpt-5-nano` (usa `OPENAI_API_KEY`) |
+| `BLOG_AUTOPUBLISH_AI_MODEL` / `BLOG_AUTOPUBLISH_WRITER_MODEL` | `gpt-6-luna` (usa `OPENAI_API_KEY`) |
 | `BLOG_AUTOPUBLISH_COVER_MODEL` / `BLOG_AUTOPUBLISH_COVER_QUALITY` | `gpt-image-2.5-flare` / `medium` (portada generada si no hay foto) |
 | `REMBG_URL` | `http://buenchollo-rembg:7000` |
 | `GOOGLE_DRIVE_CLIENT_ID` / `GOOGLE_DRIVE_CLIENT_SECRET` / `GOOGLE_DRIVE_REFRESH_TOKEN` | OAuth de Drive (abajo) |
@@ -119,7 +146,25 @@ Desde `buenchollo-api/`, con el `.env` cargado:
 | `… import --drive-folder-id <id> [--schedule 2026-12-12T21:00]` | Importa una carpeta de Drive: borrador o, con `--schedule` y completo, programado |
 | `… import --folder <carpeta local> [--schedule …]` | Igual desde una carpeta local (no queda en `blog_drive_imports`) |
 | `… run-job` | Una pasada del job ahora |
+| `… requeue --drive-folder-id <id> [<id> …] --backup-dir backups/<nombre>` | Devuelve a la cola borradores **sin editar** (ver abajo). `--dry-run` solo dice qué haría |
+| `… restore --backup <copia>.json [<copia> …]` | Deshace un `requeue` a partir de sus copias |
 | `… status` | Últimos registros de `blog_drive_imports` |
+
+### Devolver borradores a la cola (`requeue` / `restore`)
+
+`requeue` borra el post y su registro, y el job vuelve a importar la carpeta a su ritmo de un artículo al día.
+
+- **Copia antes de borrar**: `<id del registro>_<id del post>.json`, con hash SHA-256. Se escribe aparte, se relee y solo
+  entonces toma su nombre. Si el proceso se corta antes de confirmar, la base de datos no cambia: repite el comando y
+  aprovecha la copia. Una copia distinta o dañada para ese elemento.
+- **Solo borradores que se puede demostrar que nadie ha editado**: el publicador guarda el post y su registro en la misma
+  transacción, y PostgreSQL anota en cada fila la última que la escribió (`xmin`). Si no coinciden, alguien tocó el post
+  después, aunque fuera al instante. Además `created_at` y `updated_at` tienen que coincidir. No hace falta ningún
+  marcador, así que sirve para borradores antiguos. Una excepción: tras restaurar la base de
+  datos entera desde un `pg_dump`, el `xmin` es el de la restauración y ya no prueba nada; ahí no uses `requeue`.
+- **Uno a uno**: si uno falla, sigue con el resto y el comando acaba con código 1.
+- `restore` comprueba la copia y vuelve a crear las dos filas con sus ids y fechas. No pisa nada: si la carpeta ya se ha
+  vuelto a importar, lo dice y no la toca.
 
 ## Problemas conocidos
 

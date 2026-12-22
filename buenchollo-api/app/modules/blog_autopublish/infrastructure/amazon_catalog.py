@@ -27,6 +27,23 @@ _MAX_IMAGE_BYTES = 15 * 1024 * 1024
 _MIN_INTERVAL = 1.1
 
 
+# Raíz de cada departamento del árbol de categorías; las promociones cuelgan de otra.
+_CATEGORY_ROOT = "Categorías"
+
+
+def category_ids(item: dict) -> frozenset[str]:
+    """Categorías del producto, sin las promocionales («Top Brands…»)."""
+    ids = set()
+    for node in _j(item, "browseNodeInfo", "browseNodes", default=[]) or []:
+        ancestors, parent = [], node.get("ancestor")
+        while parent:
+            ancestors.append(parent.get("displayName"))
+            parent = parent.get("ancestor")
+        if _CATEGORY_ROOT in ancestors and node.get("id"):
+            ids.add(node["id"])
+    return frozenset(ids)
+
+
 class AmazonCatalog:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
@@ -46,7 +63,12 @@ class AmazonCatalog:
             "keywords": keywords,
             "searchIndex": "All",
             "itemCount": 10,
-            "resources": ["images.primary.large", "itemInfo.title"],
+            "resources": [
+                "images.primary.large",
+                "itemInfo.title",
+                "browseNodeInfo.browseNodes",
+                "browseNodeInfo.browseNodes.ancestor",
+            ],
             "languagesOfPreference": ["es_ES"],
         }
         headers = {
@@ -64,6 +86,7 @@ class AmazonCatalog:
                 asin=item["asin"],
                 title=_j(item, "itemInfo", "title", "displayValue", default="") or "",
                 image_url=_j(item, "images", "primary", "large", "url"),
+                categories=category_ids(item),
             )
             for item in items
             if item.get("asin")
