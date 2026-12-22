@@ -63,7 +63,8 @@ py -m venv .venv
 .\.venv\Scripts\python -m pip install --require-hashes -r requirements.txt
 ```
 
-Está listo cuando aparece `Successfully installed ... telethon-1.46.0`. El aviso sobre una versión nueva de `pip` no importa.
+Está listo cuando aparece `Successfully installed ... telethon-1.46.0`. Puedes ignorar dos avisos: `Actual
+environment location may have moved`, normal en una unidad de red, y el de una versión nueva de `pip`.
 
 > **Cada vez que abras una ventana nueva de PowerShell**, vuelve primero a la carpeta:
 > `cd "Z:\IA\02_Proyectos\WEB-Buenchollo\mensajero-telegram\telegram-mensajero"`. Si un comando dice que no encuentra `.\.venv\Scripts\python`, es que falta este paso.
