@@ -31,6 +31,8 @@ que las comprobaciones del administrador distorsionen los datos.
    La versión WhatsApp de cada publicación enlaza a `https://buenchollotech.com/whatsapp`.
 5. Contabilizar el contador público del blog una vez por navegador, artículo y día mediante una
    tabla de unicidad; conservar todos los pageviews para el análisis interno.
+   *Corrección (2026-12-23)*: sumar una visita no cambia `blog_posts.updated_at`, la fecha de última
+   edición que se ve como «Actualizado el» y en el sitemap.
 6. Excluir automáticamente rutas administrativas y administradores, y ofrecer una preferencia local
    para excluir cualquier dispositivo.
 7. Limitar los eventos a 25 meses y ejecutar una limpieza diaria desde el scheduler existente.
