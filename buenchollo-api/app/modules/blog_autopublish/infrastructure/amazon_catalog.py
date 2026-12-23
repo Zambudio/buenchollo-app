@@ -17,6 +17,7 @@ from app.modules.products.infrastructure.amazon_client import (
     AmazonProductClient,
     _j,
 )
+from app.modules.products.infrastructure.amazon_pace import wait_for_amazon_turn
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +92,7 @@ class AmazonCatalog:
             "x-marketplace": "www.amazon.es",
             "Content-Type": "application/json",
         }
+        wait_for_amazon_turn(self._settings)
         resp = requests.post(SEARCH_ENDPOINT, json=payload, headers=headers, timeout=20)
         if resp.status_code != 200:
             logger.error("Amazon SearchItems error %s: %s", resp.status_code, resp.text[:300])
