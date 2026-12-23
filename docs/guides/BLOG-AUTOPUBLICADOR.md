@@ -40,6 +40,8 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   de modelo, sin packs ni recambios, preferiblemente con stock. Si hay duda, decide la IA. Foto: la de Amazon, sin
   fondo (rembg, modelo `isnet-general-use`), centrada en un lienzo WebP transparente de 600 × 600, igual para todas. Bajo la foto, la ficha «Producto manual» con el enlace
   largo `https://www.amazon.es/dp/<ASIN>?tag=<tag>` y el botón «Ver en Amazon».
+- **Libros y contenidos**: la búsqueda descarta lo que Amazon clasifica como libro, audiolibro, música, película, software o
+  tarjeta regalo («DWARF 3 GUÍA DE USUARIO» es un libro, no el telescopio). Vale también para los sustitutos.
 - **Accesorios**: un título que solo nombra el modelo en «compatible con …» o detrás de «para <marca>» es de otro producto
   (una fuente «Compatible con WORX M700» no es el robot) y se descarta antes de elegir.
   Si hay palabras entre «para» y la marca («Funda para ratón Razer …»), no cuenta como coincidencia exacta: decide la IA.
