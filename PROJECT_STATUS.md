@@ -13,6 +13,23 @@
 - **Migración** `20261222180000` (`deals.search_text` y `search_misses`): recolocar tras la de la PR #188 y aplicar **antes** que el código.
 - **Fases siguientes**: Amazon y Coolmod, tras la #188; proveedor de precios, tras su prueba.
 
+## 2026-12-22 · Recorte de productos blancos (en `develop`, sin desplegar)
+
+- **Síntoma**: al QNAP TS-233 y a otros productos les faltaba parte de la foto en el blog. De 75 fotos del publicador, 22 estaban claramente
+  mal y 4 con fallos leves; 7 de esas 26, en artículos programados.
+- **Causa**: isnet da por fondo partes del producto (la carcasa de 248-254 sobre fondo 255, pero también cristal negro y pantallas), nada lo
+  comprobaba, y el lienzo aplicaba la transparencia varias veces, lo que oscurecía el interior.
+- **Cambio**: `cutout.py` contrasta lo que quita el modelo con el color del fondo y, si falta producto, rehace el recorte o usa la foto entera
+  en tarjeta clara. También va a la tarjeta si el borde saldría a escalones. Con las 74 fotos que tienen original en Amazon: 50 con
+  el contorno de siempre, 21 rehechas y 3 en tarjeta (TS-233, Deco BE65 y Thunrlge).
+  Validado sin reajustar con otras 40 fotos de la cola: 27 normales, 8 rehechas y 5 en tarjeta; una sale algo peor (Fanttik E1 Max).
+  Cuatro de las 75 siguen con defectos visibles (Ecowitt, RingConn, RENPHO con pantalla grande y Sainlogic).
+- **Quitafondos**: `buenchollo-rembg` pasa a un proceso por máscara (`scripts/rembg_server.py`) con tope de 1000 MB. Medido en el NAS: 795 MB
+  de pico y menos de 20 MB en reposo; antes ocupaba unos 2 GB entre RAM y swap. Si falla, la pasada se para sin borradores y con un aviso.
+- **Herramienta**: `blog_autopublish.py recut` rehace los publicados y programados con simulación, copia y vuelta atrás. No ejecutada en producción.
+- **Dependencia nueva**: `numpy==2.4.6` (hay que reconstruir la imagen). Los modelos pasan al volumen (`U2NET_HOME`).
+- **Pendiente**: desplegar y rehacer los recortes (TD-77).
+
 ## 2026-12-22 · Publicador del blog: la IA caída ya no crea borradores ni enlaza accesorios (PR #178 y #183, desplegado)
 
 - **Causa**: OpenAI apagó `gpt-5-nano` el 2026-12-11 (`HTTP 404 model_not_found`). La cola estaba programada hasta el 21-dic, así que
