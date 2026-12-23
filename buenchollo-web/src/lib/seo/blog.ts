@@ -1,5 +1,6 @@
 /** SEO del blog: artículos (`BlogPosting`) y listado. */
 import type { BlogPostDetail } from "@/services/api/blog";
+import { lastModifiedAt } from "@/lib/blogDates";
 import { SITE_URL } from "@/lib/site";
 import { absoluteUrl, withBrand, type PageSeo } from "./head";
 import { breadcrumbSchema, ORGANIZATION_ID, type Crumb } from "./schema";
@@ -22,6 +23,7 @@ export function blogPostSeo(post: BlogPostDetail): PageSeo {
   const title = post.seo_title || post.title;
   const description = post.seo_description || post.excerpt || post.title;
   const image = post.og_image_url || post.cover_image_url || null;
+  const modified = lastModifiedAt(post) ?? post.updated_at;
   const crumbs: Crumb[] = [
     { name: "Inicio", path: "/" },
     { name: "Blog", path: "/blog" },
@@ -45,7 +47,7 @@ export function blogPostSeo(post: BlogPostDetail): PageSeo {
         description: post.excerpt || undefined,
         image: image ? [image] : undefined,
         datePublished: post.published_at ?? undefined,
-        dateModified: post.updated_at,
+        dateModified: modified,
         inLanguage: "es-ES",
         wordCount: post.word_count || undefined,
         timeRequired: post.reading_time_minutes ? `PT${post.reading_time_minutes}M` : undefined,
@@ -64,7 +66,7 @@ export function blogPostSeo(post: BlogPostDetail): PageSeo {
       ...(post.published_at
         ? [{ property: "article:published_time", content: post.published_at }]
         : []),
-      { property: "article:modified_time", content: post.updated_at },
+      { property: "article:modified_time", content: modified },
       ...(post.category ? [{ property: "article:section", content: post.category.name }] : []),
       ...post.tags.map((tag) => ({ property: "article:tag", content: tag })),
     ],

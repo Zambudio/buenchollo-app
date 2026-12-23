@@ -126,6 +126,14 @@ describe("blogSitemapEntry", () => {
       priority: "0.6",
     });
   });
+
+  it("sin ediciones, la última modificación es la publicación", () => {
+    const published_at = "2026-12-18T20:00:01.498Z";
+    const lastmod = (updated_at: string) =>
+      blogSitemapEntry({ slug: "guia", updated_at, published_at }).lastmod;
+    expect(lastmod("2026-12-18T20:00:01.003Z")).toBe(published_at);
+    expect(lastmod("2026-12-23T09:06:51.000Z")).toBe("2026-12-23T09:06:51.000Z");
+  });
 });
 
 describe("renderSitemapXml", () => {
