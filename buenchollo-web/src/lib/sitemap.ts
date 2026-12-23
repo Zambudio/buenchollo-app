@@ -2,6 +2,7 @@
  * Construcción del sitemap (`/sitemap.xml`): funciones puras para poder
  * probarlas sin red. La ruta solo obtiene los datos y devuelve el XML.
  */
+import { lastModifiedAt } from "@/lib/blogDates";
 import { SITE_URL } from "@/lib/site";
 import { escapeXml } from "@/lib/xml";
 
@@ -109,7 +110,7 @@ export function categorySitemapEntries(
 export function blogSitemapEntry(post: SitemapPost): SitemapEntry {
   return {
     path: `/blog/${post.slug}`,
-    lastmod: isoDate(post.updated_at, post.published_at),
+    lastmod: isoDate(lastModifiedAt(post)),
     changefreq: "weekly",
     priority: "0.6",
   };

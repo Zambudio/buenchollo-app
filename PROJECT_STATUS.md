@@ -11,8 +11,26 @@
 - **Panel**: publicar en el principal algo que salió hace menos de 10 minutos pide confirmación. Solo con el interruptor encendido.
 - **Instalar**: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md). Migración `20261223120000` (dos tablas nuevas). `TELEGRAM_RELAY_ENABLED`, apagado por defecto.
 - **Envíos dudosos**: el mensajero los busca en el canal y, si faltan, los publica una vez. Lo que no salió o no se sabe se marca en el panel y va en un
-  solo aviso privado, también lo automático. Una programación que choca con el mismo chollo recién publicado ya no queda en error.
+  solo aviso privado, también lo automático. Una programación que choca con el mismo chollo recién publicado ya no queda en error. Cierra TD-84.
 - **Pendiente**: revisión, comprobación previa con un chollo real con foto en el canal de prueba, e instalación.
+
+## 2026-12-23 · Blog: «Actualizado el» solo si hubo una edición (sin desplegar)
+
+- **Problema**: salía en todos los artículos, también en los nunca editados. Al publicar, `updated_at` y `published_at` se guardaban con unas
+  décimas de diferencia y la web las comparaba exactas.
+- **Arreglo**: al publicar, a mano o programado, se guarda la misma fecha en las dos. Archivar y volver a publicar tampoco cuenta como edición.
+  La web solo enseña la fecha si es posterior a la publicación, y los datos para buscadores y el sitemap usan esa misma regla
+  (`src/lib/blogDates.ts`). Vale también para los artículos anteriores.
+- **Desplegar**: después de la #205. Reiniciar API y scheduler; la web, con el despliegue de Cloudflare, en cualquier orden. Sin migración,
+  dependencias ni cambios de `.env`.
+
+## 2026-12-23 · Blog: las visitas ya no cambian «Actualizado el» (sin desplegar)
+
+- **Problema**: el contador de visitas del artículo hacía saltar el `onupdate` de `blog_posts.updated_at`. La web («Actualizado el»), los datos
+  para buscadores y el sitemap daban como fecha de edición la de la última visita. Pasaba en los 21 artículos publicados con visitas, de 32.
+- **Arreglo**: la suma de la visita conserva `updated_at`. Una edición real la sigue cambiando. Prueba de las dos cosas con PostgreSQL real.
+- **Desplegar**: reiniciar la API. Sin migración, dependencias ni cambios de `.env`.
+- **Pendiente**: las fechas ya alteradas siguen igual hasta que el dueño decida. Lo mismo en las fichas de chollos, sin tocar: TD-93.
 
 ## 2026-12-23 · Publicación automática: la prueba elige como en marcha y sin casi iguales (PR #200, desplegada el 2026-12-23)
 

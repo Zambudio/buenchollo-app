@@ -80,7 +80,11 @@ class AnalyticsRepository:
                     await self.session.execute(
                         update(BlogPost)
                         .where(BlogPost.id == post.id)
-                        .values(view_count=BlogPost.view_count + 1)
+                        # Sin tocar `updated_at` (onupdate): una visita no es una edición.
+                        .values(
+                            view_count=BlogPost.view_count + 1,
+                            updated_at=BlogPost.updated_at,
+                        )
                         .returning(BlogPost.view_count)
                     )
                 ).scalar_one()
