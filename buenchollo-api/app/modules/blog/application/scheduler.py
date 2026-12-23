@@ -33,21 +33,15 @@ async def _publish_due_posts(repo: BlogPostRepository) -> int:
         try:
             if session is not None:
                 async with session.begin_nested():
-                    _mark_published(post, now)
+                    post.mark_published(now)
                     await repo.update(post)
             else:
-                _mark_published(post, now)
+                post.mark_published(now)
                 await repo.update(post)
             published += 1
         except Exception:
             logger.exception("Error publicando artículo programado id=%s", post.id)
     return published
-
-
-def _mark_published(post, now: datetime) -> None:
-    post.status = "published"
-    post.published_at = post.published_at or now
-    post.scheduled_for = None
 
 
 async def _run(settings: Settings) -> int:
