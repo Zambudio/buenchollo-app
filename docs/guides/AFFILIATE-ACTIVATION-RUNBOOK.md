@@ -19,8 +19,8 @@
 | Awin | 20982 | PcComponentes | `pending` | `unknown`, deshabilitado |
 | Awin | 124624 | Coolmod | **`joined`** (12-nov) | **habilitado** el 21-nov; feed 114170 «Predeterminado» (es, 12.995 productos); espacios web + Telegram; imágenes web + Telegram marcadas por Pedro (las condiciones no dicen nada de imágenes) |
 | Awin | 77630 | Fnac ES | **`rejected`** (21-nov) | deshabilitado, sin tienda vinculada |
-| Awin | 21707 | Samsung ES | **`joined`** (21-nov) | deshabilitado; feed 53975 (809 productos). **Listo para activar** en el comparador (§9 bis) |
-| Awin | 25399 | Carrefour | **`joined`** | no está en la BD; feed 76395 (75.107 productos). El dueño quiere activarla con aviso: pasos en el §9 bis |
+| Awin | 21707 | Samsung ES | **`joined`** (21-nov) | **habilitado** el 23-dic, solo en el comparador (§9 bis); feed 53975 (807 productos), sin permisos de imagen |
+| Awin | 25399 | Carrefour | **`joined`** | **habilitado** el 23-dic, solo en el comparador y con aviso (§9 bis); feed 76395 (75.107 productos), `supports_import=false` |
 | Awin | 23677 | Xiaomi ES | **`joined`** | no está en la BD; feed 65439 (1.101). Su ficha no menciona comparadores: fuera hasta confirmarlo |
 | Awin | 9294 | Alternate ES | `notjoined`: **no consta la solicitud** | no está en la BD |
 | Awin | 77138 | Powerplanet | `notjoined`: **no consta la solicitud** | no está en la BD |
@@ -250,7 +250,7 @@ además, desmarcar **Habilitado** (§10).
 
 ### Carrefour, con el aviso «Disponibilidad y envío por confirmar en la tienda»
 
-El dueño quiere activarla (2026-12-23). El aviso sale en cada artículo suyo, en lugar de «Disponible», porque
+Activa desde el 2026-12-23. El aviso sale en cada artículo suyo, en lugar de «Disponible», porque
 `STORE_SEARCH_UNCONFIRMED_ADVERTISERS` ya trae `25399` por defecto. No hay que poner nada en el `.env`, salvo para cambiar la lista.
 
 **Tamaño medido** con el sincronizador real, VACUUM tras cada renovación:
@@ -265,6 +265,10 @@ El dueño quiere activarla (2026-12-23). El aviso sale en cada artículo suyo, e
 - El espacio de la primera renovación no se devuelve: se reutiliza en la siguiente. La base de datos pasaría de 73 a unos **190 MB fijos**
   de los 500 del plan gratuito.
 - `supports_import=false` tiene que estar puesto **antes** de la primera sincronización. El alta de abajo ya lo hace.
+
+**Medido en producción el 2026-12-23**: 75.107 filas en 99 s, con la latencia de la base de datos estable en 36 ms; la base de datos pasó de
+74 a 126 MB. Las búsquedas tardan de 0,9 a 1,9 s en el NAS, sin contar Amazon. Falta medir el tamaño tras las renovaciones diarias. De 4
+precios comparados con su web, 2 iguales, uno a 1 € y una lavadora 35 € más cara en la web.
 
 **Alta** (con esta versión ya desplegada, API y web):
 

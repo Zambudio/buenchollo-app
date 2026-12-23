@@ -3,12 +3,19 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
-## 2026-12-23 · Más catálogos en «Buscar en otras tiendas» (en PR, sin desplegar ni activar)
+## 2026-12-23 · Más catálogos en «Buscar en otras tiendas» (#221, desplegado; Samsung y Carrefour activas)
+
+- **Desplegado** (release #226, `594e273` en `main`): API y scheduler reiniciados a las 19:28, sin migraciones (sigue `20261223180000`).
+- **Activas**: Samsung a las 19:33 (807 productos) y Carrefour a las 19:48 (75.107), con `STORE_SEARCH_AWIN_ADVERTISERS=124624,21707,25399`.
+  La base de datos pasó de 73 a 126 MB; se esperan unos 190 tras las renovaciones diarias.
+- **Comprobado en la web**, en móvil y escritorio: aviso solo en Carrefour, envío, fecha y enlaces con nuestro identificador.
+- **Vuelta atrás**: quitar el id de la variable y recrear `buenchollo-api` (runbook, § 9 bis). Código: `1fb83cf`. Copia previa:
+  `bct-prod-20261223T182319Z.dump`.
 
 - **Estado real de las altas**: aprobadas Samsung, Carrefour y Xiaomi; PcComponentes, pendiente; AliExpress, rechazada; Alternate y
   Powerplanet no constan como solicitadas; Tradedoubler no da ningún catálogo. Tabla en el
   [runbook](docs/guides/AFFILIATE-ACTIVATION-RUNBOOK.md).
-- **Samsung y Carrefour, listas para activar** (pasos en el runbook, § 9 bis); Xiaomi, fuera hasta confirmar que admite comparadores.
+- **Xiaomi**, fuera hasta confirmar que admite comparadores.
 - **Carrefour**: cada artículo avisa «Disponibilidad y envío por confirmar en la tienda» (`STORE_SEARCH_UNCONFIRMED_ADVERTISERS`). Se guarda solo
   lo necesario para comparar: 117 MB fijos en vez de 204, con los mismos productos.
 - **Búsquedas genéricas** («lavadora», «ipad»): antes el producto que sus recambios, también en Coolmod. Las exactas y las de accesorios, igual.
@@ -16,7 +23,6 @@
   catálogo que llega vacío no borra el bueno; se reconocen «recondicionado», «seminuevo» y «segunda mano».
 - **Código**: capacidad y categoría de Samsung, sin correas ni seguros; envío a la vista y contado al ordenar; tope de 10 lecturas por
   búsqueda; los accesorios caros ya no tapan la consola; las consultas simultáneas se comparten entre catálogos.
-- **Despliegue**: API y web, en cualquier orden. Sin migraciones. Activar es aparte (runbook, § 9 bis).
 
 ## 2026-12-23 · Un fallo de la base de datos ya no descoloca a los programadores (PR #217, sin desplegar)
 
