@@ -5,7 +5,7 @@ programaciones siguieron en «programado» durante horas sin ningún error. Este
 vigilante corre en el proceso de la API, no en el scheduler (que es lo que
 vigila): cada 5 min busca las que llevan más de 15 min de retraso y avisa una
 sola vez por programación a un chat privado de Telegram (`TELEGRAM_OPS_CHAT_ID`).
-Nunca al canal Admin: en producción es el canal público de chollos. Sin ese
+Nunca a un canal o grupo: es un aviso privado. Sin ese
 chat, el aviso queda solo como warning en el log.
 """
 

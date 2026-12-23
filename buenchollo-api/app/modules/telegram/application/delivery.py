@@ -13,6 +13,6 @@ def in_doubt(bot, *, automatic: bool = False) -> bool:
 
 def unconfirmed_notice(title: str) -> str:
     return (
-        f"⚠️ Publicación sin confirmar: {title}. Telegram no respondió al enviarla. Se da por publicada y no se "
-        "reenvía sola: comprueba si salió."
+        f"⚠️ Publicación sin confirmar: {title}. Telegram no respondió al enviarla y no se "
+        "reenvía sola: mira si salió antes de repetirla."
     )

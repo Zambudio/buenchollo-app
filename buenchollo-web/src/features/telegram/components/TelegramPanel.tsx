@@ -23,6 +23,7 @@ import {
 import { whatsappNotice } from "../whatsapp-notice";
 import { toast } from "sonner";
 import {
+  isAlreadyPublished,
   telegramApi,
   type TelegramChannel,
   type TelegramGenerateRequest,
@@ -101,6 +102,7 @@ export function TelegramPanel({
   const [text, setText] = useState("");
   const [generating, setGenerating] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const publicationKey = useRef(crypto.randomUUID());
   const [scheduling, setScheduling] = useState(false);
   const [scheduledAt, setScheduledAt] = useState(() =>
     defaultScheduledAt ? toDatetimeLocal(defaultScheduledAt) : defaultScheduleDate(),
@@ -337,7 +339,7 @@ export function TelegramPanel({
   };
 
   // ── Publicar ───────────────────────────────────────────────────────────────
-  const handlePublish = async () => {
+  const handlePublish = async (repeat = false) => {
     if (!text.trim()) {
       toast.error("El mensaje está vacío");
       return;
@@ -347,6 +349,7 @@ export function TelegramPanel({
       return;
     }
 
+    if (repeat) publicationKey.current = crypto.randomUUID();
     setPublishing(true);
     try {
       const selectedImage = images[imageIdx] ?? null;
@@ -366,11 +369,13 @@ export function TelegramPanel({
         previous_price: dealData.previous_price ?? null,
         discount_percentage: dealData.discount_percentage ?? null,
         store_name: dealData.store_name ?? null,
+        publication_key: publicationKey.current,
+        confirm_repeat: repeat,
       });
       const notify = result.unconfirmed ? toast.warning : toast.success;
       notify(result.unconfirmed ? "Envío sin confirmar" : "✅ Publicado en Telegram", {
         description: result.unconfirmed
-          ? "Telegram no respondió. Comprueba en el canal si salió antes de volver a publicarlo."
+          ? "Telegram no respondió. Se comprobará solo y el resultado quedará en el panel. No lo repitas."
           : whatsappNotice(result),
         duration: 15_000,
         action: whatsapp
@@ -380,7 +385,12 @@ export function TelegramPanel({
       onClose();
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Error desconocido";
-      toast.error("Telegram: " + msg);
+      toast.error("Telegram: " + msg, {
+        ...(isAlreadyPublished(e) && {
+          duration: 15_000,
+          action: { label: "Publicar otra vez", onClick: () => void handlePublish(true) },
+        }),
+      });
     } finally {
       setPublishing(false);
     }
@@ -826,7 +836,7 @@ export function TelegramPanel({
           )}
           <button
             type="button"
-            onClick={handlePublish}
+            onClick={() => void handlePublish()}
             disabled={publishing || scheduling || savingImage || !text.trim() || !channelId}
             className="w-full bg-cyan-glow text-surface-900 font-mono text-sm font-bold py-3 flex items-center justify-center gap-2 hover:bg-foreground disabled:opacity-50"
           >

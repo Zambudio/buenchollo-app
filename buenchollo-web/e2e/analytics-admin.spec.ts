@@ -89,7 +89,7 @@ test.beforeEach(async ({ page }) => {
     if (url.pathname.endsWith("/notifications/unread-count")) {
       return route.fulfill({ json: { count: 0 } });
     }
-    if (url.pathname.endsWith("/notifications")) {
+    if (url.pathname.endsWith("/notifications") || url.pathname.endsWith("/telegram/doubts")) {
       return route.fulfill({ json: [] });
     }
     if (url.pathname.endsWith("/analytics/admin/overview")) {

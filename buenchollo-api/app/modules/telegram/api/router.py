@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 import asyncio
 import logging
 from fastapi import APIRouter, Depends, Request, Response
@@ -21,15 +21,19 @@ from app.modules.affiliates.domain.offers import NETWORK_TRACKING_HOSTS
 from app.modules.affiliates.infrastructure.repository import AffiliateRepository
 from app.modules.telegram.application.deal_card import DealCardData
 from app.modules.telegram.application.deal_photo import card_data, render_card, send_deal_post, store_name_of
-from app.modules.telegram.application.delivery import in_doubt, unconfirmed_notice
+from app.modules.telegram.application.delivery import in_doubt
+from app.modules.telegram.application.doubts import record_doubt
+from app.modules.telegram.application.main_channel import build_main_channel_publisher, content_of
 from app.modules.telegram.application.post_generator import TelegramPostGenerator
 from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
 from app.modules.telegram.application.whatsapp_formatter import to_whatsapp_text
 from app.modules.telegram.application.weekly_digest import announce_to_whatsapp, build_weekly_digest_service
 from app.modules.telegram.application.publications import channel_kind, record_safely, with_current_price
+from app.modules.telegram.infrastructure.doubt_repository import TelegramDoubtRepository
 from app.modules.telegram.infrastructure.publication_repository import TelegramPublicationRepository
 from app.modules.telegram.domain.exceptions import (
     TelegramChannelNotConfigured,
+    TelegramDoubtNotFound,
     TelegramNotConfigured,
     TelegramNotifyPayloadInvalid,
     TelegramSendFailed,
@@ -40,6 +44,7 @@ from app.modules.telegram.api.schemas import (
     TelegramCategoryAddRequest,
     TelegramCategoriesResponse,
     TelegramChannel,
+    TelegramDoubtResponse,
     TelegramGenerateRequest,
     TelegramGenerateResponse,
     TelegramNotifyRequest,
@@ -277,12 +282,19 @@ async def notify_deal(
         raise TelegramChannelNotConfigured()
 
     # Flujo panel: texto pre-formateado con custom entities
+    relayed = False
+    relay = {
+        "key": f"p-{payload.publication_key or uuid4()}", "source": "panel",
+        "content": content_of(payload.deal_id, payload.text or payload.title or ""),
+        "title": payload.title or (payload.text or "").strip().partition("\n")[0],
+    }
     card: bytes | None = None
     sent_text: str | None = None
     deal = None
     if payload.text:
         generator = TelegramPostGenerator()
         deal = await _saved_deal(db, payload.deal_id)
+        relay["title"] = payload.title or getattr(deal, "title", None) or relay["title"]
         store_name = payload.store_name or store_name_of(deal)
         data = _notify_card_data(payload, deal)
 
@@ -293,16 +305,16 @@ async def notify_deal(
             return generator.build_entities(text, store_name=store_name)
 
         card = await run_in_threadpool(render_card, bot, payload.image_url, data)
-        sent_text = await run_in_threadpool(
-            send_deal_post,
-            bot,
-            text=payload.text,
-            entities_for=entities_for,
-            image_url=payload.image_url,
-            chat_id=channel_id,
-            card=card,
-            data=data,
-        )
+        post = {
+            "text": payload.text, "entities_for": entities_for, "image_url": payload.image_url,
+            "chat_id": channel_id, "card": card, "data": data,
+        }
+        publisher = build_main_channel_publisher(db, settings)
+        relayed = publisher.handles(channel_id)
+        if relayed:
+            sent_text = await publisher.publish(bot, confirmed=payload.confirm_repeat, **relay, **post)
+        else:
+            sent_text = await run_in_threadpool(send_deal_post, bot, **post)
         ok = sent_text is not None
 
     # Flujo rápido: construir mensaje en MarkdownV2
@@ -326,11 +338,9 @@ async def notify_deal(
     unconfirmed = in_doubt(bot)
     if not ok and not unconfirmed:
         raise TelegramSendFailed()
-    if unconfirmed and settings.telegram_admin_channel_id:
-        title = payload.title or getattr(deal, "title", None) or payload.text.strip().splitlines()[0]
-        await run_in_threadpool(
-            bot.send_admin_notification, unconfirmed_notice(title), chat_id=settings.telegram_admin_channel_id,
-        )
+    if unconfirmed and not relayed:
+        await record_doubt(db, bot, settings.telegram_admin_channel_id, channel_id=channel_id, **relay)
+        await db.commit()  # lo que falle después no puede borrarla
 
     if payload.text:
         await record_safely(
@@ -411,6 +421,26 @@ async def list_publications(
         TelegramPublicationResponse.model_validate(p).model_copy(update={"repriced_text": text})
         for p, text in zip(publications, repriced)
     ]
+
+
+# ── Publicaciones que no se sabe si salieron ─────────────────────────────────
+
+@router.get("/doubts", response_model=list[TelegramDoubtResponse])
+async def list_doubts(
+    db: AsyncSession = Depends(get_db),
+    _auth=Depends(require_admin),
+) -> list[TelegramDoubtResponse]:
+    return [TelegramDoubtResponse.model_validate(d) for d in await TelegramDoubtRepository(db).to_review()]
+
+
+@router.post("/doubts/{key}/reviewed", status_code=204)
+async def review_doubt(
+    key: str,
+    db: AsyncSession = Depends(get_db),
+    _auth=Depends(require_admin),
+) -> None:
+    if not await TelegramDoubtRepository(db).mark_reviewed(key, datetime.now(timezone.utc)):
+        raise TelegramDoubtNotFound()
 
 
 # ── Resumen semanal «Los chollos de la semana» ────────────────────────────────

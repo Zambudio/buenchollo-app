@@ -5,7 +5,7 @@ precio corregido cuando el chollo vuelve a estar en oferta (catálogo permanente
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, Uuid
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
@@ -39,3 +39,39 @@ class TelegramPublication(Base):
     sent_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), default=lambda: datetime.now(timezone.utc)
     )
+
+
+# Un envío al canal principal: solo publica quien consigue el paso. Mientras está abierto
+# (también si es dudoso y se busca en el canal) nadie más puede publicar lo mismo.
+RELAY_CALLING, RELAY_BOT, RELAY_DOUBTFUL = "llamando", "bot_enviando", "dudoso"
+RELAY_OPEN = (RELAY_CALLING, RELAY_BOT, RELAY_DOUBTFUL)
+# Finales. «fallido»: no salió y quien lo pidió ya lo sabe. «no_salio» y «sin_confirmar»
+# se enseñan en el panel y se avisan.
+RELAY_SENT, RELAY_FAILED = "enviado", "fallido"
+RELAY_NOT_SENT, RELAY_UNKNOWN = "no_salio", "sin_confirmar"
+
+
+class TelegramRelay(Base):
+    __tablename__ = "telegram_relays"
+    __table_args__ = (
+        # Dos claves no pueden estar publicando lo mismo a la vez.
+        Index(
+            "uq_telegram_relays_open", "channel_id", "content", unique=True,
+            postgresql_where=text("state IN ('llamando', 'bot_enviando', 'dudoso')"),
+        ),
+        Index("ix_telegram_relays_content", "channel_id", "content", "closed_at"),
+    )
+
+    key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    channel_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    content: Mapped[str] = mapped_column(String(80), nullable=False)  # producto, chollo o huella del texto
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    title: Mapped[str] = mapped_column(String(300), nullable=False)
+    source: Mapped[str] = mapped_column(String(16), nullable=False)  # panel | scheduled | auto
+    message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Siempre con el reloj de la base de datos. `closed_at`: cuándo se supo cómo acabó.
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

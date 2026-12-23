@@ -159,6 +159,7 @@ class Settings(BaseSettings):
             self.telegram_main_channel_id = ""
             self.telegram_admin_channel_id = ""
             self.telegram_ops_chat_id = ""
+            self.telegram_relay_enabled = False
         return self
 
     @model_validator(mode="after")
@@ -244,10 +245,15 @@ class Settings(BaseSettings):
     telegram_main_channel_id: str = ""
     telegram_admin_channel_id: str = ""
     # Chat privado para avisos de operación (programaciones atrasadas). Nunca el
-    # canal Admin: en producción es el canal público. Vacío → solo el log. Debe
+    # grupo de administración: es un aviso privado. Vacío → solo el log. Debe
     # ser un id positivo distinto de los canales; si no, no se envía nada y
     # queda un warning (overdue_watchdog.ops_chat_problem).
     telegram_ops_chat_id: str = ""
+    # Mensajero: publica en el canal principal con la cuenta del dueño, que conserva
+    # los iconos animados (docs/guides/MENSAJERO-SERVICIO.md). Apagado, todo sale por el bot.
+    telegram_relay_enabled: bool = False
+    telegram_relay_url: str = "http://buenchollo-mensajero:8080"
+    telegram_relay_token: str = ""
     # Base de los enlaces a la web en avisos (canal Admin de Telegram).
     public_site_url: str = "https://buenchollotech.com"
     # Resumen «Los chollos de la semana» al canal Admin (domingos 22:30, Madrid).
