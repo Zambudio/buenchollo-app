@@ -110,6 +110,16 @@ def test_finished_run_does_nothing_more(account, capsys):
     assert "Método recomendado" in capsys.readouterr().out
 
 
+def test_a_session_moved_to_the_service_can_be_authorised_again(account):
+    assistant.main()
+    session.session_path().unlink()
+    account.authorized = False
+    account.calls.clear()
+    assert assistant.main() == 0
+    assert account.logins == 2 and account.key_requests == 1
+    assert session.session_path().exists() and account.writes == []
+
+
 def test_only_writes_in_its_own_channel(account):
     account.channels = {c.id: c for c in (admin_chat(), main_channel())}
     assert assistant.main() == 0
