@@ -7,14 +7,14 @@ Telegram, Amazon, WhatsApp y el correo son simulados.
 """
 
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import get_settings
@@ -76,6 +76,24 @@ async def _rejecting(engine, table: str, condition: str):
             await conn.execute(text(f"DROP TRIGGER it_rechaza ON {table}"))
 
 
+@contextmanager
+def _losing_commit(applies):
+    """El siguiente commit que cumpla `applies()` se guarda, pero su respuesta se pierde."""
+    commit, lost = AsyncSession.commit, []
+
+    async def cut(session):
+        lose = not lost and applies()
+        await commit(session)
+        if lose:
+            lost.append(True)
+            raise ConnectionResetError("it_fallo_simulado")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(AsyncSession, "commit", cut)
+        yield
+    assert lost, "no se ha llegado a cortar"
+
+
 def _errors(caplog) -> list[str]:
     return [r.getMessage() for r in caplog.records if r.levelname == "ERROR"]
 
@@ -112,9 +130,14 @@ async def post(engine):
         await setup.commit()
     yield post
     whatsapp._last_alert.clear()
+    whatsapp._unsent.clear()
     async with AsyncSession(engine) as cleanup:
         await cleanup.execute(delete(WhatsAppPost).where(WhatsAppPost.id == post.id))
         await cleanup.commit()
+
+
+def _reserved(post) -> bool:
+    return any(post_id == post.id for post_id, _ in whatsapp._unsent)
 
 
 async def _whatsapp_step(engine, gateway, now, notices):
@@ -165,7 +188,7 @@ async def test_whatsapp_no_salio_y_no_se_guardo(engine, post, caplog):
 
     assert await _whatsapp_step(engine, gateway, NOW + timedelta(minutes=15), notices) == 0
     saved = await _saved_post(engine, post)
-    assert (saved.status, saved.sending_at, saved.attempts) == ("pending", None, 1)
+    assert (saved.status, saved.sending_at, saved.attempts) == ("pending", None, 0)
 
     gateway.error = None
     assert await _whatsapp_step(engine, gateway, NOW + timedelta(minutes=20), notices) == 1
@@ -174,13 +197,51 @@ async def test_whatsapp_no_salio_y_no_se_guardo(engine, post, caplog):
 
 async def test_whatsapp_corte_tras_enviar_y_no_se_guardo_no_se_repite(engine, post):
     """Sin respuesta de la pasarela pudo salir: no se reenvía y se avisa."""
-    gateway, notices = Gateway(GatewayError("sin respuesta (ConnectionError)", offline=True)), []
-    condition = f"NEW.id = '{post.id}' AND OLD.sending_at IS NOT NULL AND NEW.sending_at IS NULL"
+    gateway, notices = Gateway(GatewayError("sin respuesta (ConnectionError)", unknown=True)), []
+    condition = f"NEW.id = '{post.id}' AND NEW.status = 'published'"
     async with _rejecting(engine, "whatsapp_posts", condition):
         await _whatsapp_step(engine, gateway, NOW, notices)
     gateway.error = None
     await _whatsapp_step(engine, gateway, NOW + timedelta(minutes=15), notices)
     assert gateway.sent == [] and "sin confirmar" in notices[-1]
+
+
+async def test_whatsapp_se_pierde_la_respuesta_al_reservar(engine, post):
+    """La reserva se guardó, pero no se llegó a llamar a la pasarela: sale después, una vez."""
+    gateway, notices = Gateway(), []
+    with _losing_commit(lambda: _reserved(post)):
+        assert await _whatsapp_step(engine, gateway, NOW, notices) == 0
+    saved = await _saved_post(engine, post)
+    assert (saved.status, saved.sending_at, gateway.sent) == ("pending", NOW, [])
+
+    for minutes in (5, 10, 15, 20):
+        await _whatsapp_step(engine, gateway, NOW + timedelta(minutes=minutes), notices)
+    assert gateway.sent == [post.text] and (await _saved_post(engine, post)).last_error is None
+    assert len(notices) == 1 and "fallo al procesar" in notices[0]
+
+
+async def test_whatsapp_se_reserva_y_se_reinicia_no_se_repite(engine, post):
+    """Sin la memoria del proceso no se sabe si salió: no se reenvía y se avisa."""
+    gateway, notices = Gateway(), []
+    with _losing_commit(lambda: _reserved(post)):
+        await _whatsapp_step(engine, gateway, NOW, notices)
+    whatsapp._unsent.clear()
+    for minutes in (5, 15, 20):
+        await _whatsapp_step(engine, gateway, NOW + timedelta(minutes=minutes), notices)
+    assert gateway.sent == [] and "sin confirmar" in notices[-1]
+
+
+async def test_whatsapp_caducada_a_mitad_de_envio_no_se_da_por_descartada(engine, post, schedules):
+    """Pudo salir: hay que mirarlo en el Canal, no decir que no se publicó."""
+    async with AsyncSession(engine) as setup:
+        await setup.execute(update(Deal).where(Deal.id == schedules.bad_deal).values(status="expired"))
+        await setup.execute(update(WhatsAppPost).where(WhatsAppPost.id == post.id).values(
+            deal_id=schedules.bad_deal, sending_at=NOW - timedelta(minutes=15)))
+        await setup.commit()
+    gateway, notices = Gateway(), []
+    await _whatsapp_step(engine, gateway, NOW, notices)
+    assert gateway.sent == [] and (await _saved_post(engine, post)).status == "published"
+    assert len(notices) == 1 and "sin confirmar" in notices[0]
 
 
 async def test_whatsapp_una_que_no_se_puede_cerrar_no_frena_a_las_demas(engine, post):
@@ -303,7 +364,7 @@ async def test_programada_sale_pero_la_bd_no_lo_guarda(engine, schedules, caplog
     assert rows[1].cancellation_reason == publication_worker.SAVE_FAILED
     assert await _deal_status(engine, schedules.bad_deal) == "active"
     [notice] = bot.notices
-    assert rows[1].title in notice and "no se reenvía" in notice
+    assert rows[1].title in notice and "No la repitas" in notice
     assert any(schedules.bad in error for error in _errors(caplog)) and "it_fallo_simulado" in caplog.text
 
     await _publish_due(engine, bot, NOW + timedelta(minutes=30))

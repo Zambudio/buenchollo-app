@@ -1,12 +1,17 @@
-import { Outlet, Link, createRootRoute, HeadContent, Scripts } from "@tanstack/react-router";
+import {
+  Outlet,
+  Link,
+  createRootRouteWithContext,
+  HeadContent,
+  Scripts,
+} from "@tanstack/react-router";
 import { useEffect } from "react";
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { AuthProvider } from "@/hooks/useAuth";
 import { ThemeProvider, THEME_INIT_SCRIPT } from "@/hooks/useTheme";
 import { initErrorTracking } from "@/lib/logger";
 import { Toaster } from "@/components/ui/sonner";
 import { WelcomeProfileDialog } from "@/features/auth/components/WelcomeProfileDialog";
-import { queryClient } from "@/lib/query-client";
 import { AnalyticsTracker } from "@/features/analytics/components/AnalyticsTracker";
 
 import { SITE_URL } from "@/lib/site";
@@ -49,7 +54,7 @@ function NotFoundComponent() {
   );
 }
 
-export const Route = createRootRoute({
+export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()({
   head: () => ({
     meta: [
       { charSet: "utf-8" },
@@ -137,6 +142,8 @@ function RootShell({ children }: { children: React.ReactNode }) {
 }
 
 function RootComponent() {
+  const { queryClient } = Route.useRouteContext();
+
   // Error tracking del navegador (TD-14). Inerte si VITE_SENTRY_DSN está
   // vacío; el SDK se carga en un chunk aparte solo cuando hay DSN.
   useEffect(() => {

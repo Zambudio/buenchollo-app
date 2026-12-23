@@ -10,6 +10,7 @@ Lo que no cabe espera al siguiente hueco; con cola acumulada sale primero lo má
 reciente. Lo que es de un chollo ya caducado no se publica: se descarta y se avisa.
 
 Fallos:
+  · sin respuesta de la pasarela → solo se repite si no se pudo ni conectar;
   · pasarela caída, WhatsApp sin vincular o mala configuración (token, Canal,
     rol) → no cuenta como intento; un aviso al canal Admin como mucho cada 6 h;
   · error al publicar → hasta 5 intentos; desde el 3.º, solo texto (si la imagen
@@ -55,9 +56,10 @@ _JID = re.compile(r"^\d+@newsletter$")
 _resolved_jid: dict[str, tuple[str, datetime]] = {}
 ROLE_RECHECK = timedelta(hours=6)
 _last_alert: dict[str, datetime] = {}
-# Envíos que la pasarela rechazó (contestó que no), por si la BD no deja anotarlo: publicación →
-# `sending_at` de ese intento. Sin esto acabarían dados por publicados.
-_rejected: dict[str, datetime] = {}
+# Intentos (publicación, `sending_at`) que consta que no salieron, porque no se
+# llegó a llamar a la pasarela o porque contestó que no, por si la BD no deja
+# anotarlo. Sin esto acabarían dados por publicados.
+_unsent: set[tuple[str, datetime]] = set()
 
 
 def _first_line(text: str) -> str:
@@ -137,7 +139,7 @@ class WhatsAppPublisher:
         try:
             published = await self._handle(post, now)
             await self.session.commit()
-            _rejected.pop(post_id, None)
+            _unsent.difference_update([attempt for attempt in _unsent if attempt[0] == post_id])
             return published
         except Exception:
             logger.exception("WhatsApp: error con la publicación %s", post_id)
@@ -148,8 +150,9 @@ class WhatsAppPublisher:
             return 0
 
     async def _handle(self, post: WhatsAppPost, now: datetime) -> int:
-        if post.sending_at is not None and _rejected.get(post.id) == post.sending_at:
-            post.sending_at = None  # consta que no salió
+        if (post.id, post.sending_at) in _unsent:
+            post.sending_at = None  # sale en el siguiente paso, si no ha caducado
+            return 0
         if being_sent(post.sending_at, now):
             return 0
         if post.sending_at is not None:
@@ -174,7 +177,9 @@ class WhatsAppPublisher:
             size = image_size(image) if image else None
             # Confirmado antes de publicar: ni un reinicio ni un fallo de BD la repiten.
             post.sending_at = now
+            _unsent.add((post.id, now))
             await self.session.commit()
+            _unsent.discard((post.id, now))
             message_id = await asyncio.to_thread(self.client.send, jid, post.text, image, size)
             dropped_image = post.image is not None and not with_image
             self._published(post, message_id, now)
@@ -187,9 +192,8 @@ class WhatsAppPublisher:
                 post.last_error = "La pasarela no confirmó la publicación (tiempo agotado); se da por publicada"
                 await self._notify(f"⚠️ WhatsApp no confirmó una publicación; revisa el Canal. {self._title(post)}")
                 return 1
-            # Sin respuesta de la pasarela no es seguro que no saliera.
-            if post.sending_at is not None and exc.status is not None:
-                _rejected[post.id] = post.sending_at
+            if post.sending_at is not None:
+                _unsent.add((post.id, post.sending_at))
             post.sending_at = None
             if exc.offline:
                 await self._offline(str(exc), now)

@@ -14,6 +14,7 @@ from __future__ import annotations
 import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -88,9 +89,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _discard(self, length: int) -> None:
         self.connection.settimeout(DISCARD_TIMEOUT)
-        left = min(length, MAX_DISCARD)
+        left, deadline = min(length, MAX_DISCARD), time.monotonic() + TIMEOUT
         try:
-            while left > 0 and (chunk := self.rfile.read(min(left, 64 * 1024))):
+            while left > 0 and time.monotonic() < deadline and (chunk := self.rfile.read1(min(left, 64 * 1024))):
                 left -= len(chunk)
         except OSError:
             pass  # el cliente ha dejado de enviar

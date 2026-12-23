@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
+import { seedSession } from "./support/session";
 
 const localEnv = existsSync(".env") ? readFileSync(".env", "utf8") : "";
 const supabaseUrl =
@@ -88,7 +89,7 @@ test.beforeEach(async ({ page }) => {
     if (url.pathname.endsWith("/notifications/unread-count")) {
       return route.fulfill({ json: { count: 0 } });
     }
-    if (url.pathname.endsWith("/notifications")) {
+    if (url.pathname.endsWith("/notifications") || url.pathname.endsWith("/telegram/doubts")) {
       return route.fulfill({ json: [] });
     }
     if (url.pathname.endsWith("/analytics/admin/overview")) {
@@ -131,18 +132,7 @@ test("muestra la atribución y permite cambiar periodo y excluir el dispositivo"
     if (message.type() === "error") consoleErrors.push(message.text());
   });
   await page.goto("/");
-  const authError = await page.evaluate(
-    async ({ token }) => {
-      const { supabase } = await import("/src/integrations/supabase/client.ts");
-      const { error } = await supabase.auth.setSession({
-        access_token: token,
-        refresh_token: "test-refresh-token",
-      });
-      return error?.message ?? null;
-    },
-    { token: accessToken },
-  );
-  expect(authError).toBeNull();
+  await seedSession(page, supabaseUrl, accessToken);
 
   await page.goto("/admin/analitica");
 

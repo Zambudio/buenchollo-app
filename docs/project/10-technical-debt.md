@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-23** (TD-102 cerrada y nueva TD-103; TD-93, fechas de modificación; TD-92 cerrada; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-23** (TD-102 y TD-103 cerradas; PR #204, mensajero de Telegram: TD-84 cerrada y nuevas TD-94, TD-96 a TD-98 y TD-100; TD-93, fechas de modificación; TD-92 cerrada; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -51,8 +51,7 @@
 - **TD-57 — Frontend: bundle inicial de 776 kB y componentes grandes (AUD-17, AUD-18).**
   Analizar el chunk inicial y separar por ruta; extraer hooks y subcomponentes de
   `chollo.$slug.tsx`, `RecommendedAlertsBlock`, `TelegramPanel`, `admin.chollos.tsx` y
-  `ScheduledDealsCalendar`; un único patrón de carga de datos (TanStack Query) y
-  `QueryClient` por petición en el Worker.
+  `ScheduledDealsCalendar`; un único patrón de carga de datos (TanStack Query).
 - **TD-58 — Accesibilidad (AUD-19).** Lightbox de la ficha y panel de Telegram con diálogos
   hechos a mano (sin foco ni Escape); ≈ 80 controles sin etiqueta asociada; textos de 10 px.
 - **TD-59 — Huecos de test (AUD-22).** Tests de contrato con respuestas grabadas de Amazon y
@@ -160,12 +159,11 @@
   - Con unas 8 publicaciones a la vez, las últimas llamarían juntas a Amazon, porque el turno espera 5 s como mucho
     (`amazon_pace.py`).
   - Dos IP pueden gastar las 150 búsquedas del día (el límite por IP es por proceso). Las publicaciones no lo notan.
+  - En la primera visita desde el móvil, el aviso de cookies tapa el botón hasta que se cierra o se baja la página.
+  - Coolmod puede salir «Agotado» y tener ya existencias, o al revés: el dato es el del catálogo del día.
 
 ## 🟢 Baja — publicación automática y envíos a Telegram (2026-12-23)
 
-- **TD-84 — El aviso «sin confirmar» de una manual puede perderse.** Va por el mismo Telegram que acaba de fallar y se intenta una
-  vez; en el panel, la programación queda como «publicado», sin ninguna marca. Solución: guardar «sin confirmar» en
-  `cancellation_reason`, como ya se hace tras una caída.
 - **TD-85 — Una automática que no se puede cerrar para el publicador.** Si tras una caída a mitad de envío sus datos no se pueden
   aplicar a la ficha, sigue contando como pendiente (`has_pending_auto`) y no se puede editar ni borrar desde el panel. Avisa una
   vez en Admin, pero hay que arreglarla en la base de datos. Solo se ha visto forzándolo. Falta explicar en la guía cómo hacerlo.
@@ -174,6 +172,16 @@
   ficha: un producto mal clasificado, o una submarca que no esté en `_SAME_HOUSE` (`domain/similar.py`), se escapa. De 849 chollos
   publicados en 60 días, 22 no tienen marca. Si se repite en la práctica, ampliar esa lista.
 - **TD-91 — «Próximos candidatos» enseña la cola por puntuación**, con variantes y casi iguales, no el orden en que saldrán.
+- **TD-94 — Nadie avisa si los iconos animados se pierden por algo que no sea la sesión** (servicio parado, sin Premium, cuenta limitada 24 h).
+  Los chollos salen igual por el bot y el motivo queda en el log. Se dejó así porque el dueño pidió avisos solo por la sesión y por lo que no
+  sale. Si molesta, un aviso tras varias horas seguidas sin animación.
+- **TD-98 — `cloudflared` y `db-backup` cargan el `.env` entero**, también `TELEGRAM_RELAY_TOKEN`, que con acceso a la red interna deja publicar en
+  el canal. Ya pasaba con las demás claves. Es un cambio del compose de producción: hacerlo aparte, dando a cada uno solo sus variables.
+- **TD-96 — El panel propone «Canal Admin» por defecto**, que va por el bot y sin iconos. Cambiarlo a «Canal General» al encender el mensajero es
+  decisión del dueño: hoy revisa en Admin y reenvía a mano.
+- **TD-100 — El número de mensaje de un envío resuelto más tarde no llega a `telegram_publications`**, solo a `telegram_relays`. Y si alguien copia a
+  mano el mismo texto en el canal, puede apuntarse el suyo. Hoy nada lee ese número: hacerlo cuando haga falta.
+- **TD-97 — La imagen base del mensajero está fijada por huella** y no recibe parches sola. Revisarla al actualizar Telethon.
 
 ## 🟢 Baja — quitafondos del blog (2026-12-23)
 
@@ -203,20 +211,6 @@
 - **TD-101 — «ANTES» no mira quién vendía ni cuándo.** Un `LIST_PRICE` pasa a «ANTES» si nuestro historial vio ese precio o uno mayor, aunque
   fuese un solo día, hace meses o de otro vendedor. `price_history` no guarda el vendedor, así que exigirlo pide una migración, y poner un
   límite de antigüedad es decisión del dueño.
-
-## 🟢 Baja — Canal de WhatsApp (2026-12-23)
-
-- **TD-103 — WhatsApp puede repetir una publicación si la pasarela se cae justo tras enviarla.** `gateway_client.py` toma cualquier
-  `ConnectionError` del envío por «no salió», también si la conexión se corta esperando la respuesta, y el siguiente paso la reenvía. No
-  depende de la base de datos y no se ha visto en producción. Arreglo: tratar como `unknown` lo que no sea un fallo al conectar.
-
-## 🟢 Baja — web (2026-12-23)
-
-- **TD-95 — Aviso de React #418 al abrir la web.** La portada y los artículos dan en consola un error de hidratación: el HTML del servidor no
-  coincide con el que espera el navegador y React lo vuelve a pintar. Ya pasaba antes de la #206. Las páginas se ven bien; falta la causa.
-  Visto con el carrusel del blog, que no lo causa: sale en tema claro en todas las páginas probadas (`/`, `/blog`, `/contacto`) y no en oscuro
-  con datos estables. Dos sitios donde mirar: el script de tema de `__root.tsx` y el `QueryClient` único de `src/lib/query-client.ts`, que en el
-  Worker guarda datos entre peticiones: tras publicar un artículo, el HTML puede traer la lista anterior y el aviso sale también en oscuro.
 
 ## 🟢 Baja — buscador (2026-12-23)
 

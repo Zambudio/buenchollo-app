@@ -65,7 +65,8 @@ export const Route = createFileRoute("/chollo/$slug")({
   component: DealDetail,
   loader: async ({ params }) => {
     try {
-      return { meta: await dealsService.getBySlug(params.slug) };
+      // `now` viaja con el HTML: la antigüedad del precio debe salir igual al hidratar.
+      return { meta: await dealsService.getBySlug(params.slug), now: Date.now() };
     } catch (error) {
       // 404 real para buscadores; cualquier otro fallo (API caída) se propaga
       // como error 5xx para que el buscador reintente en vez de indexar vacío.
@@ -79,6 +80,7 @@ export const Route = createFileRoute("/chollo/$slug")({
 function DealDetail() {
   const { slug } = Route.useParams();
   const loaderData = Route.useLoaderData();
+  const now = new Date(loaderData.now);
   const { user, isAdmin } = useAuth();
   const [deal, setDeal] = useState<DealDetailData | null>(
     (loaderData?.meta as DealDetailData | null) ?? null,
@@ -354,6 +356,7 @@ function DealDetail() {
         {/* Avisos de estado */}
         {isExpired && (
           <OfferStatusNotice
+            now={now}
             status={deal.status}
             offerEndReason={deal.offer_end_reason}
             currentPrice={deal.current_price}
@@ -611,7 +614,8 @@ function DealDetail() {
             <div
               className={`product-summary bg-surface-800 border rounded-xl p-5 mb-5 ${isExpired ? "border-alert-red/30" : "border-surface-700"}`}
             >
-              <div className="posted-date mb-3 font-mono">
+              {/* «hace N min» puede avanzar entre el HTML del servidor y la hidratación. */}
+              <div className="posted-date mb-3 font-mono" suppressHydrationWarning>
                 Publicado {formatRelativeTime(deal.published_at)}
               </div>
               <h1
@@ -629,6 +633,7 @@ function DealDetail() {
                   el precio de la oferta tachado como si siguiera vigente. */}
               {isExpired && (
                 <ExpiredCurrentPrice
+                  now={now}
                   currentPrice={deal.current_price}
                   lastPriceCheckAt={deal.last_price_check_at}
                   storeName={deal.store?.name}
@@ -657,6 +662,7 @@ function DealDetail() {
                     )}
                   </div>
                   <OfferStatusNotice
+                    now={now}
                     status={deal.status}
                     offerEndReason={deal.offer_end_reason}
                     currentPrice={deal.current_price}

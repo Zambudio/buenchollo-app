@@ -13,6 +13,8 @@ Runbooks vigentes para operar el proyecto. La operativa general (instalar, confi
 | Entender cómo funcionan Awin y Tradedoubler | [`AFFILIATE-NETWORKS.md`](AFFILIATE-NETWORKS.md) |
 | Activar una tienda de Awin o Tradedoubler cuando la aprueben | [`AFFILIATE-ACTIVATION-RUNBOOK.md`](AFFILIATE-ACTIVATION-RUNBOOK.md) |
 | Cambiar o añadir los emojis premium de los posts (icono de cada tienda) | [`TELEGRAM-EMOJIS.md`](TELEGRAM-EMOJIS.md) |
+| Autorizar y probar el mensajero de Telegram (iconos animados con la cuenta del dueño) | [`MENSAJERO-TELEGRAM.md`](MENSAJERO-TELEGRAM.md) |
+| Instalar, apagar o recuperar el servicio que publica con iconos animados en el canal principal | [`MENSAJERO-SERVICIO.md`](MENSAJERO-SERVICIO.md) |
 | Entender o ajustar la imagen de cada chollo (tarjeta de oferta) y preparar una tienda nueva | [`TELEGRAM-TARJETA-OFERTA.md`](TELEGRAM-TARJETA-OFERTA.md) |
 | Operar la publicación automática en Instagram, el Canal de WhatsApp o la página de Facebook | [`INSTAGRAM.md`](INSTAGRAM.md) · [`WHATSAPP.md`](WHATSAPP.md) · [`FACEBOOK.md`](FACEBOOK.md) |
 | Encender, probar, pausar o desplegar la publicación automática de chollos | [`PUBLICACION-AUTOMATICA.md`](PUBLICACION-AUTOMATICA.md) |

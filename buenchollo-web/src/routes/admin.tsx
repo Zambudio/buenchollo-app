@@ -17,6 +17,7 @@ import {
   Bot,
 } from "lucide-react";
 import { SubmissionsNavBadge } from "@/features/admin/components/SubmissionsNavBadge";
+import { TelegramDoubtsNotice } from "@/features/admin/components/TelegramDoubtsNotice";
 
 export const Route = createFileRoute("/admin")({
   component: AdminLayout,
@@ -44,6 +45,7 @@ function AdminLayout() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
         <div className="font-mono text-cyan-glow text-xs mb-2">&gt; ADMIN_PANEL</div>
         <h1 className="text-3xl font-bold tracking-tighter mb-6">Panel de administración</h1>
+        <TelegramDoubtsNotice enabled={!!user && isAdmin} />
         <div className="grid lg:grid-cols-[220px_1fr] gap-6">
           <nav className="bg-surface-800 border border-surface-700 p-2 h-fit">
             <Link

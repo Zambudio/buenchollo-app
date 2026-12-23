@@ -1,6 +1,6 @@
 # ADR-032: Buscar en otras tiendas (Amazon y Coolmod)
 
-- **Estado:** propuesta (2026-12-23)
+- **Estado:** aceptada (2026-12-23)
 - **Relacionadas:** [ADR-019](ADR-019-redes-afiliacion-awin-tradedoubler.md), [ADR-028](ADR-028-presupuesto-transferencia-supabase.md),
   [ADR-029](ADR-029-publicacion-automatica-chollos.md), [ADR-030](ADR-030-buscador-tolerante.md)
 - **Diseño:** [`2026-12-23-otras-tiendas-design.md`](../superpowers/specs/2026-12-23-otras-tiendas-design.md)

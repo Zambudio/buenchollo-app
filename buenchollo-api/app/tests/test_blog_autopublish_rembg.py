@@ -8,7 +8,7 @@ import subprocess
 import sys
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -226,7 +226,7 @@ def test_peticion_no_valida(server, path, body):
 
 
 def test_una_foto_demasiado_grande_recibe_su_400(server):
-    """Sin leerla, la conexión se corta a mitad de subida y el 400 no llega, tampoco en Linux."""
+    """Sin leerla, la conexión se corta a mitad de subida. En Linux `requests` recupera el 400 aun así; en Windows, no."""
     url, _trace, module = server
     body = bytes(module.MAX_BYTES + 5 * 1024 * 1024)
     for _ in range(3):
@@ -234,12 +234,25 @@ def test_una_foto_demasiado_grande_recibe_su_400(server):
     assert requests.post(f"{url}/mask?model=u2net", data=b"x").status_code == 200
 
 
+def test_descartar_a_cuentagotas_tiene_un_tope_de_tiempo(server, monkeypatch):
+    url, _trace, module = server
+    monkeypatch.setattr(module, "TIMEOUT", 0.5)
+    with socket.create_connection(("127.0.0.1", int(url.rsplit(":", 1)[1])), timeout=0.1) as client:
+        client.sendall(b"POST /mask?model=u2net HTTP/1.1\r\nHost: x\r\nContent-Length: 50000000\r\n\r\n")
+        answer, limit = b"", time.monotonic() + 5
+        while not answer and time.monotonic() < limit:
+            client.sendall(b"x")
+            with suppress(TimeoutError):
+                answer = client.recv(100)
+    assert b" 400 " in answer
+
+
 def test_lo_que_no_vale_se_descarta_por_trozos_y_con_limite(server, monkeypatch):
     _url, _trace, module = server
     reads = []
 
     class Body:
-        def read(self, size):
+        def read1(self, size):
             reads.append(size)
             return bytes(size)
 

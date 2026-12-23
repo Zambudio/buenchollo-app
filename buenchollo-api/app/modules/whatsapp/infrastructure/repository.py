@@ -60,7 +60,8 @@ class WhatsAppRepository:
             .where(
                 WhatsAppPost.status == POST_PENDING,
                 or_(WhatsAppPost.not_before.is_(None), WhatsAppPost.not_before <= now),
-                or_(WhatsAppPost.deal_id.is_(None), WhatsAppPost.deal_id.not_in(_expired_deal_ids(now))),
+                or_(WhatsAppPost.deal_id.is_(None), WhatsAppPost.deal_id.not_in(_expired_deal_ids(now)),
+                    WhatsAppPost.sending_at.is_not(None)),
             )
             .order_by(stuck.asc(), WhatsAppPost.created_at.desc())
             .limit(1)
@@ -75,7 +76,11 @@ class WhatsAppRepository:
         están pendientes, no las devuelve: cada una se descarta (y avisa) una vez."""
         rows = await self.session.execute(
             update(WhatsAppPost)
-            .where(WhatsAppPost.status == POST_PENDING, WhatsAppPost.deal_id.in_(_expired_deal_ids(now)))
+            .where(
+                WhatsAppPost.status == POST_PENDING,
+                WhatsAppPost.sending_at.is_(None),  # a medias: pudo salir, la cierra el publicador
+                WhatsAppPost.deal_id.in_(_expired_deal_ids(now)),
+            )
             .values(status=POST_ERROR, image=None, last_error=func.coalesce(WhatsAppPost.last_error, reason))
             .returning(WhatsAppPost.id, WhatsAppPost.text)
             .execution_options(synchronize_session=False)

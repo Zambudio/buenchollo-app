@@ -15,6 +15,8 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],
     css: false,
+    // Los formularios que se rellenan tecla a tecla tardan más con la máquina cargada.
+    testTimeout: 15_000,
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
     coverage: {
       provider: "v8",

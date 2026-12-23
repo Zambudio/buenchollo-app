@@ -54,7 +54,8 @@ from app.modules.scheduled_tasks.application.price_check_handler import ListingC
 from app.modules.stores.domain.models import Store
 from app.modules.telegram.application import deal_photo
 from app.modules.telegram.application.publications import PublicationRecorder
-from app.modules.telegram.domain.models import TelegramPublication
+from app.modules.telegram.domain.exceptions import TelegramAlreadyPublished, TelegramPublicationInProgress
+from app.modules.telegram.domain.models import TelegramPublication, TelegramRelay
 from app.modules.telegram.infrastructure.publication_repository import TelegramPublicationRepository
 
 pytestmark = [
@@ -256,6 +257,13 @@ class World:
         async with self.session() as s:
             return (await s.execute(select(func.count()).select_from(model))).scalar_one()
 
+    async def waiting_for_a_lock(self) -> bool:
+        async with self.engine.connect() as conn:
+            return await conn.scalar(text(
+                "SELECT count(*) > 0 FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                "AND application_name = current_setting('application_name')"
+            ))
+
     async def seed_queue(self, *offers: Offer):
         """Deja en cola estos productos pasando por el buscador de verdad."""
         async with self.session() as s:
@@ -279,7 +287,7 @@ async def world(monkeypatch):
     async with admin.begin() as conn:
         await conn.execute(text(f"CREATE SCHEMA {schema}"))
     engine = create_async_engine(
-        url, connect_args={"statement_cache_size": 0, "server_settings": {"search_path": schema}}
+        url, connect_args={"statement_cache_size": 0, "server_settings": {"search_path": schema, "application_name": schema}}
     )
     world = World(engine)
     async with engine.begin() as conn:
@@ -699,7 +707,11 @@ async def test_el_dueno_programa_mientras_el_worker_comprueba_el_precio(world, v
         # La petición del dueño queda esperando a que el worker suelte la fila.
         requests.append(asyncio.run_coroutine_threadsafe(
             world.manual(asin, world.now + timedelta(hours=5), title="Sony WH1000XM5 Pro Negro"), loop))
-        time.sleep(0.5)
+        # Con la máquina cargada puede tardar: se espera a verla, no un tiempo fijo.
+        deadline = time.monotonic() + 30
+        while not requests[0].done() and not asyncio.run_coroutine_threadsafe(world.waiting_for_a_lock(), loop).result():
+            assert time.monotonic() < deadline, "la petición del dueño no ha llegado"
+            time.sleep(0.05)
 
     world.amazon.on_preview = owner
     await world.next_step()
@@ -822,8 +834,7 @@ async def test_envio_sin_confirmar_de_una_ficha_reaprovechada_deja_la_web_al_dia
     assert (deal.status, deal.short_description) == ("active", "Sonido claro")
 
 
-@pytest.mark.parametrize("auto", [True, False])
-async def test_caida_a_mitad_del_envio_no_se_repite(world, auto):
+async def one_ready(world, auto):
     if auto:
         await world.mode("live")
         await world.seed_queue(offer(1))
@@ -832,6 +843,11 @@ async def test_caida_a_mitad_del_envio_no_se_repite(world, auto):
         world.amazon.offers["B0MANUAL01"] = Offer(**{**offer(1).__dict__, "asin": "B0MANUAL01"})
         await world.manual("B0MANUAL01", world.now + timedelta(minutes=4))
     await world.next_step()
+
+
+@pytest.mark.parametrize("auto", [True, False])
+async def test_caida_a_mitad_del_envio_no_se_repite(world, auto):
+    await one_ready(world, auto)
 
     sends = []
 
@@ -852,8 +868,13 @@ async def test_caida_a_mitad_del_envio_no_se_repite(world, auto):
         await world.publish()
     assert sends == [1] and world.bot.posts == [] and world.published == []
     [row] = await world.rows(ScheduledDeal)
-    assert (row.status, row.cancellation_reason) == (ScheduledDealStatus.PUBLISHED, UNCONFIRMED)
-    assert len(world.bot.notices) == (0 if auto else 1)
+    # Una del dueño no cuenta como publicada si no consta que saliera.
+    status = ScheduledDealStatus.PUBLISHED if auto else ScheduledDealStatus.ERROR
+    assert (row.status, row.cancellation_reason) == (status, UNCONFIRMED)
+    # Nadie se queda sin saberlo, tampoco si es automática.
+    [doubt] = await world.rows(TelegramRelay)
+    assert (doubt.title, doubt.source, doubt.state) == (row.title, "auto" if auto else "scheduled", "sin_confirmar")
+    assert doubt.key == f"s-{row.id}-{int(row.claimed_at.timestamp() * 1000)}"
 
 
 async def test_una_que_no_se_puede_cerrar_avisa_una_vez_y_no_bloquea_a_las_demas(world):
@@ -873,10 +894,45 @@ async def test_una_que_no_se_puede_cerrar_avisa_una_vez_y_no_bloquea_a_las_demas
         world.now += timedelta(minutes=15)
         await world.publish()
     status = {row.origin: row.status for row in await world.rows(ScheduledDeal)}
-    assert status == {"auto": ScheduledDealStatus.SCHEDULED, "manual": ScheduledDealStatus.PUBLISHED}
+    assert status == {"auto": ScheduledDealStatus.SCHEDULED, "manual": ScheduledDealStatus.ERROR}
     assert world.bot.posts == []
     assert len([text for _, text in world.bot.notices if auto.title in text]) == 1
-    assert len(world.bot.notices) == 2  # la otra es la de la manual sin confirmar
+    assert len(world.bot.notices) == 1
+    assert [d.source for d in await world.rows(TelegramRelay)] == ["scheduled"]
+
+
+@pytest.mark.parametrize("auto", [True, False])
+async def test_un_envio_dudoso_queda_apuntado_con_la_publicacion(world, auto):
+    world.bot.last_delivery_unknown = True
+    await one_ready(world, auto)
+    await world.publish()
+    [row] = await world.rows(ScheduledDeal)
+    [doubt] = await world.rows(TelegramRelay)
+    channel = MAIN if auto else ADMIN
+    assert row.status == (ScheduledDealStatus.PUBLISHED if auto else ScheduledDealStatus.SCHEDULED)
+    assert row.cancellation_reason == (None if auto else publication_worker.CHECKING) and len(world.bot.to(channel)) == 1
+    assert (doubt.title, doubt.source, doubt.channel_id) == (row.title, "auto" if auto else "scheduled", channel)
+    assert world.bot.notices == []
+
+
+async def test_si_ya_habia_salido_por_otro_lado_no_es_un_error(world, monkeypatch):
+    await one_ready(world, auto=False)
+    conflicts = [TelegramPublicationInProgress(), TelegramAlreadyPublished()]
+
+    async def deliver(self, *args):
+        raise conflicts.pop(0)
+
+    monkeypatch.setattr(ScheduledPublicationWorker, "_deliver", deliver)
+    await world.publish()
+    [row] = await world.rows(ScheduledDeal)
+    assert (row.status, row.claimed_at) == (ScheduledDealStatus.SCHEDULED, None)
+    await world.publish()
+    [row] = await world.rows(ScheduledDeal)
+    assert (row.status, row.cancellation_reason) == (
+        ScheduledDealStatus.PUBLISHED, publication_worker.ALREADY_PUBLISHED)
+    [deal] = await world.rows(Deal)
+    assert deal.status == "active" and deal.published_at is not None
+    assert world.bot.posts == world.bot.notices == world.published == [] and await world.count(TelegramRelay) == 0
 
 
 async def test_rechazada_por_telegram_sin_poder_guardarlo_no_acaba_como_publicada(world):

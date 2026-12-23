@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 
 import type { Page, Route } from "@playwright/test";
 
+import { seedSession } from "./session";
+
 const localEnv = existsSync(".env") ? readFileSync(".env", "utf8") : "";
 export const supabaseUrl =
   process.env.VITE_SUPABASE_URL ??
@@ -142,13 +144,7 @@ export async function mockSupabaseUser(page: Page, email: string) {
 /** Inicia sesión en Supabase (mock) y navega a `path`. */
 export async function loginAndGoto(page: Page, path: string) {
   await page.goto("/");
-  await page.evaluate(
-    async ({ token }) => {
-      const { supabase } = await import("/src/integrations/supabase/client.ts");
-      await supabase.auth.setSession({ access_token: token, refresh_token: "test-refresh-token" });
-    },
-    { token: accessToken },
-  );
+  await seedSession(page, supabaseUrl, accessToken);
   await page.goto(path);
 }
 

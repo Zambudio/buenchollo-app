@@ -2,6 +2,8 @@
 
 import asyncio
 import io
+import socket
+import threading
 from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock
 
@@ -9,6 +11,7 @@ import pytest
 import requests
 from fastapi.testclient import TestClient
 from PIL import Image
+from urllib3.exceptions import MaxRetryError, NewConnectionError, ProtocolError
 
 from app.core.config import Settings
 from app.modules.whatsapp.application import publisher as pub
@@ -206,7 +209,12 @@ def test_cliente_manda_el_token_en_cabecera_y_la_imagen_en_base64():
 @pytest.mark.parametrize("exc, unknown, offline", [
     (requests.ReadTimeout(), True, False),
     (requests.ConnectTimeout(), False, True),
-    (requests.ConnectionError(), False, True),
+    # Solo se repite si consta que no llegó a conectar.
+    (requests.ConnectionError(MaxRetryError(None, "/send", NewConnectionError(None, "rechazada"))), False, True),
+    (requests.ConnectionError(ProtocolError("Connection aborted.", ConnectionResetError())), True, False),
+    (requests.ConnectionError(), True, False),
+    (requests.exceptions.ChunkedEncodingError(), True, False),
+    (requests.exceptions.InvalidURL(), False, True),
 ])
 def test_cliente_distingue_caida_de_resultado_desconocido(exc, unknown, offline):
     http = MagicMock()
@@ -215,6 +223,41 @@ def test_cliente_distingue_caida_de_resultado_desconocido(exc, unknown, offline)
         WhatsAppGatewayClient("http://gw", "secreto", http=http).send(JID, "hola")
     assert err.value.unknown is unknown and err.value.offline is offline
     assert "secreto" not in str(err.value)
+
+
+@pytest.mark.parametrize("answer, sent", [
+    (b"", None),  # la recibe y se cae sin contestar
+    (b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n{", None),  # se corta a media respuesta
+    (b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nhola", True),  # publicada, pero la respuesta no se entiende
+])
+def test_cliente_con_un_corte_de_verdad_despues_de_recibirla(answer, sent):
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        def serve():
+            connection, _ = server.accept()
+            with connection:
+                received = b""
+                while b'"text"' not in received:
+                    received += connection.recv(65536)
+                connection.sendall(answer)
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        client = WhatsAppGatewayClient(f"http://127.0.0.1:{server.getsockname()[1]}", "t")
+        if sent:
+            assert client.send(JID, "hola") is None
+        else:
+            with pytest.raises(GatewayError) as err:
+                client.send(JID, "hola")
+            assert err.value.unknown and not err.value.offline
+        thread.join(5)
+
+
+def test_cliente_sin_nadie_escuchando_se_puede_repetir():
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+    with pytest.raises(GatewayError) as err:
+        WhatsAppGatewayClient(f"http://127.0.0.1:{port}", "t").send(JID, "hola")
+    assert err.value.offline and not err.value.unknown
 
 
 def test_cliente_503_es_sin_conexion_y_500_o_400_son_intentos():

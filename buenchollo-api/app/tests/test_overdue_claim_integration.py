@@ -34,11 +34,12 @@ async def engine():
 
 @pytest_asyncio.fixture
 async def schedules(engine):
-    """Una programación por caso: atrasada, reciente, ya publicada."""
+    """Una programación por caso: atrasada, reciente, ya publicada y enviada sin saber si salió."""
     cases = {
         "atrasada": (NOW - timedelta(minutes=40), ScheduledDealStatus.SCHEDULED),
         "reciente": (NOW - timedelta(minutes=5), ScheduledDealStatus.SCHEDULED),
         "publicada": (NOW - timedelta(minutes=40), ScheduledDealStatus.PUBLISHED),
+        "comprobándose": (NOW - timedelta(minutes=16), ScheduledDealStatus.SCHEDULED),
     }
     titles, deal_ids = {}, []
     async with AsyncSession(engine, expire_on_commit=False) as session:
@@ -54,6 +55,7 @@ async def schedules(engine):
             session.add(ScheduledDeal(
                 deal_id=deal.id, asin=asin, title=deal.title, telegram_text="x", offer_price=50,
                 affiliate_url=deal.affiliate_url, scheduled_at=when, status=status,
+                claimed_at=NOW - timedelta(minutes=14) if name == "comprobándose" else None,
             ))
             titles[name] = deal.title
             deal_ids.append(deal.id)
@@ -76,6 +78,7 @@ async def test_solo_reclama_las_atrasadas_y_una_sola_vez(engine, schedules):
     assert schedules["atrasada"] in first
     assert schedules["reciente"] not in first
     assert schedules["publicada"] not in first
+    assert schedules["comprobándose"] not in first
 
     assert schedules["atrasada"] not in await _claim(engine)
 
