@@ -3,6 +3,16 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Buscador tolerante y búsquedas sin resultado (fase 1 del comparador, sin desplegar)
+
+- **Búsqueda**: todas las palabras en cualquier orden, sin distinguir tildes, sobre título y marca. Números y modelos exactos (8 GB no es
+  16 GB, S24 no es S25). Erratas solo cuando no hay ninguna coincidencia exacta en el catálogo.
+- **Demanda**: lo que se busca y no existe se cuenta en `search_misses` (texto, día y veces), sin identificadores y durante 90 días.
+  Consulta en [ADR-030](docs/adr/ADR-030-buscador-tolerante.md). La política de privacidad lo explica.
+- **Límites**: 60 búsquedas por texto al minuto por IP y las búsquedas sin resultado, fuera de la copia de seguridad. Pendiente: TD-86.
+- **Migración** `20261222180000` (`deals.search_text` y `search_misses`), detrás de la `20261222120000`: aplicar **antes** que el código.
+- **Fases siguientes**: Amazon y Coolmod; proveedor de precios, tras su prueba.
+
 ## 2026-12-23 · Publicación automática de chollos (PR #188, desarrollada; sin fusionar ni desplegar)
 
 - **Qué es**: busca chollos en Amazon, los filtra, redacta el texto con `gpt-6-luna` y los publica en el canal principal, la web y las

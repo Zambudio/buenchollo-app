@@ -359,6 +359,12 @@ class FakeDealsRepo:
     async def count_active(self, search=None, **kwargs):
         return len(await self.search_active(search=search))
 
+    async def text_exists(self, search, corrections=None):
+        return bool(await self.search_active(search=search))
+
+    async def visible_words(self, min_length, max_length):
+        return {"chollo", "real"}
+
     async def get_by_slug(self, slug):
         return next((d for d in self.deals if d.slug == slug), None)
 
@@ -366,9 +372,10 @@ class FakeDealsRepo:
 def test_pending_submission_does_not_leak_into_public_deals(env):
     title = "Auriculares Secretos Pendientes"
     env.repo.subs[SUB_ID].title = title
-    from app.modules.deals.api.router import get_deal_repository
+    from app.modules.deals.api.router import get_deal_page_repository, get_deal_repository
 
     app.dependency_overrides[get_deal_repository] = lambda: FakeDealsRepo()
+    app.dependency_overrides[get_deal_page_repository] = lambda: FakeDealsRepo()
     c = TestClient(app)
     assert env.repo.subs[SUB_ID].status == "pending"
     for url in (

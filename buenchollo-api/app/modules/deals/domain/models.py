@@ -1,9 +1,10 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, String, Integer, Numeric, ForeignKey, DateTime, JSON, Uuid, SmallInteger, UniqueConstraint, Index
+from sqlalchemy import Boolean, Computed, String, Integer, Numeric, ForeignKey, DateTime, JSON, Uuid, SmallInteger, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 from app.core.database import Base
+from app.core.text import normalized_sql
 
 # Importar Profile para que SQLAlchemy registre la tabla 'profiles' antes de resolver la FK created_by
 import app.modules.users.domain.models  # noqa: F401
@@ -48,6 +49,13 @@ class Deal(Base):
     favorite_count: Mapped[int] = mapped_column(Integer, default=0)
     
     brand: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Título y marca normalizados para el buscador (ADR-030): los calcula PostgreSQL al
+    # guardar. `deferred`: solo se usa en el WHERE, no viaja con cada chollo.
+    search_text: Mapped[str | None] = mapped_column(
+        String,
+        Computed(normalized_sql("title || ' ' || coalesce(brand, '')"), persisted=True),
+        deferred=True,
+    )
     shipping_info: Mapped[str | None] = mapped_column(String, nullable=True)
     external_id: Mapped[str | None] = mapped_column(String, nullable=True)
     duplicate_hash: Mapped[str | None] = mapped_column(String, nullable=True)

@@ -12,6 +12,8 @@
 # - Copia inmediata (antes de una migración): `sh /db_backup.sh now`.
 # - Los datos de affiliate_feed_products no se copian: son ~3/4 del volcado y se
 #   vuelven a descargar de Awin (ver docs/guides/BACKUP-RESTORE.md).
+# - Tampoco los de search_misses: la política de privacidad promete borrar las
+#   búsquedas a los 90 días y una copia las conservaría más tiempo.
 # - Retención: BACKUP_RETENTION_DAYS días (30 por defecto).
 # - Nunca imprime la URL ni la contraseña.
 set -u
@@ -30,7 +32,8 @@ backup_once() {
   ts=$(date -u +%Y%m%dT%H%M%SZ)
   file="$BACKUP_DIR/bct-prod-$ts.dump"
   if ! pg_dump -Fc --no-owner --no-privileges \
-    --exclude-table-data=public.affiliate_feed_products -f "$file.tmp" "$(session_url)"; then
+    --exclude-table-data=public.affiliate_feed_products \
+    --exclude-table-data=public.search_misses -f "$file.tmp" "$(session_url)"; then
     echo "[db-backup] ERROR: pg_dump falló ($ts)"
     rm -f "$file.tmp"
     return 1
