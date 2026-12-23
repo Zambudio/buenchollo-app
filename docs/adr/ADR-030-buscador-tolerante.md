@@ -28,7 +28,13 @@ Opción 4:
 - Las erratas se corrigen **solo si el catálogo visible no tiene ninguna coincidencia exacta**, con palabras que sí
   existen en él. Así no se mezclan resultados aproximados con exactos, ni cambian el orden elegido y la paginación.
 - `deals` emite `SearchMissed` y `analytics` guarda en `search_misses` texto, día y contador, sin identificadores.
-  Se descartan correos, webs y textos con 7 o más cifras. 500 textos nuevos al día y 90 días de conservación.
+  Se descartan correos, webs y textos con 7 o más cifras, también codificados o con otros separadores. 500 textos nuevos
+  al día y 90 días de conservación; sus datos no entran en la copia de seguridad, que los guardaría más tiempo.
+- **Uso abusivo:** 60 búsquedas por texto al minuto por IP y proceso, sumando `/deals` y `/deals/page`. Los listados sin
+  texto no cuentan, porque los pide el servidor de la web y puede compartir IP. Con más de 3 palabras desconocidas no se corrige.
+- **Conexiones:** `/deals/page` devuelve la suya antes de registrar (`Depends(get_db, scope="function")`). Si no, con el pool
+  lleno (3+2) cada petición esperaría a una segunda conexión. No se aplica al repositorio común: las rutas que además
+  piden `get_db` abrirían dos sesiones.
 
 ## Consecuencias
 
@@ -37,6 +43,7 @@ Opción 4:
 - Una corrección puede llevar a otro producto de nombre casi igual: «steam deck» enseña un «Stream Deck» si no hay ninguna
   Steam Deck, y esa búsqueda no cuenta como demanda.
 - Un nombre propio escrito en el buscador no se puede detectar: se borra a los 90 días.
+- Un anónimo puede agotar los 500 textos de un día; la tabla queda acotada, pero ese día no se apunta nada nuevo.
 - El contador es orientativo: no cuenta quién busca y agrupa repeticiones de 10 minutos en cada proceso de la API (hay 2).
 
 Consultar la demanda (solo lectura):

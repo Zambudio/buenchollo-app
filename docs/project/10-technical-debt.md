@@ -155,6 +155,13 @@
   (b) Un artículo sobre software o tarjetas regalo se quedaría en borrador, con aviso, porque sus productos se descartan. No
   hay ninguno en la cola; falta decirlo en la guía.
 
+## 🟢 Baja — buscador (2026-12-23)
+
+- **TD-79 — Búsquedas que todavía no encuentran un producto que existe** (revisión de la PR #191). Cuentan como demanda sin serlo.
+  (a) Capacidad sin unidad: «pendrive 64» no encuentra «64GB» ni «ram 16» «16GB», para no confundir un iPhone 16 con 16 GB. Se podría
+  probar como capacidad si no hay otro resultado. (b) Palabras que el título separa: «wifi» / «Wi-Fi», «tplink» / «TP-Link»,
+  «usbc» / «USB-C», «m2» / «M.2». (c) «16 gigas» no equivale a «16GB».
+
 ## 🟠 Media — redes de afiliación (Awin / Tradedoubler, 2026-11-08)
 
 - **TD-46 — Integración Awin/Tradedoubler sin validar en vivo.** En producción desde

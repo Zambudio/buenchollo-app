@@ -372,9 +372,10 @@ class FakeDealsRepo:
 def test_pending_submission_does_not_leak_into_public_deals(env):
     title = "Auriculares Secretos Pendientes"
     env.repo.subs[SUB_ID].title = title
-    from app.modules.deals.api.router import get_deal_repository
+    from app.modules.deals.api.router import get_deal_page_repository, get_deal_repository
 
     app.dependency_overrides[get_deal_repository] = lambda: FakeDealsRepo()
+    app.dependency_overrides[get_deal_page_repository] = lambda: FakeDealsRepo()
     c = TestClient(app)
     assert env.repo.subs[SUB_ID].status == "pending"
     for url in (

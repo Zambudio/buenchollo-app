@@ -17,7 +17,8 @@ o «airpds» no encuentran nada aunque el chollo exista, y nadie se entera de lo
    iPhone 15 de 16 GB. `PS 5` = `PS5`.
 4. **Erratas solo si no hay ninguna coincidencia exacta** en el catálogo visible, sin contar los filtros. Se corrigen
    únicamente palabras de letras que no existan en ningún título: 1 error con 5-7 letras y 2 con 8 o más (cambiar de orden
-   dos letras vecinas cuenta como 1). Las palabras con cifras nunca se corrigen.
+   dos letras vecinas cuenta como 1). Las palabras con cifras nunca se corrigen, ni las
+   consultas con más de 3 palabras desconocidas.
 
 Si hay resultados exactos no se mezclan aproximados: el orden elegido (precio, fecha…) y la paginación siguen siendo
 fiables, y un filtro sin resultados no se rellena con otro producto. Se mantiene «vigentes antes que Sin oferta».
@@ -32,9 +33,10 @@ normalizar en cada consulta costaba más de 0,7 s con 5.000 fichas. Sin extensio
 - **Cuándo:** `/deals/page`, página 1, sin filtros y sin resultados ni exactos ni corregidos. La web busca al pulsar Intro,
   no en cada tecla. La misma búsqueda repetida en 10 minutos cuenta una vez por proceso.
 - **Qué:** texto normalizado, día y contador. Sin hora, IP, usuario, sesión ni navegador.
-- **Se descarta:** correos, direcciones web, 7 o más cifras seguidas (teléfonos, DNI, tarjetas), palabras de más de 25
+- **Se descarta:** correos, direcciones web, 7 o más cifras con cualquier separador (teléfonos, DNI, tarjetas), palabras de más de 25
   letras, más de 8 palabras o más de 80 caracteres. Un nombre propio no se puede detectar: por eso el plazo es corto.
 - **Volumen:** 500 textos distintos al día. **Conservación:** 90 días, en la limpieza diaria de analítica (03:30).
+- **Límite:** 60 búsquedas por texto al minuto por IP; los listados sin texto no cuentan.
 - **Fallos:** tras enviar la respuesta, en otra sesión de BD, con límite de 3 s; se anotan en el log sin el texto.
 
 ## Pruebas

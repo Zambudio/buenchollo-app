@@ -9,6 +9,7 @@
   16 GB, S24 no es S25). Erratas solo cuando no hay ninguna coincidencia exacta en el catálogo.
 - **Demanda**: lo que se busca y no existe se cuenta en `search_misses` (texto, día y veces), sin identificadores y durante 90 días.
   Consulta en [ADR-030](docs/adr/ADR-030-buscador-tolerante.md). La política de privacidad lo explica.
+- **Límites**: 60 búsquedas por texto al minuto por IP y las búsquedas sin resultado, fuera de la copia de seguridad. Pendiente: TD-79.
 - **Migración** `20261222180000` (`deals.search_text` y `search_misses`): recolocar tras la de la PR #188 y aplicar **antes** que el código.
 - **Fases siguientes**: Amazon y Coolmod, tras la #188; proveedor de precios, tras su prueba.
 

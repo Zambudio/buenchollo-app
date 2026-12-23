@@ -52,6 +52,17 @@ def test_sin_nada_buscable_no_hay_terminos():
     assert term_patterns("%%%") == []
 
 
+def test_un_titulo_largo_no_se_corta_a_media_palabra():
+    title = "auriculares " * 8 + "wh1000xm5"  # el límite de 100 cae dentro del modelo
+    assert term_patterns(title) == term_patterns("auriculares " * 8)
+
+
+def test_demasiadas_palabras_desconocidas_no_se_corrigen():
+    """La comparación con el catálogo es CPU del proceso entero: se acota."""
+    assert len(suggest_corrections("airpds sonny xaomi", CATALOG)) == 3
+    assert suggest_corrections("airpds sonny xaomi smasung", CATALOG) == {}
+
+
 def test_texto_enorme_se_acota():
     assert len(term_patterns("ab " * 5000)) <= 12
 

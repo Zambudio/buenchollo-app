@@ -3,12 +3,14 @@
 Sin IP, usuario, sesión ni hora. Registrado en `app.core.bootstrap`."""
 
 import asyncio
+import html
 import logging
 import re
 import time
 import unicodedata
 from collections.abc import Callable
 from datetime import datetime, timezone
+from urllib.parse import unquote
 
 from app.core import database
 from app.core.events import SearchMissed
@@ -21,14 +23,29 @@ _MAX_LENGTH = 80
 _MAX_WORDS = 8
 _MAX_WORD_LENGTH = 25
 _SAVE_TIMEOUT_SECONDS = 3
-# Correos, direcciones web y 7 o más cifras seguidas (teléfono, DNI, tarjeta).
-_PERSONAL = re.compile(r"@|\barroba\b|\(at\)|\[at\]|https?:|\bwww\.|(?:\d[\s.,\-/()]*){7,}", re.IGNORECASE)
+# Correos (también escritos sin @) y direcciones web.
+_CONTACT = re.compile(
+    r"@|arroba|[(\[]at[)\]]|https?:|\bwww\.|gmail|hotmail"
+    r"|\b(?:icloud|live|outlook|proton|protonmail|yahoo)[\W_]+(?:com|es|me|net)\b"
+    r"|[a-z0-9]\.(?:cat|com|es|eu|info|io|net|org)\b",
+    re.IGNORECASE,
+)
+# Teléfono, DNI o tarjeta, sin contar lo que separe las cifras.
+_LONG_NUMBER = re.compile(r"\d{7,}")
+
+
+def _decode(raw: str) -> str:
+    """Deshace los disfraces habituales al pegar: %40, &#64;, letras anchas y caracteres invisibles."""
+    text = html.unescape(unquote(unquote(raw)))
+    return "".join(char for char in unicodedata.normalize("NFKC", text) if unicodedata.category(char) != "Cf")
 
 
 def storable_query(raw: str) -> str | None:
     """Texto que se guarda, o None si puede ser un dato personal o no es una búsqueda."""
-    raw = unicodedata.normalize("NFKC", raw)
-    if len(raw) > _MAX_LENGTH or _PERSONAL.search(raw):
+    if len(raw) > _MAX_LENGTH:
+        return None
+    raw = _decode(raw)
+    if _CONTACT.search(raw) or _LONG_NUMBER.search(re.sub(r"[\W_]+", "", raw)):
         return None
     query = normalize(raw)
     words = query.split()

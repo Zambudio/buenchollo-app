@@ -12,19 +12,25 @@ from app.core.text import normalize
 MAX_QUERY_LENGTH = 100
 MAX_TERMS = 12
 MAX_CORRECTIONS = 10
+# Comparar con el vocabulario ocupa la CPU del proceso: más palabras desconocidas no se corrigen.
+MAX_UNKNOWN_WORDS = 3
 
 _STOPWORDS = frozenset("a al con de del el en la las los o para pulgadas por un una y".split())
 # Distinguen un modelo de otro: solo como palabra completa («pro» no es «procesador»).
 _VARIANTS = frozenset("air fe lite max mini plus pro se super ti ultra xl".split())
 _UNITS = frozenset("cm g gb hz k kg mah mb mm mp tb w".split())
-_NOT_CAPACITY = r"(?! ?(?:gb|tb|mb|g)(?![a-z]))"
+_NOT_CAPACITY = r"(?! ?(?:gb|tb|mb|g)(?![a-z0-9]))"
 _MEASURE = r"(?=$|[^a-z]|(?:w|hz|mm|cm|kg|mp|mah)(?![a-z]))"
 
 
 def _tokens(query: str) -> list[str]:
     """Palabras de la consulta, con cada cifra unida a su unidad («8 gb» → «8gb»)."""
+    if len(query) > MAX_QUERY_LENGTH:
+        # Por el último espacio, para no partir un modelo.
+        head = query[: MAX_QUERY_LENGTH + 1]
+        query = head.rsplit(maxsplit=1)[0] if any(map(str.isspace, head)) else head
     tokens: list[str] = []
-    for word in normalize(query[:MAX_QUERY_LENGTH]).split():
+    for word in normalize(query).split():
         if tokens and word in _UNITS and _is_number(tokens[-1]):
             tokens[-1] += word
         else:
@@ -50,7 +56,8 @@ def _compact(token: str) -> str:
     pattern = re.escape(runs[0])
     for previous, current in zip(runs, runs[1:]):
         letters = current if current.isalpha() else previous
-        pattern += (" ?" if len(letters) > 1 else "") + re.escape(current)
+        separable = len(letters) > 1 or current in _UNITS
+        pattern += (" ?" if separable else "") + re.escape(current)
     return pattern
 
 
@@ -76,7 +83,9 @@ def _pattern(tokens: list[str], index: int) -> str:
         end = _right_guard(token)
         if len(token) <= 2:
             end += _MEASURE
-        options = [rf"(?<![a-z0-9])(?<![0-9]\.){re.escape(token)}{end}"]
+        # «5070» también es «RTX5070»; con 1-2 cifras no: el «17» de «A17» es otra cosa.
+        start = r"(?<![a-z0-9])(?<![0-9]\.)" if len(token) <= 2 else _left_guard(token)
+        options = [f"{start}{re.escape(token)}{end}"]
         if previous and previous[-1].isalpha():
             options.append(f"{_joined(previous, token)}{_MEASURE if len(token) <= 2 else ''}")
         return "|".join(options)
@@ -125,15 +134,22 @@ def correctable_words(query: str) -> list[str]:
 
 def suggest_corrections(query: str, vocabulary: set[str]) -> dict[str, list[str]]:
     """Palabras del catálogo más parecidas a cada palabra que no existe en él."""
+    unknown = [word for word in correctable_words(query) if word not in vocabulary]
+    if len(unknown) > MAX_UNKNOWN_WORDS:
+        return {}
     corrections = {}
-    for word in correctable_words(query):
-        if word in vocabulary:
-            continue
+    for word in unknown:
         limit = _tolerance(word)
+        letters = set(word)
         by_distance: dict[int, list[str]] = {}
         for candidate in vocabulary:
-            if candidate.isalpha() and abs(len(candidate) - len(word)) <= limit:
-                distance = _edit_distance(word, candidate)
+            # Cada error cambia como mucho una letra distinta: descarta barato casi todo.
+            if (
+                abs(len(candidate) - len(word)) <= limit
+                and len(letters.difference(candidate)) <= limit
+                and candidate.isalpha()
+            ):
+                distance = _edit_distance(word, candidate, limit)
                 if distance <= limit:
                     by_distance.setdefault(distance, []).append(candidate)
         if by_distance:
@@ -141,8 +157,9 @@ def suggest_corrections(query: str, vocabulary: set[str]) -> dict[str, list[str]
     return corrections
 
 
-def _edit_distance(a: str, b: str) -> int:
-    """Levenshtein contando como un solo error dos letras vecinas cambiadas de orden."""
+def _edit_distance(a: str, b: str, limit: int) -> int:
+    """Levenshtein contando como un solo error dos letras vecinas cambiadas de orden.
+    Al pasar de `limit` deja de calcular."""
     before_last: list[int] = []
     last = list(range(len(b) + 1))
     for i, char_a in enumerate(a, 1):
@@ -152,5 +169,7 @@ def _edit_distance(a: str, b: str) -> int:
             if i > 1 and j > 1 and char_a == b[j - 2] and a[i - 2] == char_b:
                 cost = min(cost, before_last[j - 2] + 1)
             current.append(cost)
+        if min(current) > limit and min(last) > limit:
+            return limit + 1
         before_last, last = last, current
     return last[-1]
