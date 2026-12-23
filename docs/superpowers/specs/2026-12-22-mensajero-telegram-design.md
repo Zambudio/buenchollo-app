@@ -133,35 +133,37 @@ Un error de red, un tiempo agotado o un servicio caído después de llamar no so
 
 ### Estados en la API
 
-`llamando` → `enviado` | `dudoso` | `bot_enviando`; `bot_enviando` → `enviado` | `dudoso` | `fallido`
+`llamando` → `enviado` | `dudoso` | `bot_enviando`; `bot_enviando` → `enviado` | `sin_confirmar` | `fallido`; `dudoso` → `enviado` | `no_salio` | `sin_confirmar`
 
+- Abiertos: `llamando`, `bot_enviando` y `dudoso`. Un índice único impide abrir otro del mismo producto mientras tanto, por cualquier vía.
+- Finales: `enviado`, `fallido` (no salió y quien lo pidió lo sabe), `no_salio` y `sin_confirmar`. Los dos últimos se ven en el panel y se avisan.
 - Cada paso es un `UPDATE … WHERE estado = <anterior>` confirmado **antes** de la acción externa. Quien no cambia ninguna fila no publica.
-- Un encargo en curso de hace más de 10 minutos es de un proceso que cayó: pasa a `dudoso`. No se reanuda.
-- `dudoso` no lo repite nunca la API ni el bot. Queda apuntado en `telegram_doubts` hasta que se resuelve: apartado siguiente.
+- **Un solo plazo**: a los 10 minutos de abrirse, lo que siga abierto pasa a `sin_confirmar`, también lo que dejó a medias un proceso que cayó.
+- **Un solo reloj**, el de la base de datos: `created_at` al abrir y `closed_at` al saber cómo acabó.
 
 ### Estados en el servicio
 
-SQLite con `clave` única: `preparando` → `reservado` → `enviado` | `rechazado` | `dudoso`; `dudoso` → `enviado` | `perdido`; y `anulado`.
+SQLite con `clave` única: `preparando` → `reservado` → `enviado` | `rechazado` | `dudoso`; `dudoso` → `enviado`; y `anulado`.
 
-- **Aceptar** guarda el post como `preparando` antes de esperar turno. **Reservar** es una sola sentencia: solo envía quien la cambia, y no si ha caducado.
+- **Aceptar** guarda el texto como `preparando` antes de esperar turno. **Reservar** es una sola sentencia: solo envía quien la cambia, y no si ha caducado.
 - **Anular** (`POST /relays/{clave}/cancel`): si la clave no existe o se está preparando, queda `anulado`; si no, devuelve su estado. Una petición
   retrasada encuentra `anulado` y no envía.
-- Al arrancar, `preparando` pasa a `rechazado` (es seguro que no se envió) y `reservado` a `dudoso`. Las claves no se borran; el post, en cuanto se resuelve.
+- Al arrancar, `preparando` pasa a `rechazado` (es seguro que no se envió) y `reservado` a `dudoso`. Las claves no se borran; el texto, en cuanto se resuelve.
 
 ### Resolver una duda
 
 1. El servicio espera 20 s, se vuelve a conectar y lee los últimos 50 mensajes del canal principal. La lista cerrada solo permite esa lectura.
 2. Busca el mismo texto, publicado desde que llegó el encargo y que no sea de otro encargo conocido. Si está: `enviado`.
-3. Si no está y no han pasado 5 minutos, apunta que lo repite y lo publica otra vez con el **mismo `random_id`**, que Telegram no publica dos veces.
-   Solo una vez. Si contesta que ya lo tenía, no se da por enviado hasta verlo en el canal.
-4. Si es tarde para repetirlo o Telegram lo rechaza: `perdido`. Si se repitió y no se ve, o no se puede leer el canal: `dudoso` para siempre.
+3. Si no está o no se puede leer, sigue `dudoso`. La API pregunta cada 5 minutos (`GET /relays/{clave}`) y cada pregunta lo vuelve a buscar.
+4. Al acabar el plazo, `sin_confirmar`: marca en el panel y un aviso privado con todas. **Nadie lo publica otra vez** si el dueño no lo pide.
 
-**Mientras pueda repetirlo, nadie más publica ese producto**: durante 10 minutos desde el encargo, o hasta saber que no salió, la API no abre otro, ni
-confirmando ni por el bot. El panel lo dice y las programaciones esperan al siguiente paso. Está en la base de datos, así que vale tras un reinicio.
+Lo que envió el bot no se puede mirar (la Bot API no lee el canal): va directo a `sin_confirmar`.
 
-La API lo pregunta cada 5 minutos (`GET /relays/{clave}`) y marca la publicación como confirmada, «no salió» o «sin confirmar». Las dos últimas se ven
-en el panel y van juntas en un aviso. Lo que envió el bot no se puede mirar (la Bot API no lee el canal): va directo a «sin confirmar». También se
-apuntan los envíos del panel y las programaciones que quedaron a medias al caer un proceso.
+**Programadas**: una del dueño en duda activa su ficha web y las demás redes, pero sigue reservada hasta el final. Entonces queda publicada, si salió, o
+en error. **Coste**: en un corte raro un chollo puede no salir, pero siempre con aviso.
+
+**Se quitó la repetición automática** (publicar una vez más lo que no se veía). Se cubrió tres veces y cada revisión encontró otro hueco: dos mensajes, o
+ninguno sin aviso. `test_telegram_no_repeat_integration.py` recorre origen, vía, momento del corte y reinicio, y guarda los casos E1 a E4.
 
 ### Anular antes de usar el bot
 
@@ -180,7 +182,7 @@ Desde `llamando`, la API pide la anulación durante 10 s y decide solo con la re
 - **Panel**: la genera el navegador al abrirse. Doble clic y reintentos envían la misma.
 - **Dos claves para lo mismo** (dos pestañas, panel y programación): índice único por canal y producto de Amazon (o chollo, o texto) sobre
   los encargos en curso. El segundo no publica.
-- **Repetir un chollo que salió hace menos de 10 minutos**: se rechaza; si quedó en duda, durante un día. Desde el panel se puede confirmar con «Publicar otra vez».
+- **Repetir un chollo que salió hace menos de 10 minutos**: se rechaza; si quedó en duda, hasta marcarlo como revisado. Desde el panel se puede confirmar con «Publicar otra vez».
 
 ### Casos de fallo
 
@@ -190,11 +192,13 @@ Desde `llamando`, la API pide la anulación durante 10 s y decide solo con la re
 | Servicio parado o no listo, foto que no se puede descargar | Bot, sin animación |
 | Telegram lo rechaza (4xx), sesión revocada, cuenta limitada, `FloodWait`, sin Premium, firmas activadas, tope diario, petición caducada | `rechazado`: bot |
 | Corte al conectar o al subir la foto | Aún no se ha enviado nada: `rechazado`, bot |
-| Corte, tiempo agotado o 5xx **al enviar** | `dudoso`: el servicio lo busca en el canal y, si falta, lo publica una vez |
+| Corte, tiempo agotado o 5xx **al enviar** | `dudoso`: el servicio lo busca en el canal. No se repite |
 | La API no recibe respuesta | Anular; sin respuesta clara, `dudoso` |
 | El servicio envió, cayó antes de responder y volvió | `enviado` o `dudoso`; nunca bot |
-| Cae la API a mitad | `dudoso` y se resuelve igual; la programación se cierra sin reenviar, como ya hacía |
-| La programación choca con el mismo chollo recién publicado | Se cierra como publicada, sin error ni repetirlo |
+| Cae la API a mitad | Se busca igual; la programación espera el resultado y no se reenvía |
+| Una programada choca con el mismo chollo, confirmado hace menos de 10 minutos | Se cierra como publicada, sin repetirlo |
+| Una programada choca con una duda sin revisar | No sale: queda en error y avisada |
+| Una automática choca con cualquiera de las dos, o con una duda abierta | Salta ese producto y sigue con otro |
 | Llega sin iconos | Se da por publicado y queda en el registro |
 
 ### Riesgos que acepta el dueño

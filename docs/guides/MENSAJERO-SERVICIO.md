@@ -60,7 +60,7 @@ Tiene que acabar en `RESULTADO: SIRVE`, que exige iconos, enlaces, formato y fot
 
 **6. Desplegar la API** ([`08-deployment.md`](../project/08-deployment.md)), pero **recreando** los contenedores: un `docker restart` no lee el token nuevo
 del `.env`. Desde la carpeta de la API en el NAS: `docker-compose -p buenchollo-api up -d --force-recreate buenchollo-api buenchollo-scheduler`.
-Al arrancar crea las tablas `telegram_relays` y `telegram_doubts`. Después comprueba que se ven:
+Al arrancar crea la tabla `telegram_relays`. Después comprueba que el mensajero se ve:
 
 ```bash
 nas "$D exec -i buenchollo-scheduler python -" <<'PY'
@@ -121,13 +121,18 @@ Pasos 2 y 5 con el commit nuevo. Se reinicia solo ese contenedor. Un despliegue 
 
 ## Publicaciones dudosas
 
-Si se corta la conexión al enviar, el mensajero lo mira en el canal y, si falta, lo publica una vez. Suele tardar menos de un minuto. El scheduler lo
-comprueba cada 5 minutos y, como mucho a los 20, lo da por resuelto. Si no salió o no se puede saber:
+Si se corta la conexión al enviar, el mensajero lo busca en el canal. **Nunca lo publica otra vez.** El scheduler pregunta cada 5 minutos y, pasados 10,
+lo da por «sin confirmar». Entonces:
 
 - aparece arriba en todo el panel de administración, hasta pulsar **Revisada**;
 - llega **un** aviso privado con todas (al mismo chat que el de la sesión; si no hay chat privado o no lo admite, al grupo de administración).
 
-Nada se repite solo después de eso. Mientras se comprueba, y como mucho 10 minutos, ese producto no se puede publicar otra vez en el canal principal.
+Hasta que se resuelve (unos 15 minutos como mucho) ese producto no se puede publicar en el canal principal, ni confirmando. Después:
+
+- **Si está en el canal**, pulsa **Revisada**.
+- **Si no está**, pulsa **Revisada** y publícalo o prográmalo otra vez. Sin revisarla, una programada de ese producto queda en error y avisa.
+
+Una programada en duda se ve como «Comprobando si salió en Telegram» y acaba publicada, si salió, o en error.
 
 ## Límites
 

@@ -9,10 +9,10 @@
 - **Qué hace**: el servicio `buenchollo-mensajero` publica en el canal principal lo automático, lo programado y lo del panel. Si no puede, publica
   el bot sin animación, y nunca los dos ([ADR-031](docs/adr/ADR-031-mensajero-telegram.md)).
 - **Panel**: publicar en el principal algo que salió hace menos de 10 minutos pide confirmación. Solo con el interruptor encendido.
-- **Instalar**: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md). Migración `20261223180000` (dos tablas nuevas). `TELEGRAM_RELAY_ENABLED`, apagado por defecto.
-- **Envíos dudosos**: el mensajero los busca en el canal y, si faltan, los publica una vez. Lo que no salió o no se sabe se marca en el panel y va en un
-  solo aviso privado, también lo automático. Una programación que choca con el mismo chollo recién publicado ya no queda en error. Cierra TD-84.
-  Mientras el mensajero pueda repetir un dudoso, nadie más publica ese producto.
+- **Instalar**: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md). Migración `20261223180000` (una tabla nueva). `TELEGRAM_RELAY_ENABLED`, apagado por defecto.
+- **Envíos dudosos**: el mensajero los busca en el canal y nunca los repite. Si a los 10 minutos no se ven, marca en el panel y un solo aviso privado,
+  también lo automático. Mientras tanto ese producto no sale por ninguna vía. Una programada del dueño solo cuenta como publicada si consta que salió.
+  Cierra TD-84. Se quitó la repetición automática: tres revisiones seguidas encontraron fallos en ella.
 - **Pendiente**: revisión, comprobación previa con un chollo real con foto en el canal de prueba, e instalación.
 
 ## 2026-12-23 · Buscar en otras tiendas (fase 2 del comparador, en PR, sin desplegar)
