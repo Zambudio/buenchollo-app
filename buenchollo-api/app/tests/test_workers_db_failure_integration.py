@@ -40,7 +40,13 @@ pytestmark = [
     pytest.mark.skipif("supabase" in (urlsplit(_DB_URL).hostname or ""), reason="solo contra una BD desechable"),
 ]
 
-NOW = datetime.now(timezone.utc).replace(microsecond=0)
+NOW = datetime.now(timezone.utc)
+
+
+@pytest.fixture(autouse=True)
+def _now(monkeypatch):
+    """La hora de cada prueba, no la de cargar el fichero: los plazos se comparan con la hora real."""
+    monkeypatch.setitem(globals(), "NOW", datetime.now(timezone.utc).replace(microsecond=0))
 
 
 @pytest_asyncio.fixture
@@ -305,7 +311,7 @@ async def schedules(engine):
         await cleanup.commit()
 
 
-async def _publish_due(engine, bot, now=NOW):
+async def _publish_due(engine, bot, now=None):
     async with AsyncSession(engine, expire_on_commit=False) as session:
         amazon = SimpleNamespace(
             get_product_preview=lambda asin: ProductPreview(asin=asin, current_price=50, in_stock=True)
@@ -313,7 +319,7 @@ async def _publish_due(engine, bot, now=NOW):
         worker = ScheduledPublicationWorker(
             session, ScheduledDealRepository(session), amazon, bot, "-1", "-2", whatsapp_auto=lambda channel: True
         )
-        await worker.process_due(now)
+        await worker.process_due(now or NOW)
         assert await _usable(session)
 
 
