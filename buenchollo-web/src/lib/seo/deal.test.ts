@@ -100,7 +100,7 @@ describe("dealPageSeo", () => {
 
   it("con PVP recomendado no afirma que antes costase más", () => {
     const seo = dealPageSeo(deal({ price_reference_type: "amazon_list_price" }), NOW);
-    expect(seo.title).toContain("(-33 % sobre PVP)");
+    expect(seo.title).toContain("(-33 %)");
     expect(seo.description).toContain("(PVP recomendado 419");
     expect(seo.description).not.toContain("antes");
   });
