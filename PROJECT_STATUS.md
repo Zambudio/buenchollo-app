@@ -13,6 +13,15 @@
 - **Desplegar**: reiniciar API y scheduler; la web, en cualquier orden. Sin migración, dependencias ni cambios de `.env`. Después, a mano,
   `scripts/blog_featured.py` (simular, aplicar con copia; se puede deshacer).
 
+## 2026-12-23 · Blog: un artículo programado que falla no frena a los demás (sin desplegar)
+
+- **Programador**: si la BD rechazaba publicar un artículo, el registro del error leía su `id` ya caducado, saltaba `MissingGreenlet` y se
+  deshacía la pasada entera: ninguno de los vencidos salía, y se repetía cada vez. Ahora los demás se publican y el error queda con su `id`.
+- **Fecha de edición**: archivar, programar o volver a publicar conserva la fecha que hay en la BD al escribir, no la que se leyó. Así no se
+  pierde la de una edición guardada a la vez.
+- **Pruebas**: las dos cosas, con PostgreSQL real.
+- **Desplegar**: reiniciar API y scheduler. Sin migración, dependencias ni cambios de `.env`.
+
 ## 2026-12-23 · Blog: «Actualizado el» solo si hubo una edición (PR #206, desplegada el 2026-12-23)
 
 - **Problema**: salía en todos los artículos, también en los nunca editados. Al publicar, `updated_at` y `published_at` se guardaban con unas
