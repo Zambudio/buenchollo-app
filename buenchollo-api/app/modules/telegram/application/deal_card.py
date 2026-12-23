@@ -27,6 +27,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
+from app.core.discount import shown_discount
 from app.modules.deals.domain.price_reference import RECOMMENDED_LABEL
 from app.modules.telegram.application.weekly_collage import MAX_SOURCE_PIXELS
 
@@ -121,8 +122,7 @@ def format_price_es(value: float) -> str:
 
 
 def discount_percentage(current: float, previous: float) -> int:
-    """`round((anterior - actual) / anterior * 100)`, redondeando .5 hacia arriba como la referencia."""
-    return int(math.floor((previous - current) / previous * 100 + 0.5))
+    return shown_discount(current, previous)
 
 
 def savings_amount(current: float, previous: float) -> float:
@@ -145,13 +145,8 @@ def store_color(store: str) -> tuple[int, int, int]:
 
 
 def card_is_applicable(data: DealCardData) -> bool:
-    """La tarjeta solo tiene sentido con una rebaja real."""
-    return (
-        data.current_price is not None
-        and data.current_price > 0
-        and data.previous_price is not None
-        and data.previous_price > data.current_price
-    )
+    """La tarjeta solo tiene sentido con una rebaja que se note: nunca «-0 %»."""
+    return shown_discount(data.current_price, data.previous_price) > 0
 
 
 # ── Dibujo ──────────────────────────────────────────────────────────────────

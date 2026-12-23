@@ -291,6 +291,84 @@ async def test_cancela_y_avisa_si_precio_supera_diez_por_ciento():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("saved, previous, now_at, shown", [
+    ("619.90", "619.99", 619.90, 0),  # el caso real del 2026-12-23
+    ("100", "125", 109.0, None), ("100", "115", 104.2, 9), ("90", "100", 90.6, 9), ("90", "100", 90.5, None),
+    ("33.38", "36.99", 33.38, None),  # 9,76 %: se enseña 10 %
+    ("95", "100", 80.0, None),  # guardada por debajo, pero ha bajado
+    ("100", "100", 100.0, 0), ("100", "90", 100.0, 0), ("100", None, 100.0, None),
+])
+async def test_por_debajo_del_descuento_minimo_no_sale(saved, previous, now_at, shown, monkeypatch):
+    announced = []
+
+    async def record(event):
+        announced.append(event)
+
+    monkeypatch.setattr("app.modules.scheduled_deals.application.publication_worker.events.publish", record)
+    scheduled = scheduled_deal()
+    scheduled.offer_price = Decimal(saved)
+    scheduled.regular_price = Decimal(previous) if previous else None
+    worker, bot = worker_for(scheduled, ProductPreview(current_price=now_at, in_stock=True))
+
+    await worker.process_due(datetime.now(timezone.utc))
+
+    if shown is None:
+        assert scheduled.status == ScheduledDealStatus.PUBLISHED and len(bot.posts) == len(announced) == 1
+        return
+    assert scheduled.status == ScheduledDealStatus.CANCELLED_PRICE  # final: no se reintenta
+    assert f"es del {shown} % y el mínimo es el 10 %" in scheduled.cancellation_reason
+    assert (scheduled.deal.status, scheduled.deal.parked_reason) == ("draft", None)
+    assert bot.posts == bot.whatsapp_copies == announced == []
+    [(message, chat)] = bot.admin_messages
+    assert f"es del {shown} %" in message and scheduled.title in message and chat == "123-admin"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("price, in_stock, previous, sends", [
+    (111.0, True, "200", True),  # ha subido más de un 10 %
+    (100.0, False, "125", True),  # sin stock
+    (100.0, True, "105", True),  # no llega al descuento mínimo
+    (100.0, True, "125", False),  # Telegram falla al enviarla
+])
+async def test_los_avisos_van_a_admin_y_nunca_al_canal_principal(price, in_stock, previous, sends):
+    scheduled = scheduled_deal()
+    scheduled.telegram_channel_id, scheduled.regular_price = "-100-main", Decimal(previous)
+    worker, bot = worker_for(scheduled, ProductPreview(current_price=price, in_stock=in_stock), FakeBot(publish_ok=sends))
+
+    await worker.process_due(datetime.now(timezone.utc))
+
+    assert scheduled.status != ScheduledDealStatus.PUBLISHED
+    assert [chat for _, chat in bot.admin_messages] == ["123-admin"]
+    # Al principal solo se intenta mandar el chollo, y solo si había pasado las comprobaciones.
+    assert len(bot.posts) == (0 if sends else 1) and bot.whatsapp_copies == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asin", [None, "B0D9WH9WLD"])
+async def test_con_la_web_pendiente_cuenta_el_precio_guardado(asin):
+    scheduled = scheduled_deal()
+    scheduled.asin, scheduled.web_ready, scheduled.regular_price = asin, False, Decimal("101")
+    worker, bot = worker_for(scheduled, ProductPreview(current_price=60.0, in_stock=True))
+
+    await worker.process_due(datetime.now(timezone.utc))
+
+    assert scheduled.status == ScheduledDealStatus.CANCELLED_PRICE and bot.posts == []
+
+
+@pytest.mark.asyncio
+async def test_se_cancela_ya_en_la_comprobacion_de_cinco_minutos_antes():
+    """Así deja libre su hora."""
+    now = datetime(2026, 7, 20, 10, 0, tzinfo=timezone.utc)
+    scheduled = scheduled_deal()
+    scheduled.scheduled_at, scheduled.regular_price = now.replace(minute=5), Decimal("105")
+    worker, _ = worker_for(scheduled, ProductPreview(current_price=100.0, in_stock=True))
+
+    await worker.process_due(now)
+
+    assert scheduled.status == ScheduledDealStatus.CANCELLED_PRICE
+
+
+@pytest.mark.asyncio
 async def test_cancela_y_avisa_si_no_hay_stock():
     scheduled = scheduled_deal()
     product = ProductPreview(current_price=100.0, in_stock=False)

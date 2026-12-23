@@ -131,7 +131,7 @@ def test_notify_del_panel_registra_la_publicacion(monkeypatch):
     try:
         resp = TestClient(app).post(
             "/v1/telegram/notify",
-            json={"text": "🍄 Monitor", "channel_id": "-100main", "image_url": "https://img/x.jpg",
+            json={"current_price": 70, "previous_price": 100, "text": "🍄 Monitor", "channel_id": "-100main", "image_url": "https://img/x.jpg",
                   "deal_id": "11111111-1111-4111-8111-111111111111",
                   "affiliate_url": "https://www.amazon.es/dp/B0D9WH9WLD"},
         )

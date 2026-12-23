@@ -172,14 +172,6 @@ export function ScheduledTaskConfigPanel({ task }: { readonly task: ScheduledTas
           onCommit={saveConfig("price_tolerance_percent")}
         />
         <NumberField
-          label="Descuento mínimo para reactivar (%)"
-          value={task.config.min_discount_percent ?? 5}
-          min={0}
-          max={90}
-          integer
-          onCommit={saveConfig("min_discount_percent")}
-        />
-        <NumberField
           label="Bajada mínima para avisar (%)"
           value={task.config.price_drop_percent ?? 5}
           min={1}
