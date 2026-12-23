@@ -427,6 +427,20 @@ async def test_generica_ensena_antes_el_producto_que_sus_recambios(factory):
     assert {(o.price, o.main) for o in spare.offers} == {(Decimal(50), False)}
 
 
+@pytest.mark.asyncio
+async def test_regresion_buscar_solo_una_marca_empieza_por_lo_suyo_mas_barato(factory):
+    """«corsair» empezaba por un PC de 2.199 € de otra marca, y «asus» por un lote de placa."""
+    async with _catalog(factory) as source:
+        await _add(factory, source, [
+            ("c1", "Corsair Vengeance DDR5 32GB", "Corsair", "Memorias RAM", 120),
+            ("c2", "Corsair AF120 Ventilador", "Corsair", "Ventiladores", 9),
+            ("c3", "Corsair iCUE COOLPC Gamer", "COOLPC", "COOLPC Gaming", 2200),
+            ("c4", "Corsair RM750 + Placa B850", None, "Lotes", 320),
+        ])
+        found = await search_stores("corsair", _Nothing(), [source])
+    assert [o.price for _, o in found.offers][:2] == [Decimal(9), Decimal(120)]
+
+
 class _Nothing:
     key, name = "amazon", "Amazon"
 

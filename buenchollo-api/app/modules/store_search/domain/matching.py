@@ -46,6 +46,8 @@ _NOT_CONSOLE = re.compile(r"\b(?:dualsense|dualshock|joy con|mandos?|portal|vola
 # «Ordenador portátil» es el portátil; «pantalla portátil», su recambio.
 _PRODUCT_START = GENERIC_WORDS - {"pantalla"}
 _ADD_ON = re.compile(r"\b(?:adaptador(?:es)?|adapter|baterias?|cables?|candados?|cargador(?:es)?|lock|recambios?|repuestos?)\b")
+# «TV», «Smart TV» y «Televisor» son lo mismo.
+_TV = re.compile(r"\b(?:smart ?)?(?:tv|tele|television|televisor(?:es)?)\b")
 # Muchas tiendas dan por nuevo lo reacondicionado y solo lo dice el título.
 _REFURBISHED = re.compile(r"\b(?:re(?:a?condicionad[oa]s?|newed|furbished)|seminuev[oa]s?|segunda mano)\b")
 # Ningún juego llega; ninguna consola actual baja.
@@ -159,6 +161,8 @@ def main_product_pattern(
     """Preselección en la base de datos de lo que puede cumplir `is_main_product`: lo buscado, al principio del
     título o en la última categoría. Sin ella habría que traerse miles de recambios."""
     words = "|".join(f"(?:{pattern})" for _, pattern in search_terms(normalize(query), corrections))
+    if _TV.search(normalize(query)):
+        words += "|(?<![a-z0-9])(?:tv|tele)(?![a-z0-9])"
     start = rf"^(?:\S+ ){{0,3}}(?:{words})"
     return rf"{start}|(?:{words})[a-z]*(?: [a-z]+)?$" if trust_category else start
 
@@ -171,10 +175,17 @@ def is_main_product(
 
     `trust_category=False` en los marketplaces, donde cada vendedor elige la categoría: hay maletines en
     «Portátiles». Ahí el título también tiene que decirlo."""
-    title, brand = normalize(article.title), normalize(article.brand)
-    patterns = [re.compile(pattern) for _, pattern in search_terms(normalize(query), corrections)]
+    title, brand = _TV.sub("televisor", normalize(article.title)), normalize(article.brand)
+    wanted = search_terms(_TV.sub("televisor", normalize(query)), corrections)
+    patterns = [re.compile(pattern) for _, pattern in wanted]
     own = [p for p in patterns if not p.search(brand)]
-    if not own or _ADD_ON.search(title.split(" con ")[0]):
+    if not own:
+        # Solo han buscado la marca: todo lo suyo vale, por precio.
+        whole = all(any(p.fullmatch(word) for p in patterns) for word in brand.split())
+        if whole or title.startswith(brand):
+            return True
+        own, brand = patterns, ""  # el vendedor «PORTATIL MOVIL» no es una marca de portátiles
+    if _ADD_ON.search(title.split(" con ")[0]):
         return False
     words = _without(title, brand).split()
     while words and words[0] in _PRODUCT_START and not any(p.match(words[0]) for p in own):

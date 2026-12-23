@@ -176,7 +176,22 @@ def test_solo_las_busquedas_genericas_adelantan_el_producto(query, generic):
     ("raton", "Logitech B100 Blanco", "Logitech", "Ratones", False, True),
     ("disco duro", "Seagate Expansion 2TB USB 3.0", "Seagate", "Discos Duros Externos", False, True),
     ("raton", "Cherry Stream Desktop", "Cherry", "Combos Teclado Ratón", False, False),
-    ("balay", "Balay 3TS993BP", "Balay", "Lavadoras", True, False),  # solo la marca: por precio
+    # Solo la marca: todo lo suyo, por precio, y antes que lo que solo la nombra.
+    ("balay", "Balay 3TS993BP", "Balay", "Lavadoras", True, True),
+    ("corsair", "Corsair Cable USB-C", "Corsair", "Cables", False, True),
+    ("corsair", "COOLPC Gamer Corsair", "COOLPC", "COOLPC Gaming", False, False),
+    ("balay", "Lavadora Balay 3TS993BP", "Balay", "Lavadoras", True, True),
+    ("fractal", "Fractal Design Pop Air", "Fractal Design", "Cajas", False, True),
+    # Vendedores que se llaman como un producto.
+    ("portatil", "Teclado Portátil Lenovo Edge E11", "PORTATIL MOVIL", "Portátiles", True, False),
+    ("portatil", "Batería Dell Latitude 6430u Portatil", "PORTATILMOVIL", "Portátiles", True, False),
+    ("portatil", "Portátil Lenovo Thinkpad T480", "PORTATIL MOVIL", "Portátiles", True, True),
+    # «TV», «Smart TV» y «Televisor» son lo mismo.
+    ("televisor", 'TV 43" Neo QLED QN73H 4K Samsung', "Samsung", "TV & Home Cinema", False, True),
+    ("televisor", "Smart Tv 32 Pulgadas Bsl-32t2sv", "Bsl", "Televisores TV", True, True),
+    ("televisor samsung", 'Samsung TV 24" Full HD F6005', "Samsung", "TV & Home Cinema", False, True),
+    ("smart tv", 'Televisor Daewoo 55" Smart TV', "Daewoo", "Televisores TV", True, True),
+    ("televisor", "Mando Para Tv Samsung", "", "Televisores TV", True, False),
 ])
 def test_el_producto_y_no_su_recambio(query, title, brand, category, marketplace, main):
     article = Article(title, brand, category)

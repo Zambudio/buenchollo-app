@@ -158,6 +158,8 @@
   - Con más de 2.000 artículos que no valen por delante, una búsqueda no llega al que sí vale: es el tope de lecturas. La pantalla lo dice.
   - El orden de las genéricas falla en casos sueltos: un cargador llamado «Portátil y Móvil Tipo C» sale como portátil, y las lavadoras de
     juguete o de camping, por baratas, van delante. «xbox» sigue enseñando antes mandos que consolas.
+    «ordenador» en Carrefour empieza por accesorios titulados «Ordenadores…». «intel» puede empezar por algo «Inteligente», y «coolmod», por
+    un lote, porque sus artículos no llevan la marca en el título.
   - Quien busca un juego de consola («mario kart 8 switch») ve antes la consola.
   - Un envío que la tienda no indica cuenta como 0 al ordenar, y los 12 artículos de cada tienda se eligen por precio sin envío.
   - Los avisos «Disponible» y el precio son los del catálogo diario. En Carrefour, 2 de 14 fichas miradas estaban agotadas.

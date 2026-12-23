@@ -28,6 +28,7 @@ Opción 3, en el módulo `store_search`, con un puerto por tienda (`StoreSource`
 - **El producto, antes que sus recambios:** en las búsquedas genéricas («lavadora», «macbook air») va primero lo que empieza por lo buscado, o
   por la marca si está en esa categoría (`is_main_product`). No se quita nada, solo cambia el orden. No se aplica con números («rtx 5070») ni
   a quien busca un accesorio («funda ipad»). En un marketplace (`restrictions.marketplace`) la categoría la elige cada vendedor y sola no basta.
+  Si solo se busca una marca, va delante lo suyo, por precio. «TV», «Smart TV» y «Televisor» cuentan como la misma palabra.
 - **Sin terminar de mirar no se niega:** si se agotan las lecturas sin encontrar nada, la tienda responde `incomplete` y la pantalla dice que no
   se han podido revisar todos los artículos parecidos, no que no lo tiene.
 - **Tiendas por confirmar:** las de `STORE_SEARCH_UNCONFIRMED_ADVERTISERS` llevan en cada artículo «Disponibilidad y envío por confirmar en la
