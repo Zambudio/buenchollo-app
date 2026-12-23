@@ -5,7 +5,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import (
-    BigInteger, CheckConstraint, Date, DateTime, Float, Index, Integer, Numeric, String, Text, Uuid, text,
+    BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, Index, Integer, Numeric, String, Text, Uuid, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -40,6 +40,9 @@ class AutopilotState(Base):
     target_cursor: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     # Ritmo vigente (15, 30 o 60): se recuerda para no oscilar.
     interval_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=60, server_default="60")
+    # Última vez que se cargó la cola (NULL: hay que volver a mirarla) y cuántos quedaban.
+    queue_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    queue_left: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     amazon_calls: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     amazon_calls_day: Mapped[date | None] = mapped_column(Date, nullable=True)
     amazon_backoff_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -51,6 +54,8 @@ class AutopilotState(Base):
     last_failure: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_failure_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     failing_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # El fallo abierto es de envío: poder seguir programando no lo arregla.
+    failing_to_send: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
     incident_alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
@@ -72,6 +77,8 @@ class AutopilotCandidate(Base):
     raw_title: Mapped[str] = mapped_column(Text, nullable=False)
     title_keys: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
     brand: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Vendedor de la oferta cuando se encontró, gestionada por Amazon.
+    seller_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
     target: Mapped[str] = mapped_column(String(40), nullable=False)
     # Categoría raíz de la web (slug): para no publicar dos seguidos de la misma.
     family: Mapped[str] = mapped_column(String(60), nullable=False)

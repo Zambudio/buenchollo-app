@@ -308,6 +308,8 @@ async def notify_deal(
             public_url=payload.public_url,
             chat_id=channel_id,
         )
+        # Pudo llegar: un error haría que se repitiera a mano.
+        ok = ok or getattr(bot, "last_delivery_unknown", False) is True
 
     if not ok:
         raise TelegramSendFailed()

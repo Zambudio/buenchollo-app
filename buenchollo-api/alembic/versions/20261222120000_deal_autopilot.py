@@ -7,8 +7,8 @@ esquema y se puede volver atrás sin tocar la base de datos.
 - `scheduled_deals.origin`: `manual` (todo lo existente) o `auto`.
 - `scheduled_deals.claimed_at`: reserva confirmada justo antes de enviar. Tras
   una caída a mitad, la programación se da por publicada y no se reenvía.
-- `scheduled_deals.auto_restore`: estado del chollo antes de la programación
-  automática, para devolverlo si al final no sale.
+- `scheduled_deals.auto_data`: lo que una automática cambiará en un chollo ya
+  existente cuando salga, y su programación anterior por si no sale.
 - `*_posts.sending_at`: la misma reserva en las colas de redes.
 
 Revision ID: 20261222120000
@@ -35,10 +35,16 @@ def _json(name: str, default: str | None = "[]") -> sa.Column:
     return sa.Column(name, postgresql.JSONB(), nullable=False, server_default=sa.text(f"'{default}'::jsonb"))
 
 
+# Si otra transacción tiene ocupada una tabla, mejor fallar que esperar: la espera
+# dejaría en cola todas las lecturas. Todo se deshace y se repite al reiniciar.
+_LOCK_TIMEOUT = "SET LOCAL lock_timeout = '3s'"
+
+
 def upgrade() -> None:
+    op.execute(_LOCK_TIMEOUT)
     op.add_column("scheduled_deals", sa.Column("origin", sa.String(8), nullable=False, server_default="manual"))
     op.add_column("scheduled_deals", sa.Column("claimed_at", _TS, nullable=True))
-    op.add_column("scheduled_deals", _json("auto_restore", None))
+    op.add_column("scheduled_deals", _json("auto_data", None))
     for table in _NETWORK_QUEUES:
         op.add_column(table, sa.Column("sending_at", _TS, nullable=True))
 
@@ -52,6 +58,8 @@ def upgrade() -> None:
         _json("brands", None),
         sa.Column("target_cursor", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("interval_minutes", sa.Integer(), nullable=False, server_default="60"),
+        sa.Column("queue_checked_at", _TS, nullable=True),
+        sa.Column("queue_left", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("amazon_calls", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("amazon_calls_day", sa.Date(), nullable=True),
         sa.Column("amazon_backoff_until", _TS, nullable=True),
@@ -63,6 +71,7 @@ def upgrade() -> None:
         sa.Column("last_failure", sa.Text(), nullable=True),
         sa.Column("last_failure_at", _TS, nullable=True),
         sa.Column("failing_since", _TS, nullable=True),
+        sa.Column("failing_to_send", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("incident_alerted_at", _TS, nullable=True),
         sa.CheckConstraint("id = 1", name="ck_autopilot_state_single_row"),
         sa.CheckConstraint("mode IN ('off', 'test', 'live')", name="ck_autopilot_state_mode"),
@@ -78,6 +87,7 @@ def upgrade() -> None:
         sa.Column("raw_title", sa.Text(), nullable=False),
         _json("title_keys"),
         sa.Column("brand", sa.String(100), nullable=True),
+        sa.Column("seller_id", sa.String(40), nullable=True),
         sa.Column("target", sa.String(40), nullable=False),
         sa.Column("family", sa.String(60), nullable=False),
         sa.Column("price", sa.Numeric(10, 2), nullable=False),
@@ -128,11 +138,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute(_LOCK_TIMEOUT)
     op.drop_table("autopilot_products")
     op.drop_table("autopilot_candidates")
     op.drop_table("autopilot_state")
     for table in _NETWORK_QUEUES:
         op.drop_column(table, "sending_at")
-    op.drop_column("scheduled_deals", "auto_restore")
+    op.drop_column("scheduled_deals", "auto_data")
     op.drop_column("scheduled_deals", "claimed_at")
     op.drop_column("scheduled_deals", "origin")

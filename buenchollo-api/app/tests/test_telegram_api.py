@@ -90,6 +90,18 @@ def test_notify_fallo_envio_devuelve_503(client, monkeypatch):
     assert "Error al enviar a Telegram" in r.json()["detail"]
 
 
+def test_notify_con_entrega_dudosa_no_invita_a_repetir(client, monkeypatch):
+    limiter.reset()
+    _override_settings(telegram_bot_token="tok", telegram_main_channel_id="chan")
+    fake_bot = MagicMock(last_delivery_unknown=True)
+    fake_bot.send_deal.return_value = False
+    monkeypatch.setattr("app.modules.telegram.api.router.TelegramBot", lambda token: fake_bot)
+
+    r = client.post("/v1/telegram/notify", json={"title": "Deal", "current_price": 9.99})
+
+    assert r.status_code == 200
+
+
 def test_notify_envia_a_telegram_fuera_del_event_loop(client, monkeypatch):
     limiter.reset()  # /notify limita a 5/min por IP en todo el proceso de tests
     _override_settings(telegram_bot_token="tok", telegram_main_channel_id="chan")

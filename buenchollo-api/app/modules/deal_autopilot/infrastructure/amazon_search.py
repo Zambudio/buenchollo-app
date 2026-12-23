@@ -61,6 +61,7 @@ def parse_offer(item: dict, tag: str, client: AmazonProductClient, *, fulfilled_
             or _j(listing, "merchantInfo", "id") == AMAZON_ES_MERCHANT_ID
             or "amazon" in merchant.lower()
         ),
+        seller_id=preview.seller_id,
         shipping=preview.shipping_type,
         ends_at=_parse_end(_j(listing, "dealDetails", "endTime")),
         affiliate_url=affiliate_link(asin, tag, item.get("detailPageURL") or ""),
@@ -104,11 +105,8 @@ class AutopilotAmazonClient(AmazonProductClient):
 
     def fetch_offers(self, asins: list[str]) -> dict[str, Offer]:
         items = self._items(asins, _RESOURCES)
-        # Se encontraron con el filtro de «gestionado por Amazon» hace pocas horas.
-        return {
-            item["asin"]: parse_offer(item, self.settings.amazon_affiliate_tag, self, fulfilled_by_amazon=True)
-            for item in items
-        }
+        # Aquí no hay filtro de «gestionado por Amazon»: quien llama compara el vendedor.
+        return {item["asin"]: parse_offer(item, self.settings.amazon_affiliate_tag, self) for item in items}
 
     def fetch_parents(self, asins: list[str]) -> dict[str, str]:
         return {item["asin"]: str(item.get("parentASIN") or "") for item in self._items(asins, ["parentASIN"])}

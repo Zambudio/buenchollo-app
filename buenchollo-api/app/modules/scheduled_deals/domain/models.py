@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 from enum import Enum
+from types import SimpleNamespace
 
 from sqlalchemy import Boolean, DateTime, Enum as SqlEnum, ForeignKey, Index, Integer, Numeric, String, Text, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
@@ -79,8 +80,9 @@ class ScheduledDeal(Base):
     # Reserva confirmada justo antes de enviar: si el proceso cae a mitad, no se
     # reenvía; se da por publicada sin confirmar.
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # Solo `auto`: estado previo del chollo reaprovechado, para devolverlo si no sale.
-    auto_restore: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # Solo `auto` y sin publicar: vendedor visto y, si reaprovecha una ficha, los datos
+    # nuevos (`deal`) y su programación anterior (`previous`). Ver auto_release.py.
+    auto_data: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), default=lambda: datetime.now(timezone.utc)
     )
@@ -95,5 +97,13 @@ class ScheduledDeal(Base):
     category = relationship("Category")
 
     @property
+    def web(self):
+        """Datos de la ficha con los que se publicará: los de una automática que
+        reaprovecha un chollo aún no están en él."""
+        pending = (self.auto_data or {}).get("deal")
+        return SimpleNamespace(**pending) if pending else self.deal
+
+    @property
     def expires_at(self) -> datetime | None:
-        return self.deal.expires_at if self.deal else None
+        value = self.web.expires_at if self.web else None
+        return datetime.fromisoformat(value) if isinstance(value, str) else value

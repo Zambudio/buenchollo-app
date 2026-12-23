@@ -5,6 +5,7 @@ El esquema de CI lo crea el ORM, así que tras `downgrade` + `upgrade` debe
 quedar igual que el que declaran los modelos."""
 
 import importlib.util
+import time
 import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -14,6 +15,7 @@ import pytest_asyncio
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import insert, inspect, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.base import Base
@@ -91,7 +93,7 @@ async def test_se_revierte_y_se_vuelve_a_aplicar_conservando_lo_programado(conn)
     await conn.run_sync(_apply, "upgrade")
 
     row = (await conn.execute(
-        text("SELECT origin, claimed_at, auto_restore, status::text FROM scheduled_deals WHERE id = :id"),
+        text("SELECT origin, claimed_at, auto_data, status::text FROM scheduled_deals WHERE id = :id"),
         {"id": schedule_id},
     )).one()
     assert tuple(row) == ("manual", None, None, "programado")
@@ -128,3 +130,23 @@ async def test_las_tablas_nuevas_tienen_rls_sin_politicas(conn):
         "SELECT relname, relrowsecurity FROM pg_class WHERE relname = ANY(:names) AND relkind = 'r'"
     ), {"names": sorted(_NEW_TABLES)})).all()
     assert {name for name, rls in rows if rls} == _NEW_TABLES
+
+
+async def test_si_la_tabla_esta_ocupada_falla_pronto_y_limpia(conn):
+    """Esperar sin límite dejaría en cola todas las lecturas de esa tabla."""
+    engine = create_async_engine(get_settings().database_url, connect_args={"statement_cache_size": 0})
+    try:
+        async with engine.connect() as other:
+            await other.execute(text("SELECT 1 FROM scheduled_deals LIMIT 1"))  # transacción abierta
+            savepoint = await conn.begin_nested()
+            started = time.monotonic()
+            with pytest.raises(DBAPIError, match="lock timeout"):
+                await conn.run_sync(_apply, "downgrade")
+            assert time.monotonic() - started < 10
+            await savepoint.rollback()
+        # Se repite cuando queda libre.
+        await conn.run_sync(_apply, "downgrade")
+        await conn.run_sync(_apply, "upgrade")
+        assert (await conn.execute(text("SELECT mode FROM autopilot_state"))).scalar_one() == "off"
+    finally:
+        await engine.dispose()

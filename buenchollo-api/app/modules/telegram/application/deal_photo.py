@@ -156,8 +156,7 @@ def send_deal_post(
     card_only: bool = False,
 ) -> str | None:
     """Publica el post con la tarjeta si la hay; si no, con la foto original
-    (salvo `card_only`: lo automático no usa esa vía, que ante un tiempo agotado
-    no distingue si el mensaje salió).
+    (salvo `card_only`: lo automático solo sale con la tarjeta).
 
     Devuelve el texto que salió (para registrarlo y para la copia de WhatsApp)
     o None si no se pudo publicar. `entities_for` calcula las entidades del
@@ -190,6 +189,10 @@ def send_deal_post(
     if bot.send_preformatted(text=caption, entities=entities_for(caption), image_url=image_url, chat_id=chat_id):
         if reason:
             logger.warning("Post publicado con la foto original en vez de la tarjeta: %s", reason)
+        return caption
+    if getattr(bot, "last_delivery_unknown", False) is True:
+        logger.warning("Entrega del post dudosa (%s); se da por enviado para no duplicar",
+                       getattr(bot, "last_error", None))
         return caption
     return None
 

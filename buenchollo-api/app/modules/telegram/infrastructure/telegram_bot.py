@@ -89,6 +89,42 @@ class TelegramBot:
         self.last_error: str | None = None
         # message_id del último envío correcto (para registrar la publicación).
         self.last_message_id: int | None = None
+        self._reset_result()
+
+    def _reset_result(self) -> None:
+        self.last_error = None
+        self.last_message_id = None
+        # True si el mensaje pudo llegar aunque no haya confirmación (tiempo de
+        # lectura agotado, respuesta cortada, cierre sin respuesta, 5xx o un
+        # error de transporte desconocido): quien llama no debe reenviarlo ni
+        # publicar otra foto.
+        self.last_delivery_unknown = False
+        # Segundos a esperar antes de reintentar si es seguro que no llegó nada
+        # (sin conexión, 429 con `retry_after`; ver `RESET_IS_RETRYABLE`); None
+        # si no tiene sentido reintentar.
+        self.last_retry_after: float | None = None
+
+    def _post(self, method: str, what: str, **request) -> bool:
+        """Una sola petición de envío: deja en `last_*` si salió, si se rechazó
+        o si no se sabe."""
+        self._reset_result()
+        try:
+            resp = requests.post(self._url(method), **request)
+            if resp.ok:
+                self.last_message_id = self._message_id(resp)
+                return True
+            self.last_error = self._extract_error(resp)
+            # 5xx: Telegram pudo procesarlo antes de fallar. 429 y 4xx: rechazo explícito.
+            self.last_delivery_unknown = resp.status_code >= 500
+            self.last_retry_after = self._retry_after(resp)
+        except Exception as exc:
+            self.last_error = self._redact(exc)
+            if _never_sent(exc):
+                self.last_retry_after = TRANSIENT_RETRY_SECONDS
+            else:
+                self.last_delivery_unknown = True
+        logger.error("Telegram %s (%s) falló: %s", method, what, self.last_error)
+        return False
 
     def _url(self, method: str) -> str:
         return _BASE.format(token=self._token, method=method)
@@ -206,9 +242,10 @@ class TelegramBot:
         entities: list[dict] | None = None,
         parse_mode: str | None = None,
     ) -> bool:
-        """Envía una foto a Telegram priorizando upload binario multipart (resiliente a bloqueos de CDN)."""
-        self.last_error = None
+        """Envía una foto a Telegram priorizando upload binario multipart (resiliente a bloqueos de CDN).
 
+        Solo se repite con la URL si Telegram rechazó el archivo o es seguro que
+        no le llegó: con la entrega en duda saldría dos veces."""
         # 1. Intentar descargar y enviar como multipart/form-data (upload directo)
         downloaded = self._download_image(image_url)
         if downloaded:
@@ -226,41 +263,18 @@ class TelegramBot:
                 data["parse_mode"] = parse_mode
 
             files = {"photo": (f"image.{ext}", content, content_type)}
-            try:
-                resp = requests.post(self._url("sendPhoto"), data=data, files=files, timeout=30)
-                if resp.ok:
-                    self.last_message_id = self._message_id(resp)
-                    return True
-                self.last_error = self._extract_error(resp)
-                logger.warning("Telegram sendPhoto con archivo multipart falló: %s", self.last_error)
-            except Exception as exc:
-                self.last_error = f"Excepción en envío multipart: {self._redact(exc)}"
-                logger.warning("Excepción en Telegram sendPhoto multipart: %s", self.last_error)
+            if self._post("sendPhoto", "archivo", data=data, files=files, timeout=30):
+                return True
+            if self.last_delivery_unknown:
+                return False
 
         # 2. Fallback: enviar la URL directamente a la Bot API
-        try:
-            payload: dict[str, Any] = {
-                "chat_id": chat,
-                "photo": image_url,
-                "caption": caption,
-            }
-            if entities is not None:
-                payload["caption_entities"] = entities
-            elif parse_mode:
-                payload["parse_mode"] = parse_mode
-
-            resp = requests.post(self._url("sendPhoto"), json=payload, timeout=25)
-            if resp.ok:
-                self.last_error = None
-                self.last_message_id = self._message_id(resp)
-                return True
-            self.last_error = self._extract_error(resp)
-            logger.error("Telegram sendPhoto con URL falló: %s", self.last_error)
-            return False
-        except Exception as exc:
-            self.last_error = f"Excepción en envío por URL: {self._redact(exc)}"
-            logger.error("Telegram sendPhoto con URL falló: %s", self.last_error)
-            return False
+        payload: dict[str, Any] = {"chat_id": chat, "photo": image_url, "caption": caption}
+        if entities is not None:
+            payload["caption_entities"] = entities
+        elif parse_mode:
+            payload["parse_mode"] = parse_mode
+        return self._post("sendPhoto", "URL", json=payload, timeout=25)
 
     def download_image(self, url: str, deadline: float | None = None) -> bytes | None:
         """Descarga una imagen con las mismas defensas que los envíos (SSRF,
@@ -280,17 +294,7 @@ class TelegramBot:
         semanal), con pie de foto y entidades (emojis premium, negrita, enlaces).
         Con `deadline` (instante de `time.monotonic()`), la petición usa el tiempo
         que quede y, si no queda margen, no se envía (False, sin reintento)."""
-        self.last_error = None
-        self.last_message_id = None
-        # True si la foto pudo llegar aunque no haya confirmación (tiempo de
-        # lectura agotado, respuesta cortada, cierre sin respuesta, 5xx o un
-        # error de transporte desconocido): quien llama no debe reenviarla ni
-        # publicar otra foto.
-        self.last_delivery_unknown = False
-        # Segundos a esperar antes de reintentar si es seguro que no llegó nada
-        # (sin conexión, 429 con `retry_after`; ver `RESET_IS_RETRYABLE`); None
-        # si no tiene sentido reintentar.
-        self.last_retry_after = None
+        self._reset_result()
         chat = self._resolve_chat(chat_id)
         data: dict[str, Any] = {"chat_id": chat, "caption": caption}
         if entities:
@@ -300,30 +304,13 @@ class TelegramBot:
             self.last_error = "Sin tiempo para enviar la imagen"
             logger.info("Telegram sendPhoto (imagen generada) no enviado: plazo agotado")
             return False
-        try:
-            resp = requests.post(
-                self._url("sendPhoto"),
-                data=data,
-                files={"photo": ("collage.jpg", content, "image/jpeg")},
-                timeout=timeout,
-            )
-            if resp.ok:
-                self.last_message_id = self._message_id(resp)
-                return True
-            self.last_error = self._extract_error(resp)
-            # 5xx: Telegram pudo procesarla antes de fallar. 429 y 4xx: rechazo explícito.
-            self.last_delivery_unknown = resp.status_code >= 500
-            self.last_retry_after = self._retry_after(resp)
-            logger.error("Telegram sendPhoto (imagen generada) falló: %s", self.last_error)
-            return False
-        except Exception as exc:
-            self.last_error = self._redact(exc)
-            if _never_sent(exc):
-                self.last_retry_after = TRANSIENT_RETRY_SECONDS
-            else:
-                self.last_delivery_unknown = True
-            logger.error("Telegram sendPhoto (imagen generada) falló: %s", self.last_error)
-            return False
+        return self._post(
+            "sendPhoto",
+            "imagen generada",
+            data=data,
+            files={"photo": ("collage.jpg", content, "image/jpeg")},
+            timeout=timeout,
+        )
 
     @staticmethod
     def _retry_after(resp: requests.Response) -> float | None:
@@ -350,33 +337,21 @@ class TelegramBot:
         Envía un mensaje pre-formateado con Custom Emojis Premium vía entities.
         Si se proporciona image_url, usa sendPhoto con caption; si no, sendMessage.
         """
-        self.last_error = None
-        self.last_message_id = None
         chat = self._resolve_chat(chat_id)
         if image_url:
             return self._send_photo(chat=chat, image_url=image_url, caption=text, entities=entities)
 
-        try:
-            resp = requests.post(
-                self._url("sendMessage"),
-                json={
-                    "chat_id": chat,
-                    "text": text,
-                    "entities": entities,
-                    "disable_web_page_preview": False,
-                },
-                timeout=20,
-            )
-            if resp.ok:
-                self.last_message_id = self._message_id(resp)
-                return True
-            self.last_error = self._extract_error(resp)
-            logger.error("Telegram sendMessage falló: %s", self.last_error)
-            return False
-        except Exception as exc:
-            self.last_error = self._redact(exc)
-            logger.error("Telegram send_preformatted falló: %s", self.last_error)
-            return False
+        return self._post(
+            "sendMessage",
+            "post",
+            json={
+                "chat_id": chat,
+                "text": text,
+                "entities": entities,
+                "disable_web_page_preview": False,
+            },
+            timeout=20,
+        )
 
     # ── Envío rápido (checkbox "publicar al guardar") ─────────────────────────
 
@@ -393,7 +368,6 @@ class TelegramBot:
         chat_id: str | None = None,
     ) -> bool:
         """Envío rápido en MarkdownV2 para el checkbox de 'publicar al guardar'."""
-        self.last_error = None
         chat = self._resolve_chat(chat_id)
 
         price_line = f"💰 *{current_price}€*"
@@ -413,21 +387,12 @@ class TelegramBot:
         if image_url:
             return self._send_photo(chat=chat, image_url=image_url, caption=caption, parse_mode="MarkdownV2")
 
-        try:
-            resp = requests.post(
-                self._url("sendMessage"),
-                json={"chat_id": chat, "text": caption, "parse_mode": "MarkdownV2"},
-                timeout=10,
-            )
-            if resp.ok:
-                return True
-            self.last_error = self._extract_error(resp)
-            logger.error("Telegram send_deal sendMessage falló: %s", self.last_error)
-            return False
-        except Exception as exc:
-            self.last_error = self._redact(exc)
-            logger.error("Telegram send_deal falló: %s", self.last_error)
-            return False
+        return self._post(
+            "sendMessage",
+            "envío rápido",
+            json={"chat_id": chat, "text": caption, "parse_mode": "MarkdownV2"},
+            timeout=10,
+        )
 
     def send_admin_notification(self, text: str, chat_id: str | None = None) -> bool:
         chat = self._resolve_chat(chat_id)

@@ -428,6 +428,7 @@ class AmazonProductClient:
         )
         product.in_stock = not unavailable
 
+        product.seller_id = _j(listing, "merchantInfo", "id")
         delivery = listing.get("deliveryInfo") or {}
         if delivery.get("isAmazonFulfilled") is True:
             product.shipping_type = "Gestionado por Amazon"

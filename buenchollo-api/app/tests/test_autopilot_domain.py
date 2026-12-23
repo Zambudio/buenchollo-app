@@ -50,7 +50,9 @@ def test_una_buena_oferta_pasa_todos_los_filtros():
 @pytest.mark.parametrize("price,previous,expected", [
     (50.0, 100.0, []),                    # 50 % justo: se admite
     (49.9, 100.0, [R.HIGH_DISCOUNT]),     # 50,1 %: no
-    (49.99, 100.0, []),                   # 50,01 %: 50,0 con un decimal
+    (49.99, 100.0, [R.HIGH_DISCOUNT]),    # 50,01 %: sin redondear
+    (109.96, 220.10, [R.HIGH_DISCOUNT]),  # 50,04 %
+    (80.05, 100.0, [R.LOW_DISCOUNT]),     # 19,95 %
     (80.0, 100.0, []),                    # 20 % justo
     (80.2, 100.0, [R.LOW_DISCOUNT]),
     (255.0, 300.0, []),                   # 15 % desde 300 €

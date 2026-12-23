@@ -27,7 +27,7 @@ from app.modules.deal_autopilot.application.prepare import PrepareDeal
 from app.modules.deal_autopilot.domain.links import affiliate_link
 from app.modules.deal_autopilot.domain.models import AutopilotCandidate, AutopilotProduct, AutopilotState
 from app.modules.deal_autopilot.domain.rhythm import MADRID
-from app.modules.deal_autopilot.domain.rules import Offer
+from app.modules.deal_autopilot.domain.rules import AMAZON_ES_MERCHANT_ID, Offer
 from app.modules.deal_autopilot.domain.targets import TARGETS
 from app.modules.deal_autopilot.infrastructure.amazon_search import BudgetedAmazon
 from app.modules.deal_autopilot.infrastructure.repository import AutopilotRepository
@@ -40,6 +40,7 @@ from app.modules.facebook.domain.models import FacebookPost
 from app.modules.facebook.infrastructure.repository import FacebookRepository
 from app.modules.products.application.preview_product_from_url import ProductProviderBusyError
 from app.modules.products.domain.entities import ProductPreview
+from app.modules.scheduled_deals.api.schemas import ScheduledDealResponse
 from app.modules.scheduled_deals.application.auto_release import AutoScheduleCoordinator
 from app.modules.scheduled_deals.application.publication_worker import UNCONFIRMED, ScheduledPublicationWorker
 from app.modules.scheduled_deals.application.schedule_service import ScheduleService
@@ -78,7 +79,7 @@ def offer(n: int, *, title: str | None = None, parent: str | None = None, price=
         asin=asin, raw_title=title or f"Sony Modelo{n} Pro, producto {n}", brand=brand, parent_asin=parent, price=price,
         previous_price=previous, image_url="https://m.media-amazon.com/x.jpg", images=("https://m.media-amazon.com/x.jpg",),
         in_stock=True, condition="New", sold_by_amazon=True, affiliate_url=affiliate_link(asin, "nuestro-21"),
-        **changes,
+        **{"seller_id": AMAZON_ES_MERCHANT_ID, **changes},
     )
 
 
@@ -114,7 +115,8 @@ class Amazon:
         if self.on_preview:
             self.on_preview()
         o = self.offers.get(asin)
-        return o and ProductPreview(asin=asin, current_price=o.price, original_price=o.previous_price, in_stock=o.in_stock)
+        return o and ProductPreview(asin=asin, current_price=o.price, original_price=o.previous_price, in_stock=o.in_stock,
+                                     seller_id=o.seller_id)
 
 
 class Writer:
@@ -221,6 +223,10 @@ class World:
         async with self.session() as s:
             await self.worker(s).process_due(at or self.now)
             await s.commit()
+
+    def schedule(self, session):
+        repo, deals = ScheduledDealRepository(session), self.deals(session)
+        return ScheduleService(repo, deals, AutoScheduleCoordinator(repo, deals))
 
     async def next_step(self, minutes=4):
         """De preparar (minuto 1) a publicar (minuto 5) y vuelta."""
@@ -453,21 +459,151 @@ async def test_telegram_caido_se_reintenta_y_no_deja_rastro(world):
     assert len(world.bot.to(MAIN)) == 1
 
 
-async def test_reaprovecha_la_ficha_sin_oferta_y_la_restaura_si_no_sale(world):
+FICHA = ("title", "slug", "short_description", "description", "telegram_text", "current_price", "previous_price",
+         "discount_percentage", "coupon_code", "image_url", "images", "affiliate_url", "category_id", "brand", "source",
+         "status", "offer_end_reason", "published_at", "scheduled_for", "expires_at", "created_by", "updated_at")
+HISTORIAL = ("id", "deal_id", "title", "telegram_text", "offer_price", "scheduled_at", "status", "origin",
+             "cancellation_reason", "auto_data", "created_at", "updated_at")
+
+
+async def owner_page(world, status, *, scheduled=True):
+    """Ficha escrita por el dueño hace 40 días, con su programación de entonces."""
     async with world.session() as s:
-        s.add(Deal(title="Sony Modelo1", slug="viejo", current_price=90, affiliate_url="https://www.amazon.es/dp/B0TEST0001",
-                   status="expired", external_id="B0TEST0001", images=[], source="manual",
-                   published_at=world.now - timedelta(days=40)))
+        deal = Deal(
+            title="Título del dueño", slug="viejo", short_description="corta", description="larga", telegram_text="post",
+            current_price=90, previous_price=120, discount_percentage=25, coupon_code="CUPON10",
+            image_url="https://storage/recortada.webp", images=["https://storage/a.webp"], affiliate_url="https://link.amazon/x",
+            status=status, external_id="B0TEST0001", category_id=world.root, source="manual", brand="Sony",
+            offer_end_reason="price_increase" if status == "expired" else None, published_at=world.now - timedelta(days=40),
+        )
+        s.add(deal)
+        await s.flush()
+        if scheduled:
+            s.add(ScheduledDeal(
+                deal_id=deal.id, asin="B0TEST0001", title="La de entonces", telegram_text="post", offer_price=90,
+                affiliate_url="https://link.amazon/x", scheduled_at=world.now - timedelta(days=40),
+                status=ScheduledDealStatus.PUBLISHED,
+            ))
         await s.commit()
+    return await snapshot(world)
+
+
+async def snapshot(world):
+    return ([{k: getattr(d, k) for k in FICHA} for d in await world.rows(Deal)],
+            [{k: getattr(r, k) for k in HISTORIAL} for r in await world.rows(ScheduledDeal)])
+
+
+@pytest.mark.parametrize("status", ["active", "expired"])
+@pytest.mark.parametrize("why", ["apagar", "precio", "telegram", "tarjeta", "manual", "borrar"])
+async def test_una_automatica_que_no_sale_no_toca_la_ficha_ni_su_programacion(world, status, why):
+    before = await owner_page(world, status)
+    await world.mode("live")
+    await world.seed_queue(offer(1))
+    assert (await world.tick()).startswith("programado")
+    assert (await snapshot(world))[0] == before[0]      # tampoco mientras espera su hora
+    [pending] = await world.rows(ScheduledDeal, status=ScheduledDealStatus.SCHEDULED)
+    if why == "apagar":
+        await world.mode("off")
+    elif why == "precio":
+        world.amazon.offers["B0TEST0001"] = offer(1, price=99.0)
+    elif why == "telegram":
+        world.bot.ok = False
+    elif why == "tarjeta":
+        world.bot.download_image = lambda url, deadline=None: None
+    elif why == "manual":
+        await world.manual("B0MANUAL01", world.now + timedelta(minutes=9))
+    elif why == "borrar":
+        async with world.session() as s:
+            await world.schedule(s).delete(pending.id)
+            await s.commit()
+    await world.next_step()
+    await world.publish()
+    assert world.bot.to(MAIN) == []
+    after = await snapshot(world)
+    mine = [[row for row in rows if row.get("title") != "Producto del dueño X100"] for rows in after]
+    assert mine == list(before)
+
+
+async def test_borrar_del_calendario_una_automatica_nueva_no_deja_borrador_y_no_vuelve(world):
     await world.mode("live")
     await world.seed_queue(offer(1))
     await world.tick()
-    world.bot.ok = False
+    [row] = await world.rows(ScheduledDeal)
+    async with world.session() as s:
+        await world.schedule(s).delete(row.id)
+        await s.commit()
+    assert await world.count(Deal) == 0 and await world.count(ScheduledDeal) == 0
+    await world.tick()
+    [candidate] = await world.rows(AutopilotCandidate)
+    assert (candidate.status, candidate.discard_reason) == ("discarded", "retirado_a_mano")
+
+
+@pytest.mark.parametrize("status", ["active", "expired"])
+async def test_al_salir_reaprovecha_la_ficha_con_los_datos_nuevos(world, status):
+    await owner_page(world, status)
+    await world.mode("live")
+    await world.seed_queue(offer(1))
+    await world.tick()
+    async with world.session() as s:      # el panel enseña lo que se va a publicar, no la ficha vieja
+        [row] = await ScheduledDealRepository(s).list_between(world.now, world.now + timedelta(hours=1))
+        shown = ScheduledDealResponse.model_validate(row)
+    assert (shown.short_description, shown.images) == ("Sonido claro", ["https://m.media-amazon.com/x.jpg"])
+    world.amazon.offers["B0TEST0001"] = offer(1, price=69.0)
     await world.next_step()
     await world.publish()
+    assert len(world.bot.to(MAIN)) == 1
     [deal] = await world.rows(Deal)
-    assert (deal.status, deal.source, deal.slug) == ("expired", "manual", "viejo")
-    assert await world.count(ScheduledDeal) == 0
+    assert (deal.slug, deal.status, deal.source, deal.title) == ("viejo", "active", "manual", "Sony Modelo1 Pro, producto 1")
+    assert (deal.short_description, deal.coupon_code, float(deal.current_price)) == ("Sonido claro", None, 69.0)
+    assert deal.published_at == world.now and deal.offer_end_reason is None
+    [row] = await world.rows(ScheduledDeal)
+    assert (row.status, row.origin, row.auto_data) == (ScheduledDealStatus.PUBLISHED, "auto", None)
+
+
+async def test_si_el_dueno_edita_la_automatica_la_hace_suya_con_los_datos_nuevos(world):
+    await owner_page(world, "expired")
+    await world.mode("live")
+    await world.seed_queue(offer(1))
+    await world.tick()
+    [row] = await world.rows(ScheduledDeal)
+    async with world.session() as s:
+        await world.schedule(s).update(row.id, {"short_description": "Retocada"})
+        await s.commit()
+    [deal] = await world.rows(Deal)
+    assert (deal.status, deal.short_description, deal.title) == ("scheduled", "Retocada", "Sony Modelo1 Pro, producto 1")
+    [row] = await world.rows(ScheduledDeal)
+    assert (row.origin, row.auto_data) == ("manual", None)
+
+
+async def test_el_dueno_programa_a_mano_la_ficha_que_tenia_reservada_una_automatica(world):
+    before = await owner_page(world, "expired")
+    await world.mode("live")
+    await world.seed_queue(offer(1))
+    await world.tick()
+    await world.manual("B0TEST0001", world.now + timedelta(hours=2, minutes=4), deal_id=(await world.rows(Deal))[0].id)
+    [row] = await world.rows(ScheduledDeal)
+    assert (row.id, row.origin, row.status) == (before[1][0]["id"], "manual", ScheduledDealStatus.SCHEDULED)
+
+
+@pytest.mark.parametrize("seller,sale", [
+    (("OTRO", "Tienda nueva"), False), ((None, None), False), (("VENDEDOR", "Sony Oficial"), True),
+    (("A1AT7YVPFBWXBL", "Amazon"), True),
+])
+@pytest.mark.parametrize("cuando", ["al preparar", "al publicar"])
+async def test_si_cambia_el_vendedor_no_sale(world, seller, sale, cuando):
+    await world.mode("live")
+    await world.seed_queue(offer(1, seller_id="VENDEDOR"))
+    if cuando == "al publicar":
+        assert (await world.tick()).startswith("programado")
+    world.amazon.offers["B0TEST0001"] = offer(1, seller_id=seller[0])
+    if cuando == "al preparar":
+        assert (await world.tick()).startswith("programado") is sale
+    await world.next_step()
+    await world.publish()
+    assert len(world.bot.to(MAIN)) == sale
+    if not sale:
+        [candidate] = await world.rows(AutopilotCandidate)
+        assert (candidate.status, candidate.discard_reason) == ("discarded", "cambio_de_vendedor")
 
 
 # ── Lo manual manda ──────────────────────────────────────────────────────────
@@ -606,6 +742,80 @@ async def test_una_manual_cercana_aplaza_la_automatica(world):
 
 class Crash(BaseException):
     """Muerte del proceso: no la captura ningún `except Exception`."""
+
+
+@pytest.mark.parametrize("auto", [True, False])
+async def test_caida_generando_la_tarjeta_se_recupera_y_sale_una_vez(world, auto):
+    if auto:
+        await world.mode("live")
+        await world.seed_queue(offer(1))
+        await world.tick()
+    else:
+        world.amazon.offers["B0MANUAL01"] = Offer(**{**offer(1).__dict__, "asin": "B0MANUAL01"})
+        await world.manual("B0MANUAL01", world.now + timedelta(minutes=4))
+    await world.next_step()
+    download = world.bot.download_image
+
+    def die(url, deadline=None):
+        raise Crash
+
+    world.bot.download_image = die
+    with pytest.raises(Crash):
+        await world.publish()
+    [row] = await world.rows(ScheduledDeal)
+    assert (row.status, row.claimed_at) == (ScheduledDealStatus.SCHEDULED, None)
+    world.bot.download_image = download
+    for _ in range(2):
+        world.now += timedelta(minutes=5)
+        await world.publish()
+    assert len(world.bot.to(MAIN if auto else ADMIN)) == 1 and len(world.published) == 1
+    [deal] = await world.rows(Deal)
+    assert deal.status == "active"
+
+
+async def test_si_el_dueno_edita_mientras_se_genera_la_tarjeta_no_sale_la_version_vieja(world):
+    world.amazon.offers["B0MANUAL01"] = Offer(**{**offer(1).__dict__, "asin": "B0MANUAL01"})
+    row_id = await world.manual("B0MANUAL01", world.now + timedelta(minutes=4))
+    await world.next_step()
+    async with world.session() as s:
+        worker = world.worker(s)
+        claim = worker._claim
+
+        async def edited_before_claim(*args):
+            await s.commit()          # suelta la fila, como hace la reserva
+            async with world.session() as other:
+                await other.execute(update(ScheduledDeal).values(telegram_text="TEXTO NUEVO"))
+                await other.commit()
+            return await claim(*args)
+
+        worker._claim = edited_before_claim
+        await worker.process_due(world.now)
+    assert world.bot.posts == [] and row_id
+    world.now += timedelta(minutes=5)
+    await world.publish()
+    assert "TEXTO NUEVO" in world.bot.to(ADMIN)[0]
+
+
+async def test_envio_sin_confirmar_de_una_ficha_reaprovechada_deja_la_web_al_dia(world):
+    await owner_page(world, "expired")
+    await world.mode("live")
+    await world.seed_queue(offer(1))
+    await world.tick()
+    await world.next_step()
+
+    def die():
+        raise Crash
+
+    world.bot.on_send = die
+    with pytest.raises(Crash):
+        await world.publish()
+    async with world.session() as s:
+        await s.execute(update(ScheduledDeal).values(claimed_at=world.now))
+        await s.commit()
+    world.now += timedelta(minutes=15)
+    await world.publish()
+    [deal] = await world.rows(Deal)
+    assert (deal.status, deal.short_description) == ("active", "Sonido claro")
 
 
 @pytest.mark.parametrize("auto", [True, False])
@@ -842,6 +1052,89 @@ async def test_un_solo_aviso_si_lleva_parado_y_otro_si_vuelve_a_pasar(world):
     await world.tick()
     [state] = await world.rows(AutopilotState)
     assert state.failing_since is None and state.incident_alerted_at is None
+
+
+async def rest_until(world, moment):
+    """Pasan las horas, con las búsquedas al día y la cola fresca."""
+    world.now = moment
+    async with world.session() as s:
+        await s.execute(update(AutopilotCandidate).values(last_seen_at=world.now))
+        await s.execute(update(AutopilotState).values(last_discovery_at=world.now))
+        await s.commit()
+
+
+async def test_un_fallo_suelto_por_la_noche_no_avisa_por_la_manana(world):
+    await world.mode("live")
+    await world.seed_queue(offer(1), offer(2), offer(3))
+    await rest_until(world, next_day_at(23, 46))
+    world.amazon.error = ProductProviderBusyError("un 503 suelto")
+    assert await world.tick() == "fallo"
+    await rest_until(world, next_day_at(8, 1) + timedelta(days=1))
+    assert await world.tick() == "fallo"          # dos fallos sueltos no son una noche entera parado
+    assert world.alerts == []
+    world.amazon.error = None
+    world.now += timedelta(minutes=5)
+    assert (await world.tick()).startswith("programado")
+    assert world.alerts == []
+    [state] = await world.rows(AutopilotState)
+    assert state.failing_since is None            # volver a programar borra el fallo
+
+
+async def test_telegram_caido_avisa_aunque_se_siga_pudiendo_programar(world):
+    await world.mode("live")
+    await world.seed_queue(*(offer(n) for n in range(1, 7)))
+    world.bot.ok = False
+    for step in range(26):
+        await world.tick()
+        world.now += timedelta(minutes=4)
+        await world.publish()
+        world.now += timedelta(minutes=1)
+    assert len(world.alerts) == 1 and "Telegram" in world.alerts[0]
+
+
+async def test_sin_nada_que_publicar_no_se_recarga_la_cola(world, monkeypatch):
+    loads = []
+    load = AutopilotRepository.ready_candidates
+
+    async def counted(self, now):
+        loads.append(now)
+        return await load(self, now)
+
+    monkeypatch.setattr(AutopilotRepository, "ready_candidates", counted)
+    await world.mode("live")
+    await world.seed_queue(offer(1), offer(2))
+    await world.tick()
+    await world.next_step()
+    await world.publish()
+    loads.clear()
+    world.now += timedelta(minutes=1)
+    for _ in range(11):                           # 55 min hasta el siguiente hueco de 60
+        assert await world.tick() == "todavía no toca"
+        world.now += timedelta(minutes=5)
+    assert loads == []
+    # Una búsqueda nueva sí obliga a mirar: puede tocar acelerar.
+    world.now -= timedelta(minutes=30)
+    await world.seed_queue(*(offer(n) for n in range(2, 26)))
+    world.now += timedelta(minutes=5)
+    assert (await world.tick()).startswith("programado")
+    assert len(loads) == 1
+
+
+async def test_con_la_cola_vacia_no_se_vuelve_a_mirar_hasta_la_siguiente_busqueda(world, monkeypatch):
+    taken = []
+    load = AutopilotRepository.taken_products
+
+    async def counted(self, *args, **kwargs):
+        taken.append(1)
+        return await load(self, *args, **kwargs)
+
+    await world.mode("live")
+    await world.seed_queue(offer(1, price=95.0))
+    monkeypatch.setattr(AutopilotRepository, "taken_products", counted)
+    for _ in range(5):
+        assert await world.tick() == "sin chollos que cumplan los filtros"
+        world.now += timedelta(minutes=5)
+    assert taken == []
 
 
 async def test_la_api_avisa_una_vez_si_el_scheduler_deja_de_dar_senales(world):

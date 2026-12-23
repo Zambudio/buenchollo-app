@@ -52,6 +52,7 @@ def test_scheduled_deal_response_exposes_all_editable_web_fields():
         created_at=now,
         updated_at=now,
         deal=linked_deal,
+        web=linked_deal,
     )
 
     response = ScheduledDealResponse.model_validate(scheduled).model_dump()

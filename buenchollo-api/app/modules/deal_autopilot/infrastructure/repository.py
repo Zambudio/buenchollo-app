@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import and_, case, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import load_only
+from sqlalchemy.orm import defer, load_only
 
 from app.modules.categories.domain.models import Category
 from app.modules.deal_autopilot.domain.identity import ProductIndex, ProductRef, title_keys
@@ -58,11 +58,13 @@ class AutopilotRepository:
 
     # ── Estado ──────────────────────────────────────────────────────────────
 
-    async def state(self) -> AutopilotState | None:
+    async def state(self, *, with_brands: bool = False) -> AutopilotState | None:
+        """Sin las marcas salvo que se pidan: esto se lee cada 5 minutos."""
+        query = select(AutopilotState).where(AutopilotState.id == 1)
+        if not with_brands:
+            query = query.options(defer(AutopilotState.brands, raiseload=True))
         return (
-            await self.session.execute(
-                select(AutopilotState).where(AutopilotState.id == 1).execution_options(populate_existing=True)
-            )
+            await self.session.execute(query.execution_options(populate_existing=True))
         ).scalar_one_or_none()
 
     async def mode(self) -> str:
@@ -81,15 +83,30 @@ class AutopilotRepository:
             pg_insert(AutopilotState).values(id=1, mode=MODE_OFF).on_conflict_do_nothing(index_elements=["id"])
         )
 
-    async def mark_failing(self, detail: str, now: datetime) -> None:
+    async def look_again(self) -> None:
+        """La cola ha cambiado: el próximo turno la vuelve a cargar."""
+        await self.update_state(queue_checked_at=None)
+
+    async def mark_failing(self, detail: str, now: datetime, *, sending: bool, same_failure: timedelta) -> None:
+        """Un fallo muy posterior al último es otra avería, no la misma."""
+        S = AutopilotState
+        goes_on = and_(S.failing_since.is_not(None), S.last_failure_at > now - same_failure)
         await self.update_state(
-            last_failure=detail, last_failure_at=now, failing_since=func.coalesce(AutopilotState.failing_since, now)
+            last_failure=detail,
+            last_failure_at=now,
+            failing_since=case((goes_on, S.failing_since), else_=now),
+            failing_to_send=or_(and_(goes_on, S.failing_to_send), sending),
         )
 
-    async def clear_failure(self) -> None:
+    async def clear_failure(self, *, sent: bool = False) -> None:
+        """Vuelve a funcionar. Un fallo de envío solo lo cierra un envío (`sent`)."""
+        S = AutopilotState
+        conditions = [S.id == 1, S.failing_since.is_not(None)]
+        if not sent:
+            conditions.append(S.failing_to_send.is_(False))
         await self.session.execute(
-            update(AutopilotState).where(AutopilotState.id == 1, AutopilotState.failing_since.is_not(None))
-            .values(failing_since=None).execution_options(synchronize_session=False)
+            update(S).where(*conditions).values(failing_since=None, failing_to_send=False)
+            .execution_options(synchronize_session=False)
         )
 
     async def take_amazon_call(self, limit: int, now: datetime) -> bool:
@@ -258,7 +275,7 @@ class AutopilotRepository:
             select(C)
             .options(load_only(
                 C.asin, C.parent_asin, C.title_keys, C.brand, C.target, C.family, C.score, C.status, C.attempts,
-                C.tested_at, raiseload=True,
+                C.tested_at, C.seller_id, raiseload=True,
             ))
             .where(*self._ready(now))
             .order_by(C.score.desc(), C.last_seen_at.desc())
@@ -333,8 +350,11 @@ class AutopilotRepository:
         )
 
     async def taken_products(
-        self, now: datetime, repeat: timedelta, *, exclude_deal_id: str | None = None
+        self, now: datetime, repeat: timedelta, *, exclude_deal_id: str | None = None,
+        changed_since: datetime | None = None,
     ) -> ProductIndex:
+        """`changed_since`: solo lo que ha cambiado desde entonces, para repetir
+        la comprobación sin volver a traerlo todo."""
         query = (
             select(Deal.external_id, Deal.title, Deal.brand, AutopilotProduct.parent_asin)
             .outerjoin(AutopilotProduct, AutopilotProduct.asin == func.upper(Deal.external_id))
@@ -342,6 +362,14 @@ class AutopilotRepository:
         )
         if exclude_deal_id:
             query = query.where(Deal.id != exclude_deal_id)
+        if changed_since is not None:
+            query = query.where(or_(
+                Deal.updated_at >= changed_since,
+                select(TelegramPublication.id)
+                .where(TelegramPublication.deal_id == Deal.id, TelegramPublication.sent_at >= changed_since).exists(),
+                select(ScheduledDeal.id)
+                .where(ScheduledDeal.deal_id == Deal.id, ScheduledDeal.updated_at >= changed_since).exists(),
+            ))
         return ProductIndex(
             ProductRef((r.external_id or "").upper(), r.parent_asin or None, tuple(title_keys(r.brand or "", r.title)))
             for r in await self.session.execute(query)

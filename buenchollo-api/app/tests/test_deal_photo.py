@@ -227,6 +227,29 @@ def test_whatsapp_copy_does_not_resend_after_an_unknown_delivery():
     assert [c[0] for c in bot.calls] == ["bytes"]
 
 
+class DoubtfulUrlBot(FakeBot):
+    """La foto original (o el texto) sale, pero Telegram no llega a contestar."""
+
+    def send_preformatted(self, text, entities, image_url=None, chat_id=None):
+        super().send_preformatted(text, entities, image_url, chat_id)
+        self.last_delivery_unknown = True
+        return False
+
+
+def test_original_photo_with_unknown_delivery_counts_as_sent():
+    # Si se diera por fallida, quien publica la repetiría.
+    bot = DoubtfulUrlBot()
+    sent = send_deal_post(bot, text="🍄 Chollo", entities_for=_no_entities, image_url="u", chat_id="c", card=None)
+    assert sent is not None
+    assert [c[0] for c in bot.calls] == ["url"]
+
+
+def test_whatsapp_copy_does_not_repeat_as_text_after_an_unknown_delivery():
+    bot = DoubtfulUrlBot()
+    assert send_whatsapp_copy(bot, chat_id="admin", telegram_text="🍄 Chollo", image_url="u")
+    assert [c[1] for c in bot.calls] == ["u"]
+
+
 def test_notify_card_uses_only_the_panel_prices():
     # Antes vacío en el panel: no se completa con el del chollo guardado.
     from app.modules.telegram.api.router import _notify_card_data

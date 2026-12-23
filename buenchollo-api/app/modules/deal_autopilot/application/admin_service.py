@@ -44,7 +44,7 @@ class AutopilotAdminService:
         values = {"test_sent": 0, "last_test_at": None} if mode == MODE_TEST else {}
         await self.repo.update_state(
             mode=mode, mode_changed_at=now, mode_changed_by=user_id, heartbeat_at=now, failing_since=None,
-            last_failure=None, last_failure_at=None, incident_alerted_at=None, **values,
+            last_failure=None, last_failure_at=None, incident_alerted_at=None, queue_checked_at=None, **values,
         )
 
     async def set_brands(self, lines: list[str] | None) -> None:
@@ -56,7 +56,7 @@ class AutopilotAdminService:
         await self.repo.update_state(brands=cleaned)
 
     async def status(self, now: datetime) -> dict:
-        s, state = self.settings, await self.repo.state()
+        s, state = self.settings, await self.repo.state(with_brands=True)
         today = now.astimezone(MADRID).date()
         queue = await self.repo.queue_preview(now, 30)
         return {

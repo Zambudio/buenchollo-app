@@ -172,10 +172,21 @@ class InstagramPublisher:
         if being_sent(post.sending_at, now):
             return 0
         if post.sending_at is not None:
-            self._published(post, None, now)
-            post.last_error = UNCONFIRMED
-            await self._notify(f"⚠️ Instagram: publicación sin confirmar tras un reinicio; revisa el feed. {post.caption[:80]}")
-            return 1
+            # El proceso cayó publicando. Instagram sabe si ese contenedor salió.
+            status = await self._container_after_crash(post, client)
+            if status is None and now - _aware(post.created_at) > MAX_AGE:
+                self._published(post, None, now)
+                post.last_error = UNCONFIRMED
+                await self._notify(
+                    f"⚠️ Instagram: publicación sin confirmar tras un reinicio; revisa el feed. {post.caption[:80]}"
+                )
+                return 1
+            if status is None:
+                return 0  # no contesta: se le vuelve a preguntar en el siguiente paso
+            if status == "PUBLISHED":
+                self._published(post, None, now)
+                return 1
+            post.sending_at = None  # no llegó a salir: sigue el camino normal
         if now - _aware(post.created_at) > MAX_AGE or post.attempts >= MAX_ATTEMPTS:
             await self._fail(post)
             return 0
@@ -215,6 +226,15 @@ class InstagramPublisher:
             if post.attempts >= MAX_ATTEMPTS:
                 await self._fail(post)
             return 0
+
+    async def _container_after_crash(self, post: InstagramPost, client: InstagramGraphClient) -> str | None:
+        try:
+            return await asyncio.to_thread(client.container_status, post.container_id) or None
+        except InstagramApiError as exc:
+            if exc.token_invalid:
+                raise _TokenInvalid(str(exc)) from None
+            logger.warning("Instagram: no se pudo comprobar si salió %s: %s", post.id, exc)
+            return None
 
     @staticmethod
     def _published(post: InstagramPost, media_id: str | None, now: datetime) -> None:

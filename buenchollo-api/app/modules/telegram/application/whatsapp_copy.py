@@ -52,6 +52,8 @@ def send_whatsapp_copy(
                 return True  # pudo llegar: no se duplica en el canal Admin
         if bot.send_preformatted(text=text, entities=[], image_url=image_url, chat_id=chat_id):
             return True
+        if getattr(bot, "last_delivery_unknown", False) is True:
+            return True
         if image_url and bot.send_preformatted(text=text, entities=[], image_url=None, chat_id=chat_id):
             return True
     except Exception:

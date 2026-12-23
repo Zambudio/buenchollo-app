@@ -43,6 +43,7 @@ const FILTER_LABELS: Record<string, string> = {
   accesorio_o_recambio: "Accesorio o recambio",
   titulo_en_otro_idioma: "Título en otro idioma",
   termina_pronto: "Termina en menos de 2 horas",
+  cambio_de_vendedor: "Cambio de vendedor",
   repetido: "Ya publicado o programado",
 };
 

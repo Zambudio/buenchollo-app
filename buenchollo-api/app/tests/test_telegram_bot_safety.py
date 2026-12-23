@@ -227,3 +227,57 @@ def test_reintento_segun_la_respuesta_de_telegram(status, body, unknown, retry_a
         assert bot.send_photo_bytes(b"jpg", chat_id="-100") is False
     assert bot.last_delivery_unknown is unknown
     assert bot.last_retry_after == retry_after
+
+
+# ── El mismo mensaje no puede salir dos veces ────────────────────────────────
+
+
+def _answer(status, body=None):
+    resp = MagicMock(status_code=status, ok=status < 400)
+    resp.json.return_value = body or ({"result": {"message_id": 7}} if status < 400 else {"description": "no"})
+    return resp
+
+
+def _send_with_photo(bot, method):
+    if method == "send_preformatted":
+        return bot.send_preformatted("hola", entities=[], image_url="https://img/x.jpg", chat_id="-100")
+    return bot.send_deal("Ratón", 10, "https://tienda/x", image_url="https://img/x.jpg", chat_id="-100")
+
+
+@pytest.mark.parametrize("method", ["send_preformatted", "send_deal"])
+@pytest.mark.parametrize(
+    ("first", "posts", "ok", "unknown"),
+    [
+        # Pudo llegar: ni se reenvía por URL ni se da por fallido sin más.
+        (requests.exceptions.ReadTimeout("sin respuesta"), 1, False, True),
+        (_aborted(tb.RemoteDisconnected("cerró sin responder")), 1, False, True),
+        (_answer(502), 1, False, True),
+        # Telegram rechazó el archivo, o seguro que no llegó: se prueba con la URL.
+        (_answer(400), 2, True, False),
+        (requests.exceptions.ConnectTimeout("no conecta"), 2, True, False),
+    ],
+)
+def test_la_foto_solo_se_reenvia_por_url_si_no_pudo_llegar(method, first, posts, ok, unknown):
+    bot = TelegramBot("tok")
+    with (
+        patch.object(TelegramBot, "_download_image", return_value=(b"jpg", "image/jpeg")),
+        patch.object(tb.requests, "post", side_effect=[first, _answer(200)]) as post,
+    ):
+        assert _send_with_photo(bot, method) is ok
+    assert post.call_count == posts
+    assert bot.last_delivery_unknown is unknown
+
+
+@pytest.mark.parametrize("image", [None, "https://img/x.jpg"])
+@pytest.mark.parametrize("method", ["send_preformatted", "send_deal"])
+def test_texto_y_foto_por_url_tambien_marcan_la_entrega_dudosa(method, image):
+    bot = TelegramBot("tok")
+    args = {"send_preformatted": ("hola", []), "send_deal": ("Ratón", 10, "https://tienda/x")}[method]
+    for error, unknown in ((requests.exceptions.ReadTimeout("sin respuesta"), True), (_no_connection(), False)):
+        with (
+            patch.object(TelegramBot, "_download_image", return_value=None),
+            patch.object(tb.requests, "post", side_effect=error) as post,
+        ):
+            assert getattr(bot, method)(*args, image_url=image, chat_id="-100") is False
+        assert post.call_count == 1
+        assert bot.last_delivery_unknown is unknown

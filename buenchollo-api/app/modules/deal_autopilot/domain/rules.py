@@ -6,6 +6,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from app.modules.deal_autopilot.domain.brands import BrandList
 from app.modules.deal_autopilot.domain.targets import Target
@@ -30,6 +31,7 @@ UNKNOWN_BRAND = "marca_no_admitida"
 ACCESSORY = "accesorio_o_recambio"
 FOREIGN_TITLE = "titulo_en_otro_idioma"
 ENDS_SOON = "termina_pronto"
+SELLER_CHANGED = "cambio_de_vendedor"
 REPEATED = "repetido"  # ya programado o publicado hace poco
 
 
@@ -51,13 +53,22 @@ class Offer:
     in_stock: bool = False
     condition: str = ""
     sold_by_amazon: bool = False
+    seller_id: str | None = None
     shipping: str | None = None
     ends_at: datetime | None = None
     affiliate_url: str = ""
 
+    def discount_over(self, percentage: float) -> int:
+        """-1, 0 o 1: si el descuento queda por debajo, justo o por encima de
+        `percentage`. Exacto, sin redondear: 50,04 % es más que 50 %."""
+        previous, price = Decimal(str(self.previous_price)), Decimal(str(self.price))
+        gap = (previous - price) * 100 - Decimal(str(percentage)) * previous
+        return (gap > 0) - (gap < 0)
+
     @property
     def discount(self) -> float | None:
-        """Porcentaje calculado con los precios reales, con un decimal."""
+        """Porcentaje calculado con los precios reales, con un decimal (para
+        mostrar y puntuar; los límites se comparan con `discount_over`)."""
         if not self.price or not self.previous_price or self.previous_price <= self.price:
             return None
         return round((self.previous_price - self.price) / self.previous_price * 100, 1)
@@ -130,6 +141,13 @@ def is_accessory(raw_title: str) -> bool:
     return bool(_ACCESSORY_START.match(head) or _COMPATIBLE.search(head))
 
 
+def seller_changed(expected: str | None, current: str | None) -> bool:
+    """La búsqueda solo trae ofertas gestionadas por Amazon, pero después la API no
+    dice quién gestiona cada una. Si sigue vendiendo el mismo, sigue valiendo; con
+    otro vendedor ya no se sabe."""
+    return current != AMAZON_ES_MERCHANT_ID and (current is None or current != expected)
+
+
 def offer_problems(offer: Offer, rules: Rules, stats: PriceStats | None, now: datetime) -> list[str]:
     """Problemas de la oferta en sí (los que pueden aparecer entre que se
     encuentra y se publica)."""
@@ -145,9 +163,9 @@ def offer_problems(offer: Offer, rules: Rules, stats: PriceStats | None, now: da
     if not offer.previous_price or offer.previous_price <= offer.price:
         return [*problems, NO_REFERENCE]
     discount = offer.discount or 0.0
-    if discount < rules.minimum_for(offer.previous_price):
+    if offer.discount_over(rules.minimum_for(offer.previous_price)) < 0:
         problems.append(LOW_DISCOUNT)
-    if discount > rules.max_discount:
+    if offer.discount_over(rules.max_discount) > 0:
         problems.append(HIGH_DISCOUNT)
     if offer.amazon_discount is not None and abs(offer.amazon_discount - discount) > 5:
         problems.append(INCONSISTENT)

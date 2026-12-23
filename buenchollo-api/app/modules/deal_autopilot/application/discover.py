@@ -46,6 +46,7 @@ def candidate_values(offer: Offer, target: Target, family: str, points: float) -
         "discount_pct": round(offer.discount or 0),
         "basis_type": offer.basis_type or None,
         "score": points,
+        "seller_id": offer.seller_id,
     }
 
 
@@ -79,7 +80,7 @@ class DiscoverDeals:
         self.repeat = timedelta(days=settings.autopilot_repeat_days)
 
     async def run(self, now: datetime) -> str:
-        state = await self.repo.state()
+        state = await self.repo.state(with_brands=True)
         if state is None or state.mode == MODE_OFF:
             return "apagado"
         brands = BrandList.parse(state.brands or DEFAULT_BRANDS)
@@ -113,6 +114,7 @@ class DiscoverDeals:
             await self.repo.update_state(last_failure=f"Búsqueda en Amazon: {exc}"[:300], last_failure_at=now)
         if searched:
             await self.repo.update_state(last_discovery_at=now)
+            await self.repo.look_again()
         if now.astimezone(MADRID).hour == self.settings.autopilot_start_hour:
             await self.repo.prune(now)
         await self.repo.commit()

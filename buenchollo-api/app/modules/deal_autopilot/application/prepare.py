@@ -14,6 +14,7 @@ from app.core.config import Settings
 from app.modules.deal_autopilot.application.copywriter import AIUnavailable, CopyWriter
 from app.modules.deal_autopilot.application.discover import learn_parents, ref_of
 from app.modules.deal_autopilot.application.health import check_health, record_failure
+from app.modules.deal_autopilot.application.policy import RECHECK_MARGIN
 from app.modules.deal_autopilot.domain.identity import ProductIndex, ProductRef
 from app.modules.deal_autopilot.domain.models import (
     DISCARDED,
@@ -35,7 +36,7 @@ from app.modules.deal_autopilot.domain.rhythm import (
     is_due,
     next_mark,
 )
-from app.modules.deal_autopilot.domain.rules import REPEATED, Offer, Rules, offer_problems
+from app.modules.deal_autopilot.domain.rules import REPEATED, SELLER_CHANGED, Offer, Rules, offer_problems, seller_changed
 from app.modules.deal_autopilot.domain.selection import rank
 from app.modules.deal_autopilot.domain.targets import BY_KEY
 from app.modules.deal_autopilot.infrastructure.amazon_search import AmazonPausedError, BudgetedAmazon
@@ -59,6 +60,7 @@ BAD_COPY, OWNER_REMOVED, EXISTING_DRAFT, FAILED, GONE = (
     "textos_no_validos", "retirado_a_mano", "borrador_existente", "error", "no_disponible"
 )
 STORE_NAME = "Amazon"
+NOTHING_GOOD, NOT_YET = "sin chollos que cumplan los filtros", "todavía no toca"
 
 
 def _utcnow() -> datetime:
@@ -111,6 +113,9 @@ class PrepareDeal:
         self.rules = Rules.from_settings(settings)
         self.rhythm = RhythmPolicy.from_settings(settings)
         self.repeat = timedelta(days=settings.autopilot_repeat_days)
+        # Lo ya usado cuando se cargó la cola, y cuándo fue.
+        self._taken = ProductIndex()
+        self._looked_at = _utcnow()
 
     async def tick(self, now: datetime) -> str:
         state = await self.repo.state()
@@ -147,23 +152,40 @@ class PrepareDeal:
             return "fuera de horario"
         if await self.repo.has_pending_auto():
             return "ya hay una programada"
-        await learn_parents(self.repo, self.amazon, now, self.repeat, calls=1)
-        taken = await self.repo.taken_products(now, self.repeat)
-        queue = self._distinct(await self.repo.ready_candidates(now), taken)
-        interval = choose_interval([c.family for c in queue], state.interval_minutes, self.rhythm)
-        if interval != state.interval_minutes:
-            await self.repo.update_state(interval_minutes=interval)
+        # La cola solo se carga si toca publicar o si ha cambiado (ADR-028): cada
+        # carga trae cientos de filas y esto pasa cada 5 minutos.
+        last = await self.repo.last_published_at()
+        if state.queue_checked_at is not None:
+            if state.queue_left == 0:
+                return NOTHING_GOOD
+            if not is_due(slot, last, state.interval_minutes):
+                return NOT_YET
+            if await self._manual_near(slot):
+                return "hay una manual cerca"
+        queue, interval = await self._look_at_queue(state, now)
         if not queue:
             await self.repo.clear_failure()
-            return "sin chollos que cumplan los filtros"
-        if not is_due(slot, await self.repo.last_published_at(), interval):
-            return "todavía no toca"
+            return NOTHING_GOOD
+        if not is_due(slot, last, interval):
+            return NOT_YET
         if await self._manual_near(slot):
             return "hay una manual cerca"
         prepared = await self._choose(queue, now)
         if prepared is None:
             return "ninguno sigue siendo buena oferta"
         return await self._schedule(prepared, slot)
+
+    async def _look_at_queue(self, state: AutopilotState, now: datetime) -> tuple[list[AutopilotCandidate], int]:
+        self._looked_at = _utcnow()  # reloj real: se compara con `updated_at`
+        queue = await self.repo.ready_candidates(now)
+        if queue:
+            await learn_parents(self.repo, self.amazon, now, self.repeat, calls=1)
+            self._taken = await self.repo.taken_products(now, self.repeat)
+            queue = self._distinct(queue, self._taken)
+        interval = choose_interval([c.family for c in queue], state.interval_minutes, self.rhythm)
+        await self.repo.update_state(interval_minutes=interval, queue_checked_at=now, queue_left=len(queue))
+        await self.repo.commit()
+        return queue, interval
 
     async def _manual_near(self, slot: datetime) -> bool:
         gap = self.rhythm.manual_gap
@@ -176,7 +198,7 @@ class PrepareDeal:
                 continue
             if status == ScheduledDealStatus.PUBLISHED:
                 values = {"status": PUBLISHED}
-                await self.repo.clear_failure()
+                await self.repo.clear_failure(sent=True)
             elif status == ScheduledDealStatus.ERROR:
                 values = {"status": DISCARDED, "discard_reason": FAILED}
             else:  # borrada, cancelada o hecha suya por el dueño
@@ -207,6 +229,8 @@ class PrepareDeal:
         for item in best:
             offer = offers.get(item.asin)
             problems = [GONE] if offer is None else offer_problems(offer, self.rules, None, now)
+            if offer is not None and seller_changed(item.seller_id, offer.seller_id):
+                problems.append(SELLER_CHANGED)
             if problems:
                 await self._discard(item.id, problems[0], now + DISCARDED_FOR)
                 continue
@@ -241,7 +265,9 @@ class PrepareDeal:
             return "modo cambiado"
         if await self.repo.has_pending_auto() or await self._manual_near(slot):
             return "se ha adelantado otra"
-        if ref_of(offer) in (taken := await self.repo.taken_products(now, self.repeat)) or self._ref(candidate) in taken:
+        changed = await self.repo.taken_products(now, self.repeat, changed_since=self._looked_at - RECHECK_MARGIN)
+        refs = (ref_of(offer), self._ref(candidate))
+        if any(ref in taken for ref in refs for taken in (self._taken, changed)):
             await self._discard(candidate.id, REPEATED, now + self.repeat)
             return "ya programado o publicado"
         store = await self.repo.amazon_store()
@@ -269,6 +295,7 @@ class PrepareDeal:
                     "expires_at": offer.ends_at,
                     "scheduled_at": slot,
                     "source": "auto",
+                    "seller_id": offer.seller_id,
                     "show_keepa_chart": True,
                     "deal_id": await self.repo.reusable_deal_id(offer.asin),
                 },
@@ -281,6 +308,7 @@ class PrepareDeal:
             await self._discard(candidate_id, EXISTING_DRAFT, now + self.repeat)
             return "ya existe en el panel"
         await self.repo.update_candidate(candidate_id, status=RESERVED, scheduled_deal_id=scheduled.id)
+        await self.repo.clear_failure()
         await self.repo.commit()
         return f"programado {offer.asin} para las {slot.astimezone(MADRID):%H:%M}"
 
@@ -298,8 +326,9 @@ class PrepareDeal:
             return "fuera de horario"
         if state.last_test_at is not None and now - state.last_test_at < timedelta(minutes=every) - SEND_DELAY:
             return "todavía no toca"
-        taken = await self.repo.taken_products(now, self.repeat)
-        queue = [c for c in self._distinct(await self.repo.ready_candidates(now), taken) if c.tested_at is None]
+        queue = [c for c in await self.repo.ready_candidates(now) if c.tested_at is None]
+        if queue:
+            queue = self._distinct(queue, await self.repo.taken_products(now, self.repeat))
         prepared = await self._choose(queue, now) if queue else None
         if prepared is None:
             return "sin chollos que cumplan los filtros"
@@ -329,12 +358,12 @@ class PrepareDeal:
             automatic=True,
         )
         if sent is None:
-            await record_failure(self.repo, "Telegram no aceptó la prueba", now)
+            await record_failure(self.repo, "Telegram no aceptó la prueba", now, sending=True)
             return "prueba no enviada"
         await self.repo.update_candidate(
             prepared.candidate.id, test_message_id=getattr(self.bot, "last_message_id", None)
         )
-        await self.repo.clear_failure()
+        await self.repo.clear_failure(sent=True)
         return f"prueba enviada ({offer.asin})"
 
 

@@ -14,19 +14,23 @@ NO_SEARCHES_FOR = timedelta(hours=3)
 SILENT_FOR = timedelta(minutes=30)
 
 
-async def record_failure(repo, detail: str, now: datetime) -> None:
+async def record_failure(repo, detail: str, now: datetime, *, sending: bool = False) -> None:
+    """`sending`: falla el envío, no la preparación."""
     logger.warning("Publicador automático: %s", detail)
-    await repo.mark_failing(detail[:300], now)
+    await repo.mark_failing(detail[:300], now, sending=sending, same_failure=FAILING_FOR)
 
 
 def problem(state: AutopilotState, now: datetime, rhythm: RhythmPolicy) -> str | None:
     """Qué lo tiene parado, si lleva ya bastante. Una cola vacía no es un problema."""
-    if state.failing_since is not None and now - state.failing_since >= FAILING_FOR:
-        return state.last_failure or "fallo repetido"
     opened = day_start(now) + timedelta(hours=rhythm.start_hour)
+    if state.failing_since is not None and now - state.last_failure_at < FAILING_FOR:
+        # Sigue fallando. Las horas de cierre no cuentan.
+        if now - max(state.failing_since, opened) >= FAILING_FOR:
+            return state.last_failure or "fallo repetido"
     since = max(m for m in (state.last_discovery_at, state.mode_changed_at, opened) if m is not None)
     if now - since >= NO_SEARCHES_FOR:
-        return state.last_failure or "no se está pudiendo buscar en Amazon"
+        recent = state.last_failure_at is not None and state.last_failure_at >= since
+        return state.last_failure if recent and state.last_failure else "no se está pudiendo buscar en Amazon"
     return None
 
 

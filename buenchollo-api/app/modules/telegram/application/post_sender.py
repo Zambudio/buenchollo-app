@@ -5,9 +5,10 @@ publicador automático: el aspecto es el mismo porque es el mismo código."""
 
 import asyncio
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
-from app.modules.telegram.application.deal_photo import Number, card_data, render_card, send_deal_post
+from app.modules.telegram.application.deal_photo import DealCardData, Number, card_data, render_card, send_deal_post
 from app.modules.telegram.application.post_generator import LINK_EMOJI
 
 # Enlace de lo automático, igual que en Chollorreria: un texto con la URL dentro.
@@ -43,7 +44,20 @@ def link_entity(text: str, url: str) -> dict:
     return {"type": "text_link", "offset": _utf16(text[:start]), "length": _utf16(LINK_LABEL), "url": url}
 
 
-async def send_post(
+@dataclass(frozen=True)
+class ReadyPost:
+    """Todo lo que podía fallar antes de hablar con Telegram ya está hecho."""
+
+    text: str
+    card: bytes | None
+    data: DealCardData | None
+    entities_for: Callable[[str], list[dict]]
+    image_url: str | None
+    url: str | None  # la que va escondida (solo automáticas)
+    automatic: bool
+
+
+async def prepare_post(
     bot,
     generator,
     *,
@@ -53,10 +67,9 @@ async def send_post(
     previous_price: Number,
     discount: Number,
     store: str | None,
-    chat_id: str,
     automatic: bool = False,
-) -> SentPost | None:
-    """None si Telegram no lo aceptó. En un hilo: descarga, Pillow y HTTP bloquean.
+) -> ReadyPost:
+    """Descarga la foto y genera la tarjeta, sin enviar nada. En un hilo: bloquea.
 
     `automatic`: enlace detrás de un texto, foto de Amazon sin su borde blanco y
     solo con la tarjeta de oferta."""
@@ -68,17 +81,28 @@ async def send_post(
         entities = generator.build_entities(final, store_name=store)
         return [*entities, link_entity(final, url)] if url else entities
 
+    entities_for(shown)  # si el texto no se puede formatear, que falle aquí
+    return ReadyPost(shown, card, data, entities_for, image_url, url, automatic)
+
+
+async def deliver_post(bot, post: ReadyPost, chat_id: str) -> SentPost | None:
+    """None si Telegram no lo aceptó."""
     sent = await asyncio.to_thread(
         send_deal_post,
         bot,
-        text=shown,
-        entities_for=entities_for,
-        image_url=image_url,
+        text=post.text,
+        entities_for=post.entities_for,
+        image_url=post.image_url,
         chat_id=chat_id,
-        card=card,
-        data=data,
-        card_only=automatic,
+        card=post.card,
+        data=post.data,
+        card_only=post.automatic,
     )
     if sent is None:
         return None
-    return SentPost(sent.replace(LINK_LINE, f"{LINK_EMOJI} {url}", 1) if url else sent, card)
+    return SentPost(sent.replace(LINK_LINE, f"{LINK_EMOJI} {post.url}", 1) if post.url else sent, post.card)
+
+
+async def send_post(bot, generator, *, chat_id: str, **post) -> SentPost | None:
+    """Los dos pasos seguidos, para quien no reserva el envío."""
+    return await deliver_post(bot, await prepare_post(bot, generator, **post), chat_id)
