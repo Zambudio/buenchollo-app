@@ -25,6 +25,9 @@ class FakeRepository:
     async def lock_pending(self, scheduled_id):
         return self.scheduled
 
+    async def lock_unconfirmed(self, scheduled_id):
+        return self.scheduled
+
     async def update(self, scheduled):
         return scheduled
 
@@ -345,6 +348,9 @@ class TransactionalStore:
         if scheduled_id in self.locked_elsewhere or scheduled.status != ScheduledDealStatus.SCHEDULED:
             return None
         return scheduled
+
+    async def lock_unconfirmed(self, scheduled_id):
+        return await self.lock_pending(scheduled_id)
 
     async def update(self, scheduled):
         if scheduled.id == self.fail_update_for:

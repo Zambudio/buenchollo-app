@@ -147,6 +147,8 @@ async def _process_nightly_alert_digest(settings: Settings) -> None:
                     logger.warning("Fallo al enviar resumen nocturno a user_id=%s", user_id)
             except Exception:
                 logger.exception("Error al procesar el resumen de alertas de user_id=%s", user_id)
+                # Si falló la consulta, sin esto fallarían también las de los demás.
+                await session.rollback()
 
 
 def run_due_alert_digest(settings: Settings) -> None:

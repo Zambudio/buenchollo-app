@@ -7,7 +7,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.telegram.domain.models import (
-    RELAY_CALLING, RELAY_DOUBTFUL, RELAY_FAILED, RELAY_NOT_SENT, RELAY_UNKNOWN, TelegramRelay,
+    RELAY_CALLING, RELAY_DOUBTFUL, RELAY_FAILED, RELAY_NOT_SENT, RELAY_OPEN, RELAY_SENT, RELAY_UNKNOWN, TelegramRelay,
 )
 from app.modules.telegram.infrastructure.relay_repository import RESOLVE_WITHIN
 
@@ -33,6 +33,12 @@ class TelegramDoubtRepository:
             TelegramRelay.key == key, TelegramRelay.state == RELAY_FAILED,
         ).values(state=RELAY_NOT_SENT))
         return await self.session.scalar(select(TelegramRelay.state).where(TelegramRelay.key == key))
+
+    async def confirm_sent(self, key: str) -> None:
+        """Consta que salió: si su encargo quedó abierto, se cierra para no buscarlo ni avisar."""
+        await self.session.execute(update(TelegramRelay).where(
+            TelegramRelay.key == key, TelegramRelay.state.in_((*RELAY_OPEN, RELAY_UNKNOWN)),
+        ).values(state=RELAY_SENT, closed_at=func.now()))
 
     async def to_look_for(self) -> list[str]:
         """Los que puede conocer el mensajero: dudosos, y los que dejó a medias un proceso que cayó."""
