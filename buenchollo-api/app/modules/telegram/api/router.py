@@ -15,6 +15,7 @@ from app.core.rate_limit import limiter
 from app.core.security import require_admin
 from app.modules.deals.infrastructure.repository import DealRepository
 from app.modules.deals.application.deal_service import _GUARD_FIELDS
+from app.modules.deals.domain.price_reference import has_recommended_price
 from app.modules.affiliates.application.programs import PublicationBlocked, PublicationGuard
 from app.modules.affiliates.domain.offers import NETWORK_TRACKING_HOSTS
 from app.modules.affiliates.infrastructure.repository import AffiliateRepository
@@ -227,6 +228,13 @@ async def _saved_deal(db: AsyncSession, deal_id: UUID | None):
         return None
 
 
+def _same_recommended_price(previous_price: float | None, deal) -> bool:
+    """El precio anterior que manda el panel es el recomendado de la ficha."""
+    if previous_price is None or not has_recommended_price(deal) or deal.previous_price is None:
+        return False
+    return abs(float(deal.previous_price) - previous_price) < 0.005
+
+
 def _notify_card_data(payload: TelegramNotifyRequest, deal) -> DealCardData | None:
     """Datos de la tarjeta. Si el panel manda el precio, mandan sus precios
     (lo que muestra el post), también un «antes» vacío: nunca se completa con el
@@ -234,12 +242,16 @@ def _notify_card_data(payload: TelegramNotifyRequest, deal) -> DealCardData | No
     Sin precios en el envío (versiones antiguas del panel), los del chollo."""
     store = payload.store_name or store_name_of(deal)
     if payload.current_price is not None:
-        return card_data(payload.current_price, payload.previous_price, store, payload.discount_percentage)
+        return card_data(
+            payload.current_price, payload.previous_price, store, payload.discount_percentage,
+            recommended=_same_recommended_price(payload.previous_price, deal),
+        )
     return card_data(
         getattr(deal, "current_price", None),
         getattr(deal, "previous_price", None),
         store,
         getattr(deal, "discount_percentage", None),
+        recommended=has_recommended_price(deal),
     )
 
 

@@ -19,6 +19,7 @@ Runbooks vigentes para operar el proyecto. La operativa general (instalar, confi
 | Operar la publicación automática en Instagram, el Canal de WhatsApp o la página de Facebook | [`INSTAGRAM.md`](INSTAGRAM.md) · [`WHATSAPP.md`](WHATSAPP.md) · [`FACEBOOK.md`](FACEBOOK.md) |
 | Encender, probar, pausar o desplegar la publicación automática de chollos | [`PUBLICACION-AUTOMATICA.md`](PUBLICACION-AUTOMATICA.md) |
 | Entender o ajustar el publicador automático del blog desde Drive | [`BLOG-AUTOPUBLICADOR.md`](BLOG-AUTOPUBLICADOR.md) |
+| Saber qué artículos salen en el carrusel del blog o limpiar las marcas antiguas | [`BLOG-CARRUSEL.md`](BLOG-CARRUSEL.md) |
 | Autorizar (una vez) el acceso a Drive del publicador del blog | [`BLOG-DRIVE-OAUTH.md`](BLOG-DRIVE-OAUTH.md) |
 
 ---

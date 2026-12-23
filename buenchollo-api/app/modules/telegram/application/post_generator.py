@@ -118,17 +118,29 @@ def card_shows_price(current_price: float | None, previous_price: float | None) 
     )
 
 
-def price_lines(current_price: float, previous_price: float | None, discount_pct: int | None) -> str:
+def before_text(previous_price: float, *, recommended: bool = False) -> str:
+    """«(antes 99,00 €)», o «(PVP recomendado: 99,00 €)» si no consta que se cobrase."""
+    return f"({'PVP recomendado:' if recommended else 'antes'} {_format_price_es(float(previous_price))} €)"
+
+
+def savings_line(savings: float, discount_pct: int | None, *, recommended: bool = False) -> str:
+    pct = f" | -{discount_pct} %" if discount_pct else ""
+    if recommended:
+        return f"💰 {_format_price_es(savings)} € menos que el PVP{pct}"
+    return f"💰 Ahorro: {_format_price_es(savings)} €{pct}"
+
+
+def price_lines(current_price: float, previous_price: float | None, discount_pct: int | None,
+                *, recommended: bool = False) -> str:
     """Bloque «💶 Precio … / 💰 Ahorro …» del post, terminado en línea en blanco."""
     price_str = f"{_format_price_es(float(current_price))} €"
     if previous_price:
-        block = f"💶 Precio: {price_str} (antes {_format_price_es(float(previous_price))} €)\n"
+        block = f"💶 Precio: {price_str} {before_text(previous_price, recommended=recommended)}\n"
     else:
         block = f"💶 Precio: {price_str}\n"
     if previous_price and float(previous_price) > float(current_price):
         savings = float(previous_price) - float(current_price)
-        pct_str = f" | -{discount_pct} %" if discount_pct else ""
-        block += f"💰 Ahorro: {_format_price_es(savings)} €{pct_str}\n"
+        block += savings_line(savings, discount_pct, recommended=recommended) + "\n"
     return block + "\n"
 
 
@@ -141,12 +153,12 @@ def strip_price_lines(text: str) -> str:
 
 
 def with_price_lines(text: str, current_price: float, previous_price: float | None,
-                     discount_pct: int | None) -> str:
+                     discount_pct: int | None, *, recommended: bool = False) -> str:
     """Añade el bloque de precio tras el título si el texto no lo tiene (el post
     sale sin tarjeta y no puede quedarse sin precio)."""
     if any(line.lstrip().startswith("💶") for line in text.split("\n")):
         return text
-    block = price_lines(current_price, previous_price, discount_pct)
+    block = price_lines(current_price, previous_price, discount_pct, recommended=recommended)
     head, sep, rest = text.partition("\n\n")
     if not sep:
         return f"{text.rstrip()}\n\n{block}"
@@ -192,6 +204,7 @@ class TelegramPostGenerator:
         shipping_info: str | None = None,
         notice: str | None = None,
         price_in_image: bool | None = None,
+        recommended: bool = False,
     ) -> str:
         """Construye el texto del post con emojis en el formato estándar de BuenChollo.
 
@@ -203,7 +216,7 @@ class TelegramPostGenerator:
         if price_in_image is None:
             price_in_image = card_shows_price(current_price, previous_price)
         if not price_in_image:
-            msg += price_lines(current_price, previous_price, discount_pct)
+            msg += price_lines(current_price, previous_price, discount_pct, recommended=recommended)
 
         if shipping_info and shipping_info.strip():
             msg += f"🚚 {shipping_info.strip()}\n\n"

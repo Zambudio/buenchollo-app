@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-23** (PR #204, mensajero de Telegram: TD-84 cerrada y nuevas TD-94, TD-96 a TD-98 y TD-100; TD-93, fechas de modificación; TD-92, visto al comprobar el despliegue de la PR #191; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-23** (PR #204, mensajero de Telegram: TD-84 cerrada y nuevas TD-94, TD-96 a TD-98 y TD-100; TD-93, fechas de modificación; TD-92 cerrada; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -149,9 +149,6 @@
 - **TD-89 — OpenAI como motor directo, con solo 3,5 s.** Con `AI_BASE_URL` vacío se usa el límite pensado para los modelos gratuitos, y
   una ficha tarda 2,7 s de media. Además hay que vaciar `AI_MODEL`, o se pide a OpenAI un modelo `omniroute/…`; la guía de configuración no
   lo dice. Producción no usa ese modo.
-- **TD-92 — `Event loop is closed` en el log del scheduler.** Dos veces el 2026-12-23 (9:50 y 10:05), al cerrarse un `AsyncClient` de httpx
-  cuyo bucle ya había terminado. Causa probable, sin reproducir: cada tarea usa su propio `asyncio.run()` y `llm_client.py` no cierra sus
-  clientes `AsyncOpenAI`. No falló ningún envío, pero ensucia el log con `ERROR`. Cerrar el cliente al acabar cada tarea.
 
 ## 🟢 Baja — buscar en otras tiendas (2026-12-23)
 
@@ -208,10 +205,22 @@
   `last_price_check_at` en cada ficha y eso cambia `deals.updated_at`, aunque el precio sea el mismo. El sitemap da esa fecha como última
   modificación de casi todas las fichas y de sus categorías.
 
+## 🟢 Baja — publicación automática y quitafondos (2026-12-23, revisión de la PR #209)
+
+- **TD-101 — «ANTES» no mira quién vendía ni cuándo.** Un `LIST_PRICE` pasa a «ANTES» si nuestro historial vio ese precio o uno mayor, aunque
+  fuese un solo día, hace meses o de otro vendedor. `price_history` no guarda el vendedor, así que exigirlo pide una migración, y poner un
+  límite de antigüedad es decisión del dueño.
+- **TD-102 — `test_peticion_no_valida` falla a veces en Windows.** `rembg_server.py` contesta 400 sin leer el cuerpo y Windows puede cortar
+  la conexión antes. En producción da igual: el cliente trata el corte como el 400. El arreglo es leer el cuerpo antes de contestar, pero
+  obliga a recrear el contenedor del quitafondos: hacerlo la próxima vez que se toque.
+
 ## 🟢 Baja — web (2026-12-23)
 
 - **TD-95 — Aviso de React #418 al abrir la web.** La portada y los artículos dan en consola un error de hidratación: el HTML del servidor no
   coincide con el que espera el navegador y React lo vuelve a pintar. Ya pasaba antes de la #206. Las páginas se ven bien; falta la causa.
+  Visto con el carrusel del blog, que no lo causa: sale en tema claro en todas las páginas probadas (`/`, `/blog`, `/contacto`) y no en oscuro
+  con datos estables. Dos sitios donde mirar: el script de tema de `__root.tsx` y el `QueryClient` único de `src/lib/query-client.ts`, que en el
+  Worker guarda datos entre peticiones: tras publicar un artículo, el HTML puede traer la lista anterior y el aviso sale también en oscuro.
 
 ## 🟢 Baja — buscador (2026-12-23)
 

@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from app.modules.affiliates.domain.links import InvalidLinkError, canonicalize
 from app.modules.deals.domain.exceptions import DuplicateDealError
 from app.modules.deals.domain.models import Deal
+from app.modules.deals.domain.price_reference import is_automatic_reference
 from app.modules.deals.domain.titles import normalize_title
 from app.modules.deals.domain.utils import auto_slug
 from app.modules.deals.infrastructure.repository import DealRepository
@@ -132,6 +133,8 @@ class DealService:
         for field in _OFFER_FIELDS:
             if field not in deal_data:
                 setattr(deal, field, None)
+        if "price_reference_type" not in deal_data:
+            self._forget_automatic_reference(deal)
         for field, value in deal_data.items():
             if field != "slug":
                 setattr(deal, field, value)
@@ -152,6 +155,17 @@ class DealService:
         logger.info("Chollo %s reactivado por un alta del mismo producto", deal.id)
         return await self.repo.reload(deal.id)
 
+    @staticmethod
+    def _changes(old, new) -> bool:
+        return (old is None) != (new is None) or (old is not None and abs(float(old) - float(new)) >= 0.005)
+
+    @staticmethod
+    def _forget_automatic_reference(deal: Deal) -> None:
+        """El precio anterior ya no es el que puso el publicador automático, sino
+        el del dueño: se presenta como cualquier otro."""
+        if is_automatic_reference(getattr(deal, "price_reference_type", None)):
+            deal.price_reference_type = None
+
     async def update_deal(self, deal_id: str, update_data: dict) -> Deal | None:
         deal = await self.repo.get_by_id(deal_id)
         if not deal:
@@ -169,6 +183,8 @@ class DealService:
             merged.update({k: v for k, v in update_data.items() if k in _GUARD_FIELDS})
             await self.publication_guard.ensure_publishable(merged)
         previous_status = deal.status
+        if "previous_price" in update_data and self._changes(deal.previous_price, update_data["previous_price"]):
+            self._forget_automatic_reference(deal)
         for field, value in update_data.items():
             setattr(deal, field, value)
         if deal.status != previous_status:

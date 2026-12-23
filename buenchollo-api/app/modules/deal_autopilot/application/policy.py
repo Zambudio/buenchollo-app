@@ -19,6 +19,7 @@ from app.modules.deal_autopilot.domain.rhythm import (
 from app.modules.deal_autopilot.domain.rules import REPEATED, SELLER_CHANGED, Offer, Rules, offer_problems, seller_changed
 from app.modules.deal_autopilot.infrastructure.repository import AutopilotRepository
 from app.modules.deals.application.deal_service import DealService
+from app.modules.deals.domain.price_reference import AMAZON_WAS_PRICE, amazon_reference
 from app.modules.deals.infrastructure.repository import DealRepository
 from app.modules.products.application.preview_product_from_url import ProductProviderBusyError
 from app.modules.products.domain.entities import ProductPreview
@@ -96,6 +97,10 @@ class AutopilotPolicy:
             return PRICE_UP
         # La tarjeta enseña el precio anterior guardado: tiene que seguir siendo el de Amazon.
         if abs(float(product.original_price) - float(scheduled.regular_price or 0)) > 0.01:
+            return REFERENCE_CHANGED
+        # Y tiene que seguir siendo lo que dice la tarjeta.
+        if ((scheduled.auto_data or {}).get("reference_type") == AMAZON_WAS_PRICE
+                and amazon_reference(product.reference_basis) != AMAZON_WAS_PRICE):
             return REFERENCE_CHANGED
         return None
 

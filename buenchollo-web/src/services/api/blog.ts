@@ -80,6 +80,8 @@ export interface BlogDealSummary {
   current_price: number | null;
   previous_price: number | null;
   discount_percentage: number | null;
+  /** Con «amazon_list_price», `previous_price` es solo el PVP recomendado. */
+  price_reference_type?: string | null;
   is_active: boolean;
 }
 
@@ -105,6 +107,8 @@ export interface BlogPostCard {
 
 export interface BlogPostPage {
   items: BlogPostCard[];
+  /** Artículos del carrusel, que no están en `items`. La API anterior no lo manda. */
+  highlights?: BlogPostCard[];
   page: number;
   page_size: number;
   total: number;
@@ -196,6 +200,8 @@ export interface PublicPostsParams {
   category?: string;
   search?: string;
   featured?: boolean;
+  /** Pide aparte los artículos del carrusel (`BlogPostPage.highlights`). */
+  highlights?: boolean;
   page?: number;
   page_size?: number;
 }

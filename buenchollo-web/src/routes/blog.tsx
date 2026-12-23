@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DealPagination } from "@/features/deals/components/DealPagination";
 import { useBlogPosts, useBlogCategories } from "@/features/blog/hooks/useBlogPublic";
 import { BlogPostCard } from "@/features/blog/components/public/BlogPostCard";
+import { FeaturedCarousel } from "@/features/blog/components/public/FeaturedCarousel";
 import { TelegramCta } from "@/features/blog/components/public/TelegramCta";
 import { blogService } from "@/services/api/blog";
 import { withFallback } from "@/lib/fallback";
@@ -46,6 +47,7 @@ export const Route = createFileRoute("/blog")({
       blogService.getPosts({
         category: deps.category,
         search: deps.q,
+        highlights: true,
         page: deps.page,
         page_size: PAGE_SIZE,
       }),
@@ -58,7 +60,7 @@ export const Route = createFileRoute("/blog")({
       blogListSeo({
         page: loaderData?.page ?? 1,
         hasFilters: loaderData?.hasFilters ?? false,
-        posts: loaderData?.posts?.items ?? [],
+        posts: [...(loaderData?.posts?.highlights ?? []), ...(loaderData?.posts?.items ?? [])],
       }),
     ),
 });
@@ -72,11 +74,17 @@ function BlogPage() {
   const { data: categories } = useBlogCategories();
   const { posts: initialPosts } = Route.useLoaderData();
   const { data, isLoading } = useBlogPosts(
-    { category: search.category, search: search.q, page, page_size: PAGE_SIZE },
+    {
+      category: search.category,
+      search: search.q,
+      highlights: true,
+      page,
+      page_size: PAGE_SIZE,
+    },
     initialPosts ?? undefined,
   );
-  const { data: featuredPage } = useBlogPosts({ featured: true, page: 1, page_size: 1 });
-  const featured = !search.category && !search.q && page === 1 ? featuredPage?.items[0] : undefined;
+  // Sin el campo, la API es la anterior: manda la lista completa y no hay carrusel.
+  const highlights = data?.highlights ?? [];
 
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,32 +103,7 @@ function BlogPage() {
           basadas en los chollos que publicamos.
         </p>
 
-        {featured && (
-          <a
-            href={`/blog/${featured.slug}`}
-            className="block mb-10 border border-cyan-glow/50 bg-surface-800/40 rounded-lg overflow-hidden hover:border-cyan-glow transition-colors"
-          >
-            <div className="grid md:grid-cols-2">
-              {featured.cover_image_url && (
-                <img
-                  src={featured.cover_image_url}
-                  alt={featured.cover_image_alt ?? ""}
-                  className="w-full h-56 md:h-full object-cover"
-                  loading="eager"
-                />
-              )}
-              <div className="p-6 flex flex-col justify-center">
-                <span className="font-mono text-[10px] uppercase text-cyan-glow mb-2">
-                  Destacado{featured.category ? ` · ${featured.category.name}` : ""}
-                </span>
-                <h2 className="text-2xl font-bold mb-2">{featured.title}</h2>
-                {featured.excerpt && (
-                  <p className="text-muted-foreground line-clamp-3">{featured.excerpt}</p>
-                )}
-              </div>
-            </div>
-          </a>
-        )}
+        <FeaturedCarousel posts={highlights} />
 
         <div className="flex flex-col sm:flex-row gap-3 mb-6">
           <form onSubmit={submitSearch} className="flex-1 flex gap-2">
@@ -180,7 +163,7 @@ function BlogPage() {
               />
             </div>
           </>
-        ) : (
+        ) : highlights.length > 0 ? null : (
           <div className="text-center py-16 border border-surface-700 bg-surface-800/30">
             <p className="text-muted-foreground">
               {search.q || search.category

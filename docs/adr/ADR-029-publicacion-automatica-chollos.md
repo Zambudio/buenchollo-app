@@ -31,6 +31,9 @@ Opción 3, en el módulo `deal_autopilot`:
 - La tarjeta se prepara primero y la reserva se confirma **antes** de enviar. Ante una caída a mitad de envío se prefiere
   perder un mensaje a repetirlo; una caída anterior se recupera sola.
 - La prueba y en marcha comparten el código que elige, para que lo que se valida sea lo que saldrá (2026-12-23).
+- El precio recomendado de Amazon se rotula «PVP recomendado» y no «antes», salvo que conste que se cobró; las referencias que nuestro
+  historial desmiente se descartan (2026-12-23). El tipo va en `deals.price_reference_type`, que ya existía: sin migración.
+- Las muestras de la prueba cuentan como publicadas 7 días, porque el dueño las pasa a mano al canal principal (2026-12-23).
 - Como mucho uno de la misma marca y tipo de producto cada 24 h, contando lo manual. El tipo es la subcategoría de la web: no pide
   datos nuevos a Amazon ni a la IA. Se prefiere esperar a relajarla.
 - Una automática guarda aparte lo que va a cambiar (`scheduled_deals.auto_data`): la ficha existente no se toca hasta que el

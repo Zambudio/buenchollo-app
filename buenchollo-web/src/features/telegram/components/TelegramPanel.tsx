@@ -61,6 +61,8 @@ interface TelegramPanelProps {
     store_name?: string | null;
     /** Borrador ya preparado (Editar chollo): se carga tal cual, sin regenerar. */
     initial_text?: string | null;
+    /** El precio anterior es el PVP recomendado (chollos automáticos). */
+    recommended?: boolean;
   };
   onClose: () => void;
   onSchedule?: (request: TelegramScheduleRequest) => Promise<boolean>;
@@ -240,7 +242,7 @@ export function TelegramPanel({
       // Fallback local: construir el mensaje básico para que nunca se quede vacío
       const priceStr = `${dealData.current_price.toFixed(2).replace(".", ",")} €`;
       const prevPriceStr = dealData.previous_price
-        ? `💶 Precio: ${priceStr} (antes ${dealData.previous_price.toFixed(2).replace(".", ",")} €)\n`
+        ? `💶 Precio: ${priceStr} (${dealData.recommended ? "PVP recomendado" : "antes"} ${dealData.previous_price.toFixed(2).replace(".", ",")} €)\n`
         : `💶 Precio: ${priceStr}\n`;
       const descStr = dealData.description ? `✏️${dealData.description.trim()}\n\n` : "";
       const basicText = `🍄 ${dealData.title}\n\n${prevPriceStr}\n🛒 ${dealData.affiliate_url}\n\n${descStr}🔗 Todos los chollos en nuestra web\n\n`;

@@ -5,6 +5,7 @@
  * de tecnología hoy» encuentren precios y enlaces actuales.
  */
 import { SITE_NAME, SITE_URL, TELEGRAM_URL, CONTACT_EMAIL } from "@/lib/site";
+import { hasRecommendedPrice, RECOMMENDED_PRICE_LABEL } from "@/lib/format";
 import { SITE_FAQ, SITE_SUMMARY, SITE_TAGLINE } from "./site-content";
 import { priceText } from "./text";
 
@@ -14,6 +15,8 @@ export interface LlmsDeal {
   current_price: number;
   previous_price: number | null;
   discount_percentage: number | null;
+  /** Con «amazon_list_price», `previous_price` es solo el PVP recomendado. */
+  price_reference_type?: string | null;
   store?: { name: string } | null;
 }
 
@@ -41,7 +44,9 @@ function oneLine(text: string): string {
 
 function dealLine(deal: LlmsDeal): string {
   const discount = deal.discount_percentage ? `, -${deal.discount_percentage} %` : "";
-  const before = deal.previous_price ? `, antes ${priceText(deal.previous_price)}` : "";
+  const before = deal.previous_price
+    ? `, ${hasRecommendedPrice(deal) ? RECOMMENDED_PRICE_LABEL : "antes"} ${priceText(deal.previous_price)}`
+    : "";
   const store = deal.store?.name ? ` en ${deal.store.name}` : "";
   return `- [${oneLine(deal.title)}](${SITE_URL}/chollo/${deal.slug}): ${priceText(deal.current_price)}${before}${discount}${store}`;
 }

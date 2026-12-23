@@ -14,7 +14,8 @@ from app.modules.telegram.application.post_generator import LINK_EMOJI
 
 # Enlace de lo automático, igual que en Chollorreria: un texto con la URL dentro.
 LINK_LABEL = "Ver en Amazon"
-LINK_LINE = f"👉 {LINK_LABEL}"
+# El 🛒 lleva encima el icono de Amazon, como en lo manual (`build_entities`).
+LINK_LINE = f"{LINK_EMOJI} {LINK_LABEL}"
 _BUY_LINE = re.compile(rf"^{LINK_EMOJI} (https?://\S+)$", re.M)
 
 
@@ -31,7 +32,7 @@ def _utf16(text: str) -> int:
 
 
 def hide_link(text: str) -> tuple[str, str | None]:
-    """El post con «👉 Ver en Amazon» en lugar de «🛒 URL», y esa URL."""
+    """El post con «🛒 Ver en Amazon» en lugar de «🛒 URL», y esa URL."""
     match = _BUY_LINE.search(text)
     if match is None:
         return text, None
@@ -69,12 +70,16 @@ async def prepare_post(
     discount: Number,
     store: str | None,
     automatic: bool = False,
+    recommended: bool = False,
 ) -> ReadyPost:
     """Descarga la foto y genera la tarjeta, sin enviar nada. En un hilo: bloquea.
 
     `automatic`: enlace detrás de un texto, foto de Amazon sin su borde blanco y
-    solo con la tarjeta de oferta."""
-    data = card_data(current_price, previous_price, store, discount)
+    solo con la tarjeta de oferta, con la insignia fuera del producto.
+    `recommended`: el precio anterior es el recomendado, no uno que se cobrase."""
+    data = card_data(
+        current_price, previous_price, store, discount, recommended=recommended, clear_badge=automatic
+    )
     card = await asyncio.to_thread(render_card, bot, image_url, data, trim_margin=automatic)
     shown, url = hide_link(text) if automatic else (text, None)
 
