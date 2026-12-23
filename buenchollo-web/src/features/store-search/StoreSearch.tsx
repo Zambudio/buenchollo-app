@@ -100,7 +100,7 @@ export function StoreSearch({ query, prominent, ready }: Props) {
       );
     }
     return (
-      <section className={`${CARD} border-cyan-glow/50 px-5 py-8 text-center`}>
+      <section className="rounded-xl border border-cyan-glow/50 bg-surface-800 px-5 py-8 text-center">
         <h2 className="text-xl font-bold tracking-tight">No lo tenemos entre nuestros chollos</h2>
         <p className="mx-auto mt-2 mb-5 max-w-md text-sm text-muted-foreground">
           Podemos mirar a qué precio está ahora <strong className="break-words">{query}</strong> en
@@ -226,6 +226,7 @@ function AmazonRow({ offer }: { offer: AmazonOffer }) {
             src={offer.image_url}
             alt=""
             loading="lazy"
+            referrerPolicy="no-referrer"
             className="size-16 shrink-0 rounded-lg bg-white object-contain p-1"
           />
         )}

@@ -153,6 +153,12 @@
   cuyo bucle ya había terminado. Causa probable, sin reproducir: cada tarea usa su propio `asyncio.run()` y `llm_client.py` no cierra sus
   clientes `AsyncOpenAI`. No falló ningún envío, pero ensucia el log con `ERROR`. Cerrar el cliente al acabar cada tarea.
 
+## 🟢 Baja — buscar en otras tiendas (2026-12-23)
+
+- **TD-94 — Buscar una consola enseña antes juegos y accesorios.** «ps5» o «nintendo switch 2» encajan con todo lo que lleva ese nombre, y en
+  la lista por precio lo barato va delante. Los lotes («7800X3D + placa») también salen, con su título. Harían falta reglas por
+  tipo de producto; esperar a ver qué se busca de verdad.
+
 ## 🟢 Baja — publicación automática y envíos a Telegram (2026-12-23)
 
 - **TD-84 — El aviso «sin confirmar» de una manual puede perderse.** Va por el mismo Telegram que acaba de fallar y se intenta una
