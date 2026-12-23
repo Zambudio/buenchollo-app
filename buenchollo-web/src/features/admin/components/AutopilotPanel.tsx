@@ -231,6 +231,8 @@ function Filters({ data }: { readonly data: AutopilotStatus }) {
         En los últimos {data.filter_days} días ha visto {seen} productos y han pasado {passed}.
         Descuento admitido: del {data.min_discount} % ({data.min_discount_expensive} % desde{" "}
         {data.expensive_from} €) al {data.max_discount} %; precio mínimo, {price(data.min_price)}.
+        {data.similar_hours > 0 &&
+          ` Como mucho uno de la misma marca y tipo de producto cada ${data.similar_hours} horas, contando los tuyos.`}
       </p>
       {filters.length > 0 && (
         <table className="mt-3 w-full text-sm">

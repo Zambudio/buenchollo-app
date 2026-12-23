@@ -30,6 +30,9 @@ Opción 3, en el módulo `deal_autopilot`:
 - La prueba escribe en el canal Admin sin pasar por el worker ni emitir el evento: no puede llegar a la web ni a las redes.
 - La tarjeta se prepara primero y la reserva se confirma **antes** de enviar. Ante una caída a mitad de envío se prefiere
   perder un mensaje a repetirlo; una caída anterior se recupera sola.
+- La prueba y en marcha comparten el código que elige, para que lo que se valida sea lo que saldrá (2026-12-23).
+- Como mucho uno de la misma marca y tipo de producto cada 24 h, contando lo manual. El tipo es la subcategoría de la web: no pide
+  datos nuevos a Amazon ni a la IA. Se prefiere esperar a relajarla.
 - Una automática guarda aparte lo que va a cambiar (`scheduled_deals.auto_data`): la ficha existente no se toca hasta que el
   envío sale.
 - Lo manual y lo automático comparten un bloqueo de Postgres al programar. Si chocan, gana lo manual.
@@ -39,5 +42,5 @@ Opción 3, en el módulo `deal_autopilot`:
 - Dos jobs, tres tablas y un panel (`/admin/automatico`) más. Sin dependencias nuevas ni cambios de `.env` obligatorios.
 - Hasta 600 llamadas al día a Amazon. Ante un 429, lo automático se para primero.
 - La reserva previa también protege lo manual (cierra TD-56).
-- Sin buenos chollos no se publica: la cantidad diaria no está garantizada.
+- Sin buenos chollos no se publica: la cantidad diaria no está garantizada. La regla de casi iguales la reduce más.
 - Los chollos automáticos caducados hace más de 30 días salen de la revisión diaria de precios.

@@ -35,12 +35,14 @@ from app.modules.deal_autopilot.domain.rhythm import (
     in_window,
     is_due,
     next_mark,
+    similar_window,
 )
 from app.modules.deal_autopilot.domain.rules import REPEATED, SELLER_CHANGED, Offer, Rules, offer_problems, seller_changed
-from app.modules.deal_autopilot.domain.selection import rank
+from app.modules.deal_autopilot.domain.selection import MEMORY, rank
+from app.modules.deal_autopilot.domain.similar import Kind, product_types
 from app.modules.deal_autopilot.domain.targets import BY_KEY
 from app.modules.deal_autopilot.infrastructure.amazon_search import AmazonPausedError, BudgetedAmazon
-from app.modules.deal_autopilot.infrastructure.repository import AutopilotRepository
+from app.modules.deal_autopilot.infrastructure.repository import AutopilotRepository, QueuedCandidate
 from app.modules.deals.domain.exceptions import DuplicateDealError
 from app.modules.products.application.preview_product_from_url import ProductProviderUnavailableError
 from app.modules.scheduled_deals.application.schedule_service import ScheduleService
@@ -72,6 +74,7 @@ class Prepared:
     candidate: AutopilotCandidate
     offer: Offer
     copy: dict
+    kind: Kind
 
 
 def telegram_text(offer: Offer, copy: dict, generator: TelegramPostGenerator) -> str:
@@ -113,8 +116,11 @@ class PrepareDeal:
         self.rules = Rules.from_settings(settings)
         self.rhythm = RhythmPolicy.from_settings(settings)
         self.repeat = timedelta(days=settings.autopilot_repeat_days)
+        self.similar = timedelta(hours=settings.autopilot_similar_hours)
         # Lo ya usado cuando se cargó la cola, y cuándo fue.
         self._taken = ProductIndex()
+        self._kinds: list[Kind] = []
+        self._recent: list[tuple[str | None, str | None]] = []
         self._looked_at = _utcnow()
 
     async def tick(self, now: datetime) -> str:
@@ -162,7 +168,10 @@ class PrepareDeal:
                 return NOT_YET
             if await self._manual_near(slot):
                 return "hay una manual cerca"
-        queue, interval = await self._look_at_queue(state, now)
+        queue = await self._load_queue(slot, now)
+        interval = choose_interval([c.family for c in queue], state.interval_minutes, self.rhythm)
+        await self.repo.update_state(interval_minutes=interval, queue_checked_at=now, queue_left=len(queue))
+        await self.repo.commit()
         if not queue:
             await self.repo.clear_failure()
             return NOTHING_GOOD
@@ -175,17 +184,37 @@ class PrepareDeal:
             return "ninguno sigue siendo buena oferta"
         return await self._schedule(prepared, slot)
 
-    async def _look_at_queue(self, state: AutopilotState, now: datetime) -> tuple[list[AutopilotCandidate], int]:
+    async def _load_queue(self, slot: datetime, now: datetime, *, testing: bool = False) -> list[QueuedCandidate]:
+        """Lo que podría salir en `slot`, igual en marcha que en prueba: sin nada ya
+        usado, sin variantes y sin casi iguales. En prueba, lo ya enseñado cuenta
+        como publicado."""
         self._looked_at = _utcnow()  # reloj real: se compara con `updated_at`
-        queue = await self.repo.ready_candidates(now)
-        if queue:
-            await learn_parents(self.repo, self.amazon, now, self.repeat, calls=1)
-            self._taken = await self.repo.taken_products(now, self.repeat)
-            queue = self._distinct(queue, self._taken)
-        interval = choose_interval([c.family for c in queue], state.interval_minutes, self.rhythm)
-        await self.repo.update_state(interval_minutes=interval, queue_checked_at=now, queue_left=len(queue))
-        await self.repo.commit()
-        return queue, interval
+        groups = await self.repo.ready_groups(now)
+        if not groups:
+            return []
+        await learn_parents(self.repo, self.amazon, now, self.repeat, calls=1)
+        self._taken = await self.repo.taken_products(now, self.repeat)
+        self._kinds = await self._kinds_near(slot)
+        recent = [(p.at, p.family, p.brand) for p in await self.repo.recent_publications(MEMORY)]
+        if testing:
+            shown = await self.repo.tested_candidates(now - self.repeat)
+            for item in shown:
+                self._taken.add(item.ref)
+            self._kinds += [item.kind for item in shown if item.tested_at > slot - self.similar + SEND_DELAY]
+            recent += [(item.tested_at, item.family, item.brand) for item in shown]
+        self._recent = [(family, brand) for _, family, brand in sorted(recent, key=lambda r: r[0], reverse=True)]
+        # Lo casi igual a algo cercano ni se lee: la cola entera puede ser larga.
+        blocked = [group for group in groups if self._similar_to_near(group.kind)]
+        return self._distinct(await self.repo.ready_candidates(now, without=blocked))
+
+    async def _kinds_near(self, slot: datetime) -> list[Kind]:
+        """Marca y tipo de lo que sale a menos de `similar` de esa hora, antes o después."""
+        if not self.similar:
+            return []
+        return await self.repo.kinds_around(*similar_window(slot, self.similar))
+
+    def _similar_to_near(self, kind: Kind) -> bool:
+        return bool(self.similar) and any(kind.like(near) for near in self._kinds)
 
     async def _manual_near(self, slot: datetime) -> bool:
         gap = self.rhythm.manual_gap
@@ -210,20 +239,23 @@ class PrepareDeal:
     def _ref(candidate: AutopilotCandidate) -> ProductRef:
         return ProductRef(candidate.asin, candidate.parent_asin, tuple(candidate.title_keys))
 
-    def _distinct(self, candidates: list[AutopilotCandidate], taken: ProductIndex) -> list[AutopilotCandidate]:
-        """Un candidato por producto (el mejor puntuado) y ninguno ya usado."""
-        result, seen = [], ProductIndex()
+    def _distinct(self, candidates: list[QueuedCandidate]) -> list[QueuedCandidate]:
+        """Un candidato por producto y por marca y tipo (el mejor puntuado), y
+        ninguno ya usado ni casi igual a algo cercano."""
+        result, seen, kinds = [], ProductIndex(), list(self._kinds)
         for candidate in candidates:
-            ref = self._ref(candidate)
-            if ref in taken or ref in seen:
+            if candidate.ref in self._taken or candidate.ref in seen:
                 continue
-            seen.add(ref)
+            if self.similar and any(candidate.kind.like(kind) for kind in kinds):
+                continue
+            seen.add(candidate.ref)
+            kinds.append(candidate.kind)
             result.append(candidate)
         return result
 
-    async def _choose(self, queue: list[AutopilotCandidate], now: datetime) -> Prepared | None:
+    async def _choose(self, queue: list[QueuedCandidate], now: datetime) -> Prepared | None:
         """El mejor que siga siendo buena oferta ahora mismo, con sus textos."""
-        best = rank(queue, await self.repo.recent_publications(8))[:CHECKED_AT_ONCE]
+        best = rank(queue, self._recent)[:CHECKED_AT_ONCE]
         offers = await self.amazon.offers([c.asin for c in best], now)
         nodes = await self.repo.categories()
         for item in best:
@@ -244,7 +276,12 @@ class PrepareDeal:
                 await self.repo.update_candidate(item.id, copy=copy)
                 await self.repo.commit()  # si no da tiempo ahora, ya estará hecho
             await self.repo.commit()
-            return Prepared(candidate, offer, copy)
+            # Los textos pueden haberle dado una categoría distinta de la buscada.
+            slug = next((node.slug for node in nodes if node.id == copy["subcategory_id"]), None)
+            kind = Kind(candidate.brand, product_types(slug, candidate.target))
+            if self._similar_to_near(kind):
+                continue
+            return Prepared(candidate, offer, copy, kind)
         await self.repo.commit()
         return None
 
@@ -270,6 +307,8 @@ class PrepareDeal:
         if any(ref in taken for ref in refs for taken in (self._taken, changed)):
             await self._discard(candidate.id, REPEATED, now + self.repeat)
             return "ya programado o publicado"
+        if any(prepared.kind.like(kind) for kind in await self._kinds_near(slot)):
+            return "casi igual a otro reciente"
         store = await self.repo.amazon_store()
         try:
             scheduled = await self.schedule_service.create(
@@ -326,12 +365,10 @@ class PrepareDeal:
             return "fuera de horario"
         if state.last_test_at is not None and now - state.last_test_at < timedelta(minutes=every) - SEND_DELAY:
             return "todavía no toca"
-        queue = [c for c in await self.repo.ready_candidates(now) if c.tested_at is None]
-        if queue:
-            queue = self._distinct(queue, await self.repo.taken_products(now, self.repeat))
+        queue = await self._load_queue(now, now, testing=True)
         prepared = await self._choose(queue, now) if queue else None
         if prepared is None:
-            return "sin chollos que cumplan los filtros"
+            return NOTHING_GOOD
         if await self.repo.mode() != MODE_TEST:
             return "modo cambiado"
         # Se cuenta antes de enviar: un reinicio no puede repetir la prueba.

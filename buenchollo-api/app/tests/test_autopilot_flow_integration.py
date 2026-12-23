@@ -11,12 +11,13 @@ from urllib.parse import urlsplit
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import func, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core import events
 from app.core.base import Base
 from app.core.config import Settings, get_settings
+from app.modules.catalog.domain.offer_rules import Observation
 from app.modules.catalog.infrastructure.repository import CatalogRepository
 from app.modules.categories.domain.models import Category
 from app.modules.deal_autopilot.application import health
@@ -42,11 +43,13 @@ from app.modules.products.application.preview_product_from_url import ProductPro
 from app.modules.products.domain.entities import ProductPreview
 from app.modules.scheduled_deals.api.schemas import ScheduledDealResponse
 from app.modules.scheduled_deals.application.auto_release import AutoScheduleCoordinator
+from app.modules.scheduled_deals.application import publication_worker
 from app.modules.scheduled_deals.application.publication_worker import UNCONFIRMED, ScheduledPublicationWorker
 from app.modules.scheduled_deals.application.schedule_service import ScheduleService
 from app.modules.scheduled_deals.domain.exceptions import ScheduledDealBeingSent
 from app.modules.scheduled_deals.domain.models import ScheduledDeal, ScheduledDealStatus
 from app.modules.scheduled_deals.infrastructure.repository import ScheduledDealRepository
+from app.modules.scheduled_tasks.application.price_check_handler import ListingCheck, PriceCheckHandler
 from app.modules.stores.domain.models import Store
 from app.modules.telegram.application import deal_photo
 from app.modules.telegram.application.publications import PublicationRecorder
@@ -894,7 +897,10 @@ async def test_caida_antes_de_enviar_no_pierde_ni_repite(world):
     assert len(world.bot.to(MAIN)) == 1
 
 
-async def test_dos_workers_a_la_vez_publican_una_vez(world):
+async def test_dos_workers_a_la_vez_publican_una_vez(world, monkeypatch):
+    # La reserva guarda la hora real y el reloj de la prueba va por mañana: sin esto, el segundo
+    # worker la tomaría por un envío a medias de hace horas y la cerraría durante el envío.
+    monkeypatch.setattr(publication_worker, "UNCONFIRMED_AFTER", timedelta(days=3))
     await world.mode("live")
     await world.seed_queue(offer(1))
     await world.tick()
@@ -1001,6 +1007,216 @@ async def test_modo_prueba_solo_envia_a_admin_y_no_cuenta_como_publicado(world):
     await world.next_step()
     await world.publish()
     assert len(world.bot.to(MAIN)) == 1
+
+
+async def variety_queue(world):
+    """Tres monitores Lenovo, el mismo móvil en dos colores y unos auriculares."""
+    by_key = {t.key: t for t in TARGETS}
+    found = {
+        "monitor-gaming": [offer(n, brand="Lenovo", title=f"Lenovo Legion {n}, monitor", price=60.0) for n in (1, 2, 3)],
+        "smartphone": [offer(n, brand="Xiaomi", title=f"POCO C95 Pro, color {n}", parent="B0POCOPADR", price=55.0)
+                       for n in (4, 5)],
+        "auriculares-anc": [offer(6, brand="JBL", title="JBL Wave Beam 2, auriculares", price=75.0)],
+    }
+    async with world.session() as s:
+        await AutopilotRepository(s).update_state(target_cursor=0)
+        await s.commit()
+    for key, offers in found.items():
+        assert key in by_key
+        world.amazon.pages[key] = offers
+        world.amazon.offers |= {o.asin: o for o in offers}
+    await world.discover()
+    world.amazon.pages.clear()
+
+
+async def shown(world, mode, ticks):
+    """Títulos que salen con esa cola, dejando pasar una hora entre pasos."""
+    await world.mode(mode, test_sent=0, last_test_at=None)
+    for _ in range(ticks):
+        await world.tick()
+        await world.next_step()
+        await world.publish()
+        world.now += timedelta(minutes=56)
+    return [caption.splitlines()[0] for caption in world.bot.to(MAIN if mode == "live" else ADMIN)]
+
+
+@pytest.mark.parametrize("mode", ["test", "live"])
+async def test_los_dos_modos_alternan_y_no_repiten_variantes_ni_casi_iguales(world, mode):
+    await world.mode(mode)
+    await variety_queue(world)
+    titles = await shown(world, mode, 5)
+    assert len(titles) == 3
+    assert [next(b for b in ("POCO", "Lenovo", "JBL") if b in t) for t in titles] == ["POCO", "Lenovo", "JBL"]
+
+
+async def test_la_prueba_cuenta_lo_ya_ensenado_en_otra_activacion(world):
+    await world.mode("test")
+    await variety_queue(world)
+    first = await shown(world, "test", 1)
+    await world.mode("off")
+    assert "POCO" in first[0]
+    assert ["POCO" in t for t in await shown(world, "test", 3)] == [True, False, False]
+
+
+async def test_pasadas_24_horas_puede_salir_otro_de_la_misma_marca_y_tipo(world):
+    await world.mode("live")
+    await world.seed_queue(offer(1, brand="Lenovo", title="Lenovo Legion 1, uno"))
+    assert (await world.tick()).startswith("programado")
+    await world.next_step()
+    await world.publish()
+    world.now += timedelta(hours=1)
+    target = TARGETS[0].key
+    world.amazon.pages[target] = [offer(2, brand="Lenovo", title="Lenovo Legion 2, dos")]
+    world.amazon.offers["B0TEST0002"] = world.amazon.pages[target][0]
+
+    async def search_and_tick():
+        async with world.session() as s:
+            await AutopilotRepository(s).update_state(target_cursor=0)
+            await s.commit()
+        await world.discover()
+        return await world.tick()
+
+    assert await search_and_tick() == "sin chollos que cumplan los filtros"
+    [waiting] = await world.rows(AutopilotCandidate, asin="B0TEST0002")
+    assert waiting.status == "ready"                       # espera, no se descarta
+    world.now += timedelta(hours=23)
+    assert (await search_and_tick()).startswith("programado")
+
+
+@pytest.mark.parametrize("hours", [-5, 5, -30, 30])
+@pytest.mark.parametrize("mode", ["test", "live"])
+async def test_lo_manual_cuenta_antes_y_despues_y_nunca_se_bloquea(world, mode, hours):
+    await world.mode(mode)
+    await world.seed_queue(offer(1, brand="JBL", title="JBL Wave 1, auriculares"))
+    async with world.session() as s:
+        sub = (await s.execute(select(Category.id).where(Category.slug == "auriculares"))).scalar_one()
+    moment = world.now + timedelta(hours=hours, minutes=4)
+    row = await world.manual("B0MANUAL01", world.now + timedelta(minutes=4), title="JBL Tune del dueño", brand="JBL",
+                             subcategory_id=str(sub))
+    if hours < 0:
+        world.amazon.offers["B0MANUAL01"] = offer(1)
+        await world.publish(world.now + timedelta(minutes=4))
+    async with world.session() as s:                       # el servicio no deja programar en el pasado
+        await s.execute(update(ScheduledDeal).where(ScheduledDeal.id == row).values(scheduled_at=moment))
+        if hours < 0:
+            await s.execute(update(TelegramPublication).values(sent_at=moment))
+            await s.execute(update(Deal).where(Deal.external_id == "B0MANUAL01").values(published_at=moment))
+        await s.commit()
+    result = await world.tick()
+    if abs(hours) < 24:
+        assert result == "sin chollos que cumplan los filtros"
+    else:
+        assert result.startswith("prueba enviada" if mode == "test" else "programado")
+    [manual] = await world.rows(ScheduledDeal, origin="manual")
+    assert manual.status == (ScheduledDealStatus.PUBLISHED if hours < 0 else ScheduledDealStatus.SCHEDULED)
+
+
+async def test_si_el_dueno_programa_uno_casi_igual_en_el_ultimo_momento_la_automatica_espera(world):
+    await world.mode("live")
+    await world.seed_queue(offer(1, brand="JBL", title="JBL Wave 1, auriculares"))
+    assert (await world.tick()).startswith("programado")
+    async with world.session() as s:
+        sub = (await s.execute(select(Category.id).where(Category.slug == "auriculares-bluetooth"))).scalar_one()
+    await world.manual("B0MANUAL01", world.now + timedelta(hours=6, minutes=4), title="JBL Tune del dueño", brand="JBL",
+                       subcategory_id=str(sub))
+    await world.next_step()
+    await world.publish()
+    assert world.bot.to(MAIN) == []
+    [candidate] = await world.rows(AutopilotCandidate)
+    [left] = await world.rows(ScheduledDeal)
+    assert candidate.status == "ready" and left.origin == "manual"
+
+
+async def test_si_la_ia_lo_pone_en_otra_categoria_tambien_cuenta(world):
+    await world.mode("live")
+    await world.seed_queue(offer(1, brand="JBL", title="JBL Wave 1, auriculares"))
+    async with world.session() as s:
+        speakers = (await s.execute(select(Category).where(Category.slug == "altavoces"))).scalar_one()
+    await world.manual("B0MANUAL01", world.now + timedelta(hours=6, minutes=4), title="JBL Go del dueño", brand="JBL",
+                       subcategory_id=str(speakers.id))
+
+    async def write(offer, title, target, nodes):
+        return {"title": title, "telegram": "Suena bien.", "short": "Claro", "long": "• Bueno", "tags": [],
+                "category_id": str(speakers.parent_id), "subcategory_id": str(speakers.id)}
+
+    world.writer.write = write
+    assert await world.tick() == "ninguno sigue siendo buena oferta"
+    assert await world.tick() == "sin chollos que cumplan los filtros"
+
+
+@pytest.mark.parametrize("mode", ["test", "live"])
+async def test_una_marca_con_mas_de_80_en_cola_no_tapa_a_las_demas(world, mode):
+    await world.mode(mode)
+    async with world.session() as s:
+        repo = AutopilotRepository(s)
+        for n in range(1, 107):
+            lenovo = n <= 101
+            o = offer(n, brand="Lenovo" if lenovo else "Sony",
+                      title=f"Lenovo Legion {n}, monitor" if lenovo else f"Sony Alpha {n}, cámara")
+            world.amazon.offers[o.asin] = o
+            await repo.upsert_candidate(dict(
+                asin=o.asin, title_keys=[f"clave{n}"], title=o.raw_title, raw_title=o.raw_title, brand=o.brand,
+                target="monitor-gaming" if lenovo else "camara", family="pc" if lenovo else "hogar", price=70,
+                previous_price=100, discount_pct=30, score=90 if lenovo else 50, seller_id=o.seller_id,
+            ), world.now)
+        await s.commit()
+    titles = await shown(world, mode, 4)
+    assert ["Lenovo" in t for t in titles] == [True, False]
+
+
+async def test_lo_que_reactiva_la_revision_diaria_no_cuenta_como_publicado(world):
+    await world.mode("live")
+    await world.seed_queue(offer(1, brand="JBL", title="JBL Wave 1, auriculares"))
+    async with world.session() as s:
+        sub = (await s.execute(select(Category.id).where(Category.slug == "auriculares"))).scalar_one()
+    row = await world.manual("B0MANUAL01", world.now + timedelta(hours=1, minutes=4), title="JBL Tune del dueño",
+                             brand="JBL", subcategory_id=str(sub))
+    async with world.session() as s:                       # publicada hace tiempo y ahora sin oferta
+        await s.execute(delete(ScheduledDeal).where(ScheduledDeal.id == row))
+        await s.execute(update(Deal).values(
+            status="expired", offer_end_reason="price_increase", offer_price=70,
+            published_at=world.now - timedelta(days=20),
+        ))
+        await s.commit()
+    async with world.session() as s:
+        catalog = CatalogRepository(s)
+        [(listing, deal)] = await catalog.get_checkable()
+        check = ListingCheck(listing, deal, Observation(True, True, Decimal("70"), Decimal("100"), 30))
+        await PriceCheckHandler(None, catalog).apply([check], {}, world.now - timedelta(hours=3))
+        await s.commit()
+    [deal] = await world.rows(Deal)
+    assert (deal.status, deal.published_at) == ("active", world.now - timedelta(hours=3))
+    assert (await world.tick()).startswith("programado")
+
+    # Si el dueño la publica de verdad, sí cuenta.
+    async with world.session() as s:
+        repo = AutopilotRepository(s)
+        around = (world.now - timedelta(hours=6), world.now)
+        assert await repo.kinds_around(*around) == []
+        await s.execute(update(Deal).where(Deal.id == deal.id).values(published_at=world.now - timedelta(hours=2)))
+        assert [k.brand for k in await repo.kinds_around(*around)] == ["JBL"]
+
+
+async def test_un_casi_igual_justo_24_horas_despues_no_quita_el_hueco(world):
+    await world.mode("live")
+    await world.seed_queue(offer(1, brand="JBL", title="JBL Wave 1, auriculares"))
+    async with world.session() as s:
+        sub = (await s.execute(select(Category.id).where(Category.slug == "auriculares"))).scalar_one()
+    slot = (world.now + timedelta(minutes=4)).replace(second=0)
+    await world.manual("B0MANUAL01", slot + timedelta(hours=24), title="JBL Tune del dueño", brand="JBL",
+                       subcategory_id=str(sub))
+    assert (await world.tick()).startswith("programado")
+    await world.next_step()
+    assert world.now > slot                                # se envía unos segundos después de su hora
+    await world.publish()
+    assert len(world.bot.to(MAIN)) == 1
+
+
+async def test_sin_la_regla_salen_seguidos(world):
+    world.settings.autopilot_similar_hours = 0
+    await world.mode("live")
+    await variety_queue(world)
+    assert len(await shown(world, "live", 6)) == 5
 
 
 async def test_modo_prueba_tope_por_activacion_y_canal_obligatorio(world):
@@ -1117,13 +1333,18 @@ async def test_telegram_caido_avisa_aunque_se_siga_pudiendo_programar(world):
 
 async def test_sin_nada_que_publicar_no_se_recarga_la_cola(world, monkeypatch):
     loads = []
-    load = AutopilotRepository.ready_candidates
 
-    async def counted(self, now):
-        loads.append(now)
-        return await load(self, now)
+    def count(name):
+        load = getattr(AutopilotRepository, name)
 
-    monkeypatch.setattr(AutopilotRepository, "ready_candidates", counted)
+        async def counted(self, *args, **kwargs):
+            loads.append(name)
+            return await load(self, *args, **kwargs)
+
+        monkeypatch.setattr(AutopilotRepository, name, counted)
+
+    count("ready_groups")
+    count("ready_candidates")
     await world.mode("live")
     await world.seed_queue(offer(1), offer(2))
     await world.tick()
@@ -1140,7 +1361,7 @@ async def test_sin_nada_que_publicar_no_se_recarga_la_cola(world, monkeypatch):
     await world.seed_queue(*(offer(n) for n in range(2, 26)))
     world.now += timedelta(minutes=5)
     assert (await world.tick()).startswith("programado")
-    assert len(loads) == 1
+    assert loads == ["ready_groups", "ready_candidates"]
 
 
 async def test_con_la_cola_vacia_no_se_vuelve_a_mirar_hasta_la_siguiente_busqueda(world, monkeypatch):

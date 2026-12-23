@@ -27,7 +27,7 @@ def client():
 def service(monkeypatch):
     service = SimpleNamespace(set_mode=AsyncMock(), set_brands=AsyncMock(), status=AsyncMock(return_value={
         "mode": "off", "mode_changed_at": None, "missing": [], "interval_minutes": 60, "start_hour": 8, "end_hour": 24,
-        "min_discount": 20, "min_discount_expensive": 15, "expensive_from": 300, "max_discount": 50, "min_price": 12,
+        "min_discount": 20, "min_discount_expensive": 15, "expensive_from": 300, "max_discount": 50, "min_price": 12, "similar_hours": 24,
         "queue_size": 0, "queue": [], "published_today": 0, "last_published_at": None, "amazon_calls": 0,
         "amazon_limit": 600, "amazon_paused_until": None, "test_sent": 0, "test_limit": 10, "last_discovery_at": None,
         "heartbeat_at": None, "failing_since": None, "last_failure": None, "last_failure_at": None, "filter_days": 7,

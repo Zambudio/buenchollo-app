@@ -184,6 +184,7 @@ valores de Telegram; sin ellos la programación queda en `error` y no se activa.
 | `AUTOPILOT_MAX_DISCOUNT` | `50` | Descuento máximo, incluido |
 | `AUTOPILOT_MIN_PRICE` | `12` | Precio mínimo en euros |
 | `AUTOPILOT_REPEAT_DAYS` | `7` | Días sin repetir producto |
+| `AUTOPILOT_SIMILAR_HOURS` | `24` | Horas sin repetir marca y tipo de producto, contando lo manual, de `0` a `720`; `0` = sin esta regla. Fuera de ese rango, la aplicación no arranca |
 | `AUTOPILOT_START_HOUR` / `AUTOPILOT_END_HOUR` | `8` / `24` | Horario, hora de España |
 | `AUTOPILOT_MANUAL_GAP_MINUTES` | `15` | Hueco con lo programado a mano |
 | `AUTOPILOT_STOCK_FOR_15` / `AUTOPILOT_STOCK_FOR_30` | `16` / `8` | Chollos en cola para publicar cada 15 o 30 min; con menos, cada 60 |

@@ -159,6 +159,11 @@
   aplicar a la ficha, sigue contando como pendiente (`has_pending_auto`) y no se puede editar ni borrar desde el panel. Avisa una
   vez en Admin, pero hay que arreglarla en la base de datos. Solo se ha visto forzándolo. Falta explicar en la guía cómo hacerlo.
 
+- **TD-90 — La regla de «casi iguales» depende de la ficha.** El tipo sale de la subcategoría de la web y la marca, del texto de la
+  ficha: un producto mal clasificado, o una submarca que no esté en `_SAME_HOUSE` (`domain/similar.py`), se escapa. De 849 chollos
+  publicados en 60 días, 22 no tienen marca. Si se repite en la práctica, ampliar esa lista.
+- **TD-91 — «Próximos candidatos» enseña la cola por puntuación**, con variantes y casi iguales, no el orden en que saldrán.
+
 ## 🟢 Baja — quitafondos del blog (2026-12-23)
 
 - **TD-82 — Una foto que hiciera fallar siempre al quitafondos bloquearía la cola.** Todo fallo cuenta como caída general: la pasada se
