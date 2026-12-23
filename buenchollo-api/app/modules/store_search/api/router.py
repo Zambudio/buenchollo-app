@@ -62,7 +62,8 @@ async def search(payload: StoreSearchRequest, settings: Settings = Depends(get_s
             offers=[
                 AmazonOffer(
                     title=o.title, url=o.url, click_token=sign(secret, amazon.key, o.url, today),
-                    new_price=o.price, used_price=o.used_price, image_url=o.image_url,
+                    new_price=o.price, used_price=o.used_price, refurbished=o.refurbished,
+                    image_url=o.image_url,
                 )
                 for o in amazon.offers
             ],
@@ -72,7 +73,7 @@ async def search(payload: StoreSearchRequest, settings: Settings = Depends(get_s
             OtherOffer(
                 store=s.key, store_name=s.name, title=o.title, url=o.url,
                 click_token=sign(secret, s.key, o.url, today),
-                price=o.price, in_stock=o.in_stock, refurbished=o.refurbished, updated_at=s.updated_at,
+                price=o.price, in_stock=o.in_stock, refurbished=o.refurbished, updated_at=o.updated_at or s.updated_at,
             )
             for s, o in result.offers
         ],

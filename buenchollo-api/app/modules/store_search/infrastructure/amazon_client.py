@@ -1,9 +1,11 @@
 """Una búsqueda en amazon.es con el precio nuevo y el usado más bajos."""
 
+import re
 from decimal import Decimal
 
 import requests
 
+from app.core.text import normalize
 from app.modules.blog_autopublish.infrastructure.amazon_catalog import is_device
 from app.modules.deal_autopilot.domain.links import affiliate_link
 from app.modules.products.application.preview_product_from_url import (
@@ -17,6 +19,8 @@ from app.modules.store_search.domain.ports import StoreOffer
 _TIMEOUT_SECONDS = 8
 _IMAGE_PREFIX = "https://m.media-amazon.com/"
 _NOT_AVAILABLE = {"OUT_OF_STOCK", "UNAVAILABLE"}
+# Amazon da por nuevos muchos reacondicionados: solo lo dice el título.
+_REFURBISHED = re.compile(r"\b(?:reacondicionad[oa]s?|renewed|refurbished)\b")
 _RESOURCES = [
     "itemInfo.title",
     "itemInfo.byLineInfo",
@@ -28,11 +32,16 @@ _RESOURCES = [
 ]
 
 
-def _lowest(item: dict, condition: str) -> Decimal | None:
+def _condition(listing: dict) -> str | None:
+    value = _j(listing, "condition", "value")
+    return "Used" if value == "New" and _j(listing, "condition", "subCondition") == "Refurbished" else value
+
+
+def _lowest(item: dict, *conditions: str) -> Decimal | None:
     prices = [
         Decimal(str(amount))
         for listing in _j(item, "offersV2", "listings", default=[]) or []
-        if _j(listing, "condition", "value") == condition
+        if _condition(listing) in conditions
         and _j(listing, "availability", "type") not in _NOT_AVAILABLE
         and _j(listing, "price", "money", "currency") == "EUR"
         and (amount := _j(listing, "price", "money", "amount"))
@@ -42,7 +51,11 @@ def _lowest(item: dict, condition: str) -> Decimal | None:
 
 def parse_item(item: dict, tag: str) -> tuple[Article, StoreOffer] | None:
     asin, title = item.get("asin"), _j(item, "itemInfo", "title", "displayValue")
-    new, used = _lowest(item, "New"), _lowest(item, "Used")
+    refurbished = bool(title and _REFURBISHED.search(normalize(title)))
+    if refurbished:
+        new, used = _lowest(item, "New", "Used"), None
+    else:
+        new, used = _lowest(item, "New"), _lowest(item, "Used")
     if not asin or not title or not is_device(item) or (new is None and used is None):
         return None
     image = _j(item, "images", "primary", "medium", "url", default="")
@@ -53,6 +66,7 @@ def parse_item(item: dict, tag: str) -> tuple[Article, StoreOffer] | None:
         price=new,
         used_price=used,
         in_stock=True,
+        refurbished=refurbished,
         image_url=image if image.startswith(_IMAGE_PREFIX) else None,
     )
 

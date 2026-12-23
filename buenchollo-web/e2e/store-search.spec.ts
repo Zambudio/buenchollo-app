@@ -13,6 +13,7 @@ const AMAZON = {
       click_token: "ta",
       new_price: "227.00",
       used_price: "199.00",
+      refurbished: false,
       image_url: null,
     },
   ],
@@ -51,12 +52,19 @@ const DEAL = {
 
 async function mockApi(
   page: Page,
-  { deals = [] as object[], enabled = true, amazon = AMAZON as object } = {},
+  {
+    deals = [] as object[],
+    enabled = true,
+    amazon = AMAZON as object,
+    others = [COOLMOD] as object[],
+    status = 200,
+  } = {},
 ) {
   const calls: { search: string[]; click: string[] } = { search: [], click: [] };
   await page.route("**/v1/**", (route) => route.fulfill({ headers: HEADERS, json: [] }));
   await page.route("**/v1/deals/page?**", (route) =>
     route.fulfill({
+      status: route.request().method() === "OPTIONS" ? 200 : status,
       headers: HEADERS,
       json: { items: deals, page: 1, page_size: 30, total: deals.length, total_pages: 1 },
     }),
@@ -68,7 +76,7 @@ async function mockApi(
     if (route.request().method() === "POST") calls.search.push(route.request().postData() ?? "");
     return route.fulfill({
       headers: HEADERS,
-      json: { query: "sony wh-1000xm5", amazon, stores: [STORE], offers: [COOLMOD] },
+      json: { query: "sony wh-1000xm5", amazon, stores: [STORE], offers: others },
     });
   });
   await page.route("**/v1/store-search/click", (route) => {
@@ -149,3 +157,75 @@ test("sin texto buscado o con la función apagada no se ofrece", async ({ page }
   await expect(page.getByText("0 RESULTADOS")).toBeVisible();
   await expect(button(page)).toHaveCount(0);
 });
+
+// Precios de cuatro cifras, nuevo y usado, y títulos con palabras larguísimas.
+const LONG =
+  "Samsung Galaxy S25 Ultra " + "SM-S938BZKDEUB/".repeat(6) + " 12GB 256GB 5G Titanio Negro";
+for (const width of [320, 375, 640, 1024]) {
+  test(`regresión: ningún precio ni botón se sale de su tarjeta a ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const offers = [
+      { ...AMAZON.offers[0], title: LONG, new_price: "1024.95", used_price: "1853.95" },
+      {
+        ...AMAZON.offers[0],
+        url: "https://www.amazon.es/dp/B2",
+        refurbished: true,
+        used_price: null,
+        new_price: "12345.95",
+      },
+    ];
+    const others = [
+      { ...COOLMOD, title: LONG, price: "2216.95", in_stock: false, refurbished: true },
+      {
+        ...COOLMOD,
+        url: "https://www.awin1.com/pclick.php?p=2",
+        price: "12345.95",
+        updated_at: "2026-12-20T07:03:00Z",
+      },
+    ];
+    await mockApi(page, { amazon: { ...AMAZON, offers }, others });
+    await page.goto("/explorar?q=galaxy");
+    await page.getByRole("button", { name: "Entendido" }).click();
+    await button(page).click();
+    await expect(page.getByRole("region", { name: "Amazon" })).toBeVisible();
+    const outside = await page.evaluate(() => {
+      const wrong: string[] = [];
+      for (const card of document.querySelectorAll(
+        'section[aria-label="Amazon"], section[aria-label="Otras tiendas"]',
+      )) {
+        const box = card.getBoundingClientRect();
+        for (const element of card.querySelectorAll("a, p, dl, dd, span, img")) {
+          const inner = element.getBoundingClientRect();
+          if (
+            inner.right > box.right ||
+            inner.left < box.left ||
+            (element.scrollWidth > element.clientWidth + 1 && element.tagName === "P")
+          )
+            wrong.push(`${element.tagName} ${element.textContent?.slice(0, 40)}`);
+        }
+      }
+      const root = document.documentElement;
+      if (root.scrollWidth > root.clientWidth) wrong.push(`página: ${root.scrollWidth}`);
+      return wrong;
+    });
+    expect(outside).toEqual([]);
+  });
+}
+
+for (const [name, url, status, text] of [
+  ["con un filtro puesto", "/explorar?q=sony&max=5", 200, "No hay chollos con estos filtros"],
+  ["si falla nuestra búsqueda", "/explorar?q=sony", 500, "¿Miramos en otras tiendas?"],
+] as const) {
+  test(`regresión: ${name} no se afirma que no lo tenemos`, async ({ page }) => {
+    await mockApi(page, { status });
+    await page.goto(url);
+    await expect(page.getByRole("heading", { name: text })).toBeVisible();
+    await expect(page.getByText(/no lo tenemos/i)).toHaveCount(0);
+    await expect(button(page)).toBeVisible();
+    await expect(page.getByText(/SIN RESULTADOS/)).toHaveCount(status === 500 ? 0 : 1);
+    await expect(page.getByText(/no hemos podido cargar los chollos/i)).toHaveCount(
+      status === 500 ? 1 : 0,
+    );
+    await expect(page.getByText("0 RESULTADOS")).toHaveCount(status === 500 ? 0 : 1);
+  });
+}

@@ -20,6 +20,10 @@ const BUTTON =
 const PRIMARY = `${BUTTON} bg-cyan-glow text-surface-900 hover:bg-foreground`;
 const SECONDARY = `${BUTTON} border border-surface-700 text-muted-foreground hover:border-cyan-glow hover:text-cyan-glow`;
 
+// Si el precio y el botón no caben juntos, el botón baja y ocupa todo el ancho.
+const PRICE_AND_LINK =
+  "flex flex-wrap items-center justify-between gap-x-4 gap-y-3 sm:shrink-0 sm:flex-nowrap";
+
 const when = (iso: string) =>
   new Date(iso).toLocaleString("es-ES", {
     day: "numeric",
@@ -32,7 +36,7 @@ const when = (iso: string) =>
 function errorText(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 429)
-      return "Has hecho muchas búsquedas seguidas en otras tiendas. Espera un poco y vuelve a intentarlo.";
+      return "Has hecho muchas búsquedas en otras tiendas. Vuelve a intentarlo más tarde.";
     if (error.status === 400) return error.message;
   }
   return "No hemos podido consultar las otras tiendas.";
@@ -46,15 +50,15 @@ type State =
 
 interface Props {
   query: string;
-  /** Sin resultados propios: el bloque se destaca. Con ellos, es una opción discreta. */
-  prominent: boolean;
+  /** Título del bloque destacado, cuando no hay chollos que enseñar. Sin él, es una opción discreta. */
+  highlight?: string;
   /** Ya se sabe si hay resultados propios. */
   ready: boolean;
 }
 
 /** «Buscar en otras tiendas» (ADR-032). Solo consulta al pulsar. Los datos de
  *  Amazon no se guardan en el navegador: su licencia no lo permite. */
-export function StoreSearch({ query, prominent, ready }: Props) {
+export function StoreSearch({ query, highlight, ready }: Props) {
   const [state, setState] = useState<State>({ step: "idle" });
   const heading = useRef<HTMLHeadingElement>(null);
   const request = useRef<AbortController | null>(null);
@@ -89,7 +93,7 @@ export function StoreSearch({ query, prominent, ready }: Props) {
 
   if (state.step === "idle") {
     if (!data?.enabled || !ready) return null;
-    if (!prominent) {
+    if (!highlight) {
       return (
         <div className="mt-6 flex flex-col items-center gap-3 text-center text-sm text-muted-foreground sm:flex-row sm:justify-center">
           <span>¿No es lo que buscas?</span>
@@ -101,7 +105,7 @@ export function StoreSearch({ query, prominent, ready }: Props) {
     }
     return (
       <section className="rounded-xl border border-cyan-glow/50 bg-surface-800 px-5 py-8 text-center">
-        <h2 className="text-xl font-bold tracking-tight">No lo tenemos entre nuestros chollos</h2>
+        <h2 className="text-xl font-bold tracking-tight">{highlight}</h2>
         <p className="mx-auto mt-2 mb-5 max-w-md text-sm text-muted-foreground">
           Podemos mirar a qué precio está ahora <strong className="break-words">{query}</strong> en
           Amazon y en otras tiendas.
@@ -150,6 +154,9 @@ export function StoreSearch({ query, prominent, ready }: Props) {
 }
 
 function Results({ result: { amazon, stores, offers } }: { result: StoreSearchResult }) {
+  // Lo normal es que todo el catálogo tenga la misma hora: se dice una vez, al final.
+  const hoursOf = (key: string) =>
+    new Set(offers.filter((o) => o.store === key && o.updated_at).map((o) => o.updated_at));
   return (
     <div className="space-y-6">
       <section aria-label="Amazon" className={`${CARD} p-4 sm:p-5`}>
@@ -177,16 +184,14 @@ function Results({ result: { amazon, stores, offers } }: { result: StoreSearchRe
           {offers.length > 0 && (
             <ul className="mb-3 divide-y divide-surface-700 border-b border-surface-700">
               {offers.map((offer) => (
-                <OtherRow key={offer.url} offer={offer} />
+                <OtherRow key={offer.url} offer={offer} showHour={hoursOf(offer.store).size > 1} />
               ))}
             </ul>
           )}
           <div className="space-y-1">
             {stores.map((store) => (
               <Notice key={store.key}>
-                {store.status === "ok" && store.updated_at
-                  ? `Precios de ${store.name} del ${when(store.updated_at)}. Pueden haber cambiado desde entonces.`
-                  : storeNotice(store.name, store.status)}
+                {storeNotice(store.name, store.status, [...hoursOf(store.key)])}
               </Notice>
             ))}
           </div>
@@ -207,8 +212,10 @@ const AMAZON_NOTICE: Record<Exclude<StoreStatus, "ok">, string> = {
   unavailable: "Amazon no responde en este momento. Vuelve a probar en unos minutos.",
 };
 
-function storeNotice(name: string, status: StoreStatus): string {
+function storeNotice(name: string, status: StoreStatus, hours: (string | null)[]): string {
   if (status === "empty") return `No hemos encontrado este producto en ${name}.`;
+  if (status === "ok" && hours.length === 1 && hours[0])
+    return `Precios de ${name} del ${when(hours[0])}. Pueden haber cambiado desde entonces.`;
   if (status === "ok") return `Los precios de ${name} pueden haber cambiado.`;
   return `${name} no está disponible en este momento.`;
 }
@@ -232,9 +239,15 @@ function AmazonRow({ offer }: { offer: AmazonOffer }) {
         )}
         <p className="line-clamp-3 min-w-0 text-sm break-words">{offer.title}</p>
       </div>
-      <div className="flex items-center justify-between gap-4">
-        <dl className="flex gap-4">
-          {offer.new_price && <Price label="Nuevo" value={offer.new_price} strong />}
+      <div className={PRICE_AND_LINK}>
+        <dl className="flex flex-wrap gap-x-4">
+          {offer.new_price && (
+            <Price
+              label={offer.refurbished ? "Reacondicionado" : "Nuevo"}
+              value={offer.new_price}
+              strong
+            />
+          )}
           {offer.used_price && (
             <Price label="Usado" value={offer.used_price} strong={!offer.new_price} />
           )}
@@ -245,7 +258,7 @@ function AmazonRow({ offer }: { offer: AmazonOffer }) {
   );
 }
 
-function OtherRow({ offer }: { offer: OtherOffer }) {
+function OtherRow({ offer, showHour }: { offer: OtherOffer; showHour: boolean }) {
   return (
     <li className="flex flex-col gap-3 py-4 first:pt-0 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1">
@@ -255,9 +268,12 @@ function OtherRow({ offer }: { offer: OtherOffer }) {
           {offer.in_stock === true && <span className="text-muted-foreground">Disponible</span>}
           {offer.in_stock === false && <span className="text-alert-red">Agotado</span>}
           {offer.refurbished && <span className="text-muted-foreground">Reacondicionado</span>}
+          {showHour && offer.updated_at && (
+            <span className="text-muted-foreground">Precio del {when(offer.updated_at)}</span>
+          )}
         </p>
       </div>
-      <div className="flex items-center justify-between gap-4">
+      <div className={PRICE_AND_LINK}>
         <span className="text-lg font-bold whitespace-nowrap">
           {formatPrice(Number(offer.price))}
         </span>
@@ -294,7 +310,7 @@ function StoreLink({
       rel="noopener noreferrer nofollow sponsored"
       onClick={() => storeSearchService.trackClick(store, offer)}
       aria-label={`Ver ${offer.title} en ${name}`}
-      className="btn-cta inline-flex min-h-11 shrink-0 items-center gap-1.5 px-4 text-sm transition-colors"
+      className="btn-cta inline-flex min-h-11 grow items-center justify-center gap-1.5 px-4 whitespace-nowrap sm:grow-0 text-sm transition-colors"
     >
       Ver en {name} <ExternalLink className="size-4" aria-hidden />
     </a>

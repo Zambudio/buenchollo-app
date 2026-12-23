@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import Row, all_, and_, delete, func, insert, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import array
@@ -106,7 +107,14 @@ class AffiliateRepository:
         return (await self.session.execute(select(func.max(AffiliateFeedProduct.provider_updated_at)).where(base))).scalar()
 
     async def search_feed(
-        self, program: AffiliateProgram, patterns: list[str], *, updated_after: datetime, limit: int
+        self,
+        program: AffiliateProgram,
+        patterns: list[str],
+        *,
+        updated_after: datetime,
+        limit: int,
+        offset: int = 0,
+        min_price: Decimal = Decimal(0),
     ) -> list[Row]:
         """Artículos con precio que cumplen todas las expresiones: primero lo disponible
         y, dentro, lo más barato."""
@@ -120,11 +128,13 @@ class AffiliateRepository:
                 base,
                 p.search_text.op("~")(all_(array(patterns))),
                 p.price > 0,
+                p.price >= min_price,
                 p.currency == "EUR",
                 p.provider_updated_at >= updated_after,
             )
-            .order_by(p.in_stock.is_(False), p.price, p.title)
+            .order_by(p.in_stock.is_(False), p.price, p.title, p.id)
             .limit(limit)
+            .offset(offset)
         )
         return list(result.all())
 

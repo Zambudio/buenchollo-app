@@ -27,6 +27,8 @@ class AmazonOffer(BaseModel):
     click_token: str
     new_price: Decimal | None
     used_price: Decimal | None
+    # `new_price` es entonces el precio reacondicionado.
+    refurbished: bool
     image_url: str | None
 
 

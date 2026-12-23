@@ -13,12 +13,14 @@ OK, EMPTY, LIMIT, UNAVAILABLE = "ok", "empty", "limit", "unavailable"
 class StoreOffer:
     title: str
     url: str
-    # Precio nuevo más bajo; None si solo hay usado.
+    # Precio nuevo más bajo (o reacondicionado, si `refurbished`); None si solo hay usado.
     price: Decimal | None = None
     used_price: Decimal | None = None
     in_stock: bool | None = None
     refurbished: bool = False
     image_url: str | None = None
+    # Hora del precio de este artículo, si la tienda la da por artículo.
+    updated_at: datetime | None = None
 
 
 @dataclass(frozen=True)

@@ -1,8 +1,10 @@
 """Coincidencia prudente de modelo, con títulos reales de Amazon y Coolmod."""
 
+from decimal import Decimal
+
 import pytest
 
-from app.modules.store_search.domain.matching import Article, matching_articles, relaxations, words_of
+from app.modules.store_search.domain.matching import Article, is_console, matching_articles, relaxations, words_of
 
 IPHONE = Article('Apple iPhone 16 6.1" 8GB 128GB 5G Blanco EU', "Apple", "Smartphones")
 S25 = Article('Samsung Galaxy S25 6.2" 12GB 512GB 5G Gris', "Samsung", "Smartphones")
@@ -35,6 +37,14 @@ def _found(query: str, *articles: Article, correct: bool = False) -> list[Articl
     ("samsung 990 pro 1000gb", Article("Samsung 990 PRO 1TB PCIe x4 NVMe", "Samsung")),
     ("galaxy s25 256gb", Article("Samsung Galaxy S25 5G, 12/256GB, Silver Shadow - Unlocked", "Samsung")),
     ("portatil rtx 5070", Article("Lenovo LOQ 15 - Ordenador Portátil 15.6 FHD, i7, 16GB, RTX 5070", "Lenovo")),
+    ("ps5", Article("Sony PlayStation 5 Slim 1TB", "Sony", "Playstation 5")),
+    ("playstation 5", Article("God of War Ragnarok PS5", "Sony", "Playstation 5")),
+    ("ps5 pro", Article("Sony PlayStation 5 Pro", "Sony", "Playstation 5")),
+    ("ddr5 32gb 6000", Article("Corsair Vengeance DDR5 6000MHz 32GB 2x16GB CL30", "Corsair", "Memorias RAM")),
+    ("ddr5 6000mhz", Article("Corsair Vengeance DDR5 6000 MHz 32GB", "Corsair", "Memorias RAM")),
+    ("cargador iphone 15", Article("Cargador iPhone 15 20W USB-C", "Genérico", "")),
+    ("anker 737", Article("Cargador Anker 737 120W", "Anker", "")),
+    ("ipad", Article("Apple iPad 11 128GB", "Apple", "Tablets")),
     ("logitech", Article("Logitech K480 Teclado para PC, Tablet y Móvil", "Logitech", "")),
 ])
 def test_encuentra_lo_que_se_busca(query, article):
@@ -67,6 +77,12 @@ def test_encuentra_lo_que_se_busca(query, article):
     ("iphone 16", Article("Cargador rápido 20W para iPhone 16", "Anker", "")),
     ("galaxy s25", Article("Samsung Cargador rápido para Galaxy S25", "Samsung", "")),
     ("iphone 16", Article("Cristal templado compatible con iPhone 16", "ESR", "")),
+    ("iphone 15", Article("Spigen Ultra Hybrid iPhone 15", "Spigen", "")),
+    ("iphone 15", Article("Cargador iPhone 15 20W", "Genérico", "")),
+    ("iphone 15", Article("Batería iPhone 15 3349mAh", "Genérico", "")),
+    ("iphone 15", Article("Caja vacía iPhone 15", "Apple", "")),
+    ("ps5", Article("Sony PlayStation 5 Pro", "Sony", "Playstation 5")),
+    ("ipad", Article("DeepCool Socket LGA 1700 AS500", "DeepCool", "Disipadores y Kits All In One")),
     ("ps5", Article("Krom Kanji Para PC/Mac/Nintendo Switch/PS4/PS5/Android Negro", "Krom", "Auriculares")),
     ("portatil hp", Article('HP Everyday Odyssey Funda Hasta 16" Gris', "HP", "Accesorios Portátiles")),
     # Equipos que solo llevan dentro el componente
@@ -96,3 +112,17 @@ def test_una_palabra_generica_que_nadie_usa_no_vacia_los_resultados():
 
 def test_una_palabra_no_generica_siempre_cuenta():
     assert _found("airpods pro", Article("Samsung Galaxy Buds 3 Pro", "Samsung", ""), correct=True) == []
+
+
+@pytest.mark.parametrize(("title", "price", "expected"), [
+    ("Nintendo Switch 2", "590.95", True),
+    ("Nintendo Switch 2 + Mario Kart World", "604.95", True),
+    ("Consola Sony PlayStation 5 Slim", "499", True),
+    ("Sony PlayStation 5 Slim + Mando DualSense", "549", True),
+    ("Nintendo Switch 2 Mario Kart World", "89.95", False),
+    ("Sony PS5 DualSense Edge V2 Blanco", "211.96", False),  # catálogo real de Coolmod
+    ("Sandisk microSDXC 1TB Con Licencia Nintendo", "374.95", False),
+    ("Switch TP-Link 24 puertos", "199", False),
+])
+def test_que_es_una_consola(title, price, expected):
+    assert is_console(title, Decimal(price)) is expected

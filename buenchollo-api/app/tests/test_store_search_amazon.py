@@ -65,6 +65,53 @@ def test_colores_con_el_mismo_titulo_una_sola_vez_y_sin_otros_modelos():
     assert [o.price for o in select_offers("sony wh 1000xm5", found)] == [Decimal("219")]
 
 
+REFURBISHED = "Apple iPhone 13, 128GB, Medianoche (Reacondicionado)"
+
+
+@pytest.mark.parametrize("title", [
+    REFURBISHED, "Apple iPhone 13 128GB (Renewed)", "Apple iPhone 13 128GB Refurbished", "iPhone 13 reacondicionada",
+])
+def test_regresion_un_reacondicionado_no_es_nuevo_aunque_amazon_lo_diga(title):
+    """Caso real B0BBPGSSFZ (2026-12-23): `condition.value` llega como «New»."""
+    _, offer = parse_item(_item(title=title, listings=[_listing("New", 267.29), _listing("Used", 250)]), "x-21")
+    assert (offer.refurbished, offer.price, offer.used_price) == (True, Decimal("250"), None)
+
+
+def test_una_oferta_reacondicionada_de_un_producto_nuevo_no_baja_el_precio_nuevo():
+    listing = _listing("New", 150)
+    listing["condition"]["subCondition"] = "Refurbished"
+    _, offer = parse_item(_item(listings=[_listing("New", 227), listing]), "x-21")
+    assert (offer.refurbished, offer.price, offer.used_price) == (False, Decimal("227"), Decimal("150"))
+
+
+def test_el_reacondicionado_no_sustituye_al_nuevo_del_mismo_modelo():
+    found = [parse_item(_item(asin, title, [_listing("New", price)]), "x-21") for asin, title, price in [
+        ("B000000001", "Apple iPhone 13 128GB", 499), ("B000000002", "Apple iPhone 13 128GB (Reacondicionado)", 267),
+    ]]
+    assert [(o.price, o.refurbished) for o in select_offers("iphone 13", found)] == [
+        (Decimal("499"), False), (Decimal("267"), True),
+    ]
+
+
+def test_al_unir_colores_no_se_pierde_el_usado_mas_barato():
+    found = [parse_item(_item(asin, title, listings), "x-21") for asin, title, listings in [
+        ("B000000001", "Sony WH-1000XM5 Auriculares Negro", [_listing("New", 219), _listing("Used", 190)]),
+        ("B000000002", "Sony WH-1000XM5 Auriculares Azul", [_listing("New", 227), _listing("Used", 150)]),
+    ]]
+    offers = select_offers("sony wh 1000xm5", found)
+    assert [(o.price, o.used_price) for o in offers] == [(Decimal("219"), Decimal("190")), (None, Decimal("150"))]
+    assert "B000000002" in offers[1].url
+
+
+def test_la_consola_va_antes_que_sus_juegos_y_mandos():
+    found = [parse_item(_item(asin, title, [_listing("New", price)]), "x-21") for asin, title, price in [
+        ("B000000001", "Marvel's Spider-Man 2 PS5", 49), ("B000000002", "Mando DualSense PS5 Blanco", 69),
+        ("B000000003", "Sony PlayStation®5 Slim - Consola con lector", 499),
+        ("B000000004", "PlayStation 5 Pro - Consola 2TB", 799),
+    ]]
+    assert [o.price for o in select_offers("ps5", found)] == [Decimal("499"), Decimal("49"), Decimal("69")]
+
+
 def _client():
     client = AmazonSearchClient(Settings(amazon_client_id="i", amazon_client_secret="s", amazon_affiliate_tag="x-21"))
     client._get_token = lambda: "t"

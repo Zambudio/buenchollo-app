@@ -23,6 +23,8 @@ def amazon_source() -> AmazonSource:
     return AmazonSource(AmazonSearchClient(settings), _open_session, settings.store_search_amazon_daily_limit)
 
 
+@lru_cache
 def other_sources() -> list[StoreSource]:
+    """Una vez por proceso: cada tienda limita sus consultas simultáneas."""
     advertisers = [a.strip() for a in get_settings().store_search_awin_advertisers.split(",") if a.strip()]
     return [AwinCatalogSource(advertiser, _open_session) for advertiser in advertisers]

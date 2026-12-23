@@ -9,6 +9,7 @@ agrupa: cada artículo se enseña con su propio título.
 import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 
 from app.core.text import normalize
 from app.modules.deal_autopilot.domain.identity import display_title
@@ -30,9 +31,20 @@ _SYSTEM = re.compile(
 _SYSTEM_WORDS = frozenset("coolpc laptop notebook ordenador ordenadores pc portatil portatiles sobremesa torre".split())
 _NAME_WORDS = 4
 # «1TB», «65w» o «27» son medidas; «s25», «990» o «1000xm5», modelos.
-_MEASURE = re.compile(r"[0-9]{1,2}|[0-9.]+(?:gb|tb|mb|w|hz|mah|mm|cm|mp|k|g)")
+_MEASURE = re.compile(r"[0-9]{1,2}|[0-9.]+(?:gb|tb|mb|w|hz|mhz|mah|mm|cm|mp|k|g)")
 _THOUSAND_GB = re.compile(r"\b([1-8])(?:000|024) ?gb\b")
 _GLUED = re.compile(r"[a-z0-9]+")
+# «Cargador iPhone 15» y las fundas de estas marcas no siempre dicen «para» ni «funda».
+_SPARE_START = re.compile(r"(?:baterias?|cargador(?:es)?|caja vacia)\b")
+_CASE_BRANDS = frozenset("esr nillkin otterbox ringke spigen uag".split())
+# PS5 y PlayStation 5 son lo mismo.
+_PLAYSTATION = re.compile(r"\b(?:ps|play ?station) ?([2-5])\b")
+_CONSOLE = r"(?:ps[2-5]|play ?station ?[2-5]|nintendo switch|xbox series|steam deck)\b"
+_NAMES_CONSOLE = re.compile(rf"\b{_CONSOLE}")
+_CONSOLE_START = re.compile(rf"(?:(?:consola|microsoft|sony|valve) )*{_CONSOLE}")
+_NOT_CONSOLE = re.compile(r"\b(?:dualsense|dualshock|joy con|mandos?|portal|volante|vr2?)\b")
+# Ningún juego llega; ninguna consola actual baja.
+CONSOLE_MIN_PRICE = Decimal(150)
 
 
 @dataclass(frozen=True)
@@ -46,8 +58,8 @@ class _Query:
     def __init__(self, text: str, corrections: dict[str, list[str]] | None, ignored: Collection[str]) -> None:
         text = _normalize(text)
         kept = " ".join(word for word in text.split() if word not in ignored) or text
-        self.terms = [(token, re.compile(pattern)) for token, pattern in terms(kept, corrections)]
-        words = text.split()
+        self.terms = [(token, re.compile(pattern)) for token, pattern in search_terms(kept, corrections)]
+        words = _PLAYSTATION.sub(r"ps\1", text).split()
         self._words = frozenset(words)
         self._compact = "".join(words)
         self._wants_accessory = is_accessory(text)
@@ -58,7 +70,9 @@ class _Query:
         # «Almacenamiento HDD y SSD» no dice cuál de los dos es.
         everything = f"{title} {brand} {category.replace('hdd y ssd', '')}"
         for token, pattern in self.terms:
-            if not any(self._same_version(token, everything, m.end()) for m in pattern.finditer(everything)):
+            # La categoría no arregla otra versión: «PlayStation 5 Pro» está en «Playstation 5».
+            text = title if pattern.search(title) else everything
+            if not any(self._same_version(token, text, m.end()) for m in pattern.finditer(text)):
                 return False
 
         own = [pattern for _, pattern in self.terms if not pattern.search(brand)]
@@ -67,6 +81,8 @@ class _Query:
         name = _without(title, brand)
         if not self._wants_accessory:
             if _ACCESSORY_CATEGORY.match(category) or is_accessory(article.title.split(" con ")[0]):
+                return False
+            if self._is_spare(title, name, brand):
                 return False
             head = _FOR.split(f" {name} ")[0]
             if head.strip() and head.strip() != name and not any(p.search(head) for p in own):
@@ -77,6 +93,12 @@ class _Query:
             start = " ".join(name.split()[:_NAME_WORDS])
             return any(p.search(start) for p in own)
         return True
+
+    def _is_spare(self, title: str, name: str, brand: str) -> bool:
+        if not self._words.isdisjoint(brand.split()):
+            return False  # «anker 737» sí busca un cargador
+        spare = _SPARE_START.match(name)
+        return title.split()[0] in _CASE_BRANDS or bool(spare and self._words.isdisjoint(spare.group().split()))
 
     def _models_in(self, name: str) -> bool:
         """El modelo va en el nombre, no entre las características: hay auriculares ULT
@@ -98,10 +120,36 @@ class _Query:
         return not following or following[0] not in _VERSIONS or following[0] in self._words
 
     def _harmless(self, token: str, suffix: str) -> bool:
-        if f"{token}{suffix}" in self._compact or suffix in ("gb", "tb", "mb", "hz", "w", "mm", "cm", "mah"):
+        if f"{token}{suffix}" in self._compact or suffix in ("gb", "tb", "mb", "hz", "mhz", "w", "mm", "cm", "mah"):
             return True
         # Referencias largas de fabricante: S32DG702 y S32DG702EU son el mismo artículo.
         return len(token) >= 7 and sum(char.isalpha() for char in token) >= 2
+
+
+def search_terms(text: str, corrections: dict[str, list[str]] | None = None) -> list[tuple[str, str]]:
+    """Las expresiones del buscador de chollos (ADR-030) con dos ajustes: PS5 también es
+    PlayStation 5, y una palabra corta va al principio («ipad» no es «disipador»)."""
+    result = []
+    for token, pattern in terms(_PLAYSTATION.sub(r"ps\1", text), corrections):
+        if re.fullmatch("ps[2-5]", token):
+            pattern = rf"(?<![a-z])(?:ps|play ?station) ?{token[-1]}(?![0-9])"
+        elif token.isalpha() and len(token) in (3, 4) and token not in VARIANTS:
+            pattern = f"(?<![a-z])(?:{pattern})"
+        result.append((token, pattern))
+    return result
+
+
+def names_console(query: str) -> bool:
+    return bool(_NAMES_CONSOLE.search(normalize(query)))
+
+
+def is_console(title: str, price: Decimal | None) -> bool:
+    """La consola, no un juego o un mando: el título empieza por ella y cuesta como tal."""
+    name = normalize(title.split("+")[0])  # «consola + mando» sigue siendo la consola
+    return (
+        price is not None and price >= CONSOLE_MIN_PRICE
+        and bool(_CONSOLE_START.match(name)) and not _NOT_CONSOLE.search(name)
+    )
 
 
 def _normalize(text: str) -> str:

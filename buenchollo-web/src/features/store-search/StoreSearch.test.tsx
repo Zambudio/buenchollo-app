@@ -21,6 +21,7 @@ const AMAZON_OFFER = {
   click_token: "ta",
   new_price: "227.00",
   used_price: "199.00",
+  refurbished: false,
   image_url: "https://m.media-amazon.com/images/I/a.jpg",
 };
 const COOLMOD: OtherStore = {
@@ -29,6 +30,8 @@ const COOLMOD: OtherStore = {
   status: "ok",
   updated_at: "2026-12-22T07:03:00Z",
 };
+
+const TITLE = "No lo tenemos entre nuestros chollos";
 
 const RESULT: StoreSearchResult = {
   query: "sony wh-1000xm5",
@@ -56,7 +59,9 @@ const RESULT: StoreSearchResult = {
 const result = (patch: Partial<StoreSearchResult>): StoreSearchResult => ({ ...RESULT, ...patch });
 
 async function open(prominent = true) {
-  renderWithProviders(<StoreSearch query="sony wh-1000xm5" prominent={prominent} ready />);
+  renderWithProviders(
+    <StoreSearch query="sony wh-1000xm5" highlight={prominent ? TITLE : undefined} ready />,
+  );
   fireEvent.click(await screen.findByRole("button", { name: /buscar en otras tiendas/i }));
 }
 
@@ -68,16 +73,16 @@ beforeEach(() => {
 
 describe("StoreSearch", () => {
   it("no consulta ninguna tienda hasta que se pulsa", async () => {
-    renderWithProviders(<StoreSearch query="sony" prominent ready />);
+    renderWithProviders(<StoreSearch query="sony" highlight={TITLE} ready />);
     await screen.findByRole("button", { name: /buscar en otras tiendas/i });
     expect(api.search).not.toHaveBeenCalled();
   });
 
   it("es un bloque destacado sin resultados propios y una opción discreta si los hay", async () => {
-    const { unmount } = renderWithProviders(<StoreSearch query="sony" prominent ready />);
+    const { unmount } = renderWithProviders(<StoreSearch query="sony" highlight={TITLE} ready />);
     expect(await screen.findByRole("heading", { name: /no lo tenemos/i })).toBeInTheDocument();
     unmount();
-    renderWithProviders(<StoreSearch query="sony" prominent={false} ready />);
+    renderWithProviders(<StoreSearch query="sony" ready />);
     await screen.findByRole("button", { name: /buscar en otras tiendas/i });
     expect(screen.queryByRole("heading")).toBeNull();
   });
@@ -87,13 +92,13 @@ describe("StoreSearch", () => {
     ["sin respuesta del servidor", () => api.status.mockRejectedValue(new Error("red"))],
   ])("con la función %s no aparece nada", async (_name, arrange) => {
     arrange();
-    const { container } = renderWithProviders(<StoreSearch query="sony" prominent ready />);
+    const { container } = renderWithProviders(<StoreSearch query="sony" highlight={TITLE} ready />);
     await waitFor(() => expect(api.status).toHaveBeenCalled());
     expect(container.querySelector("button")).toBeNull();
   });
 
   it("no aparece mientras se buscan nuestros chollos", async () => {
-    renderWithProviders(<StoreSearch query="sony" prominent ready={false} />);
+    renderWithProviders(<StoreSearch query="sony" highlight={TITLE} ready={false} />);
     await waitFor(() => expect(api.status).toHaveBeenCalled());
     expect(screen.queryByRole("button")).toBeNull();
   });
@@ -126,6 +131,35 @@ describe("StoreSearch", () => {
     expect(api.trackClick).toHaveBeenCalledWith("amazon", AMAZON_OFFER);
     fireEvent.click(screen.getByRole("link", { name: /en coolmod/i }));
     expect(api.trackClick).toHaveBeenLastCalledWith("awin-1", RESULT.offers[0]);
+  });
+
+  it("regresión: un reacondicionado de Amazon no se presenta como nuevo", async () => {
+    const offers = [{ ...AMAZON_OFFER, refurbished: true, used_price: null }];
+    api.search.mockResolvedValue(result({ amazon: { ...RESULT.amazon, offers } }));
+    await open();
+    const amazon = await screen.findByRole("region", { name: "Amazon" });
+    expect(within(amazon).getByText("Reacondicionado")).toBeInTheDocument();
+    expect(within(amazon).queryByText("Nuevo")).toBeNull();
+  });
+
+  it("regresión: con horas distintas cada artículo enseña la suya", async () => {
+    const offers = [
+      RESULT.offers[0]!,
+      { ...RESULT.offers[0]!, url: "https://x/2", updated_at: "2026-12-20T12:15:00Z" },
+    ];
+    api.search.mockResolvedValue(result({ offers }));
+    await open();
+    const others = await screen.findByRole("region", { name: "Otras tiendas" });
+    expect(within(others).getByText(/20 de diciembre.*13:15/)).toBeInTheDocument();
+    expect(within(others).getByText(/22 de diciembre.*8:03/)).toBeInTheDocument();
+  });
+
+  it("la hora común es la de los artículos, no la del catálogo", async () => {
+    const offers = [{ ...RESULT.offers[0]!, updated_at: "2026-12-20T12:15:00Z" }];
+    api.search.mockResolvedValue(result({ offers }));
+    await open();
+    expect(await screen.findByText(/Precios de Coolmod del 20 de diciembre/)).toBeInTheDocument();
+    expect(screen.queryByText(/22 de diciembre/)).toBeNull();
   });
 
   it("si solo hay usado no se presenta como precio nuevo", async () => {

@@ -5,6 +5,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from app.modules.deal_autopilot.domain.identity import title_key
@@ -13,7 +14,7 @@ from app.modules.products.application.preview_product_from_url import (
     ProductProviderUnavailableError,
 )
 from app.modules.store_search.domain import ports
-from app.modules.store_search.domain.matching import matching_articles, relaxations, words_of
+from app.modules.store_search.domain.matching import is_console, matching_articles, relaxations, words_of
 from app.modules.store_search.domain.ports import StoreOffer, StoreResult
 from app.modules.store_search.infrastructure.repository import BUSY, OVER_LIMIT, PAUSED, StoreSearchRepository
 
@@ -25,19 +26,25 @@ SECONDS_BETWEEN_ATTEMPTS = 0.4
 
 
 def select_offers(query: str, found: list) -> list[StoreOffer]:
-    """Los que son lo que se busca, en el orden de Amazon. De los que solo
-    cambian de color se queda el nuevo más barato."""
+    """Los que son lo que se busca, en el orden de Amazon, con las consolas delante. De
+    los que solo cambian de color quedan el nuevo más barato y, si es de otro, el usado."""
     articles = [article for article, _ in found]
     accepted = set(map(id, matching_articles(query, articles, *relaxations(query, words_of(articles)))))
-    best: dict[str, StoreOffer] = {}
+    groups: dict[tuple[str, bool], list[StoreOffer]] = {}
     for article, offer in found:
-        if id(article) not in accepted:
-            continue
-        key = title_key(article.brand, article.title) or article.title
-        current = best.get(key)
-        if current is None or (offer.price is not None and (current.price is None or offer.price < current.price)):
-            best[key] = offer
-    return list(best.values())[:MAX_OFFERS]
+        if id(article) in accepted:
+            key = title_key(article.brand, article.title) or article.title
+            groups.setdefault((key, offer.refurbished), []).append(offer)
+    offers = [offer for group in groups.values() for offer in _cheapest(group)]
+    return sorted(offers, key=lambda o: not is_console(o.title, o.price or o.used_price))[:MAX_OFFERS]
+
+
+def _cheapest(group: list[StoreOffer]) -> list[StoreOffer]:
+    new = min((o for o in group if o.price is not None), key=lambda o: o.price, default=None)
+    used = min((o for o in group if o.used_price is not None), key=lambda o: o.used_price, default=None)
+    if new is None or used is None or new.used_price == used.used_price:
+        return [new or used]
+    return [new, replace(used, price=None)]
 
 
 class AmazonSource:

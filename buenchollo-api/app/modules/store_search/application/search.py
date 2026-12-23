@@ -5,6 +5,7 @@ import logging
 from dataclasses import dataclass
 
 from app.modules.store_search.domain import ports
+from app.modules.store_search.domain.matching import is_console
 from app.modules.store_search.domain.ports import StoreOffer, StoreResult, StoreSource
 
 logger = logging.getLogger(__name__)
@@ -36,5 +37,7 @@ async def search_stores(
 ) -> StoreSearchResult:
     first, *rest = await asyncio.gather(*(_ask(source, query, timeout) for source in (amazon, *others)))
     offers = [(store, offer) for store in rest for offer in store.offers if offer.price is not None]
-    offers.sort(key=lambda entry: (entry[1].in_stock is False, entry[1].price))
+    offers.sort(key=lambda entry: (
+        not is_console(entry[1].title, entry[1].price), entry[1].in_stock is False, entry[1].price
+    ))
     return StoreSearchResult(query, first, rest, offers[:MAX_OFFERS])

@@ -20,6 +20,7 @@ from app.modules.products.application.preview_product_from_url import ProductPro
 from app.modules.products.domain.models import AmazonApiState
 from app.modules.products.infrastructure import amazon_pace
 from app.modules.store_search.application.amazon_source import AmazonSource
+from app.modules.store_search.application.search import search_stores
 from app.modules.store_search.domain.matching import Article
 from app.modules.store_search.domain.models import StoreSearchCache, StoreSearchClick
 from app.modules.store_search.domain.ports import StoreOffer
@@ -34,6 +35,7 @@ from app.modules.store_search.infrastructure.repository import (
 
 pytestmark = pytest.mark.integration
 NOW = datetime.now(timezone.utc)
+OLD = NOW - timedelta(hours=70)
 
 
 @pytest_asyncio.fixture
@@ -295,6 +297,72 @@ async def test_un_catalogo_viejo_o_un_programa_sin_permiso_no_se_ensena(factory,
         assert (await source.search("galaxy s25")).status == "unavailable"
 
 
+async def _add(factory, source, rows):
+    async with factory() as s:
+        program = (await s.execute(
+            select(AffiliateProgram.id).where(AffiliateProgram.advertiser_id == source._advertiser_id)
+        )).scalar_one()
+        await AffiliateRepository(s).insert_feed_rows([_row(program, *row[:5], **(row[5] if len(row) > 5 else {})) for row in rows])
+        await s.commit()
+
+
+@pytest.mark.asyncio
+async def test_regresion_muchas_fundas_mas_baratas_no_tapan_el_producto(factory):
+    async with _catalog(factory) as source:
+        await _add(factory, source, [
+            *[(f"f{i}", f"Funda iPhone 15 modelo {i}", "Nevox", "Fundas y Protectores de Pantalla", 9.95) for i in range(450)],
+            ("m", 'Apple iPhone 15 6.1" 6GB 128GB', "Apple", "Smartphones", 699),
+        ])
+        result = await source.search("iphone 15")
+    assert (result.status, [o.price for o in result.offers]) == ("ok", [Decimal("699")])
+
+
+@pytest.mark.asyncio
+async def test_regresion_cada_articulo_lleva_su_propia_hora(factory):
+    old = NOW - timedelta(hours=70)
+    async with _catalog(factory) as source:
+        await _add(factory, source, [
+            ("v", 'Apple iPhone 15 6.1" 128GB', "Apple", "Smartphones", 699, {"provider_updated_at": old}),
+        ])
+        result = await source.search("iphone 15")
+    assert [o.updated_at for o in result.offers] == [old]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["ps5", "playstation 5"])
+async def test_la_consola_va_antes_que_veinte_juegos_mas_baratos(factory, query):
+    async with _catalog(factory) as source:
+        await _add(factory, source, [
+            *[(f"j{i}", f"Juego Número {i} PS5", "Sony", "Playstation 5", 20 + i) for i in range(20)],
+            ("c", "Sony PlayStation 5 Slim 1TB", "Sony", "Playstation 5", 549, {"in_stock": False}),
+        ])
+        result = await search_stores(query, source, [source])
+    offers = [offer for _, offer in result.offers]
+    assert (offers[0].title, offers[1].price, len(offers)) == ("Sony PlayStation 5 Slim 1TB", Decimal("20"), 12)
+
+
+@pytest.mark.asyncio
+async def test_como_mucho_dos_consultas_al_catalogo_a_la_vez(factory):
+    open_now = most = 0
+
+    @asynccontextmanager
+    async def counting():
+        nonlocal open_now, most
+        open_now += 1
+        most = max(most, open_now)
+        try:
+            async with factory() as s:
+                yield s
+        finally:
+            open_now -= 1
+
+    async with _catalog(factory) as source:
+        source._open_session = counting
+        results = await asyncio.gather(*(source.search("galaxy s25") for _ in range(10)))
+    assert {r.status for r in results} == {"ok"}
+    assert most == 2
+
+
 # ── Limpieza y clics ────────────────────────────────────────────────────────
 
 @pytest.mark.asyncio
@@ -323,6 +391,14 @@ def test_http_busqueda_y_clic(integration_client, monkeypatch):
             from app.modules.store_search.domain.ports import StoreResult
             return StoreResult("amazon", "Amazon", "ok", NOW, [_found()[1]])
 
+    class Awin(Fixed):
+        key, name = "awin-2", "Otra"
+
+        async def search(self, query):
+            from app.modules.store_search.domain.ports import StoreResult
+            offer = StoreOffer("Sony WH-1000XM5", "https://www.awin1.com/pclick.php?p=9", Decimal("300"), updated_at=OLD)
+            return StoreResult("awin-2", "Otra", "ok", NOW, [offer])
+
     class Broken(Fixed):
         key, name = "awin-1", "Coolmod"
 
@@ -330,14 +406,15 @@ def test_http_busqueda_y_clic(integration_client, monkeypatch):
             raise RuntimeError("caída")
 
     monkeypatch.setattr(stores, "amazon_source", Fixed)
-    monkeypatch.setattr(stores, "other_sources", lambda: [Broken()])
+    monkeypatch.setattr(stores, "other_sources", lambda: [Broken(), Awin()])
     assert integration_client.get("/v1/store-search/status").json() == {"enabled": True}
     assert integration_client.get("/v1/store-search", params={"query": "sony"}).status_code == 405
     headers = {"CF-Connecting-IP": "192.0.2.77"}
     body = integration_client.post("/v1/store-search", json={"query": "Sony WH-1000XM5"}, headers=headers).json()
-    assert body["stores"] == [{"key": "awin-1", "name": "Coolmod", "status": "unavailable", "updated_at": None}]
+    assert body["stores"][0] == {"key": "awin-1", "name": "Coolmod", "status": "unavailable", "updated_at": None}
+    assert datetime.fromisoformat(body["offers"][0]["updated_at"]) == OLD
     offer = body["amazon"]["offers"][0]
-    assert (offer["new_price"], offer["used_price"]) == ("227.00", "186.13")
+    assert (offer["new_price"], offer["used_price"], offer["refurbished"]) == ("227.00", "186.13", False)
 
     click = {"store": "amazon", "url": offer["url"], "token": offer["click_token"]}
     assert integration_client.post("/v1/store-search/click", json=click, headers=headers).status_code == 204

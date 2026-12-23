@@ -1,20 +1,32 @@
 """Catálogos de Awin que ya se descargan cada día (hoy, Coolmod)."""
 
+import asyncio
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
+from app.core.text import normalize
 from app.modules.affiliates.domain.models import MEMBERSHIP_JOINED, NETWORK_AWIN, AffiliateProgram
 from app.modules.affiliates.domain.offers import is_network_tracking_url
 from app.modules.affiliates.infrastructure.repository import AffiliateRepository
 from app.modules.deal_autopilot.domain.rules import is_accessory
-from app.modules.deals.domain.text_search import correctable_words, suggest_corrections, term_patterns
+from app.modules.deals.domain.text_search import correctable_words, suggest_corrections
 from app.modules.store_search.domain import ports
-from app.modules.store_search.domain.matching import Article, matching_articles
+from app.modules.store_search.domain.matching import (
+    CONSOLE_MIN_PRICE,
+    Article,
+    is_console,
+    matching_articles,
+    names_console,
+    search_terms,
+)
 from app.modules.store_search.domain.ports import StoreOffer, StoreResult
 
 MAX_OFFERS = 12
-_MAX_CANDIDATES = 200
+_ROWS_PER_READ = 200
+# Consultas a la vez por proceso: el resto de la web comparte las conexiones.
+_MAX_CONCURRENT = 2
 # Awin publica el catálogo una vez al día: con más de tres sin renovarse, el precio ya no vale.
 MAX_CATALOG_AGE = timedelta(hours=72)
 # El catálogo no dice «móvil» en el título: la pista está en su categoría.
@@ -37,9 +49,10 @@ class AwinCatalogSource:
         self._advertiser_id = advertiser_id
         self._open_session = open_session
         self._clock = clock
+        self._slots = asyncio.Semaphore(_MAX_CONCURRENT)
 
     async def search(self, query: str) -> StoreResult:
-        async with self._open_session() as session:
+        async with self._slots, self._open_session() as session:
             repo = AffiliateRepository(session)
             program = await repo.program_by_advertiser(NETWORK_AWIN, self._advertiser_id)
             if program is None or not program.enabled or program.membership_status != MEMBERSHIP_JOINED:
@@ -56,15 +69,35 @@ class AwinCatalogSource:
         self, repo: AffiliateRepository, program: AffiliateProgram, query: str, updated_after: datetime
     ) -> list[StoreOffer]:
         async def find(corrections: dict[str, list[str]] | None = None) -> list[StoreOffer]:
-            rows = await repo.search_feed(
-                program, term_patterns(query, corrections), updated_after=updated_after, limit=_MAX_CANDIDATES
-            )
-            articles = [Article(r.title, r.brand or "", r.category or "") for r in rows]
-            accepted = set(map(id, matching_articles(query, articles, corrections)))
-            return [
-                _offer(row) for row, article in zip(rows, articles)
-                if id(article) in accepted and is_network_tracking_url(row.tracking_url)
-            ][:MAX_OFFERS]
+            consoles = []
+            if names_console(query):
+                # Por precio, los juegos llenarían la lista antes de llegar a la consola.
+                expensive = await read(corrections, CONSOLE_MIN_PRICE)
+                consoles = [offer for offer in expensive if is_console(offer.title, offer.price)]
+            shown = {offer.url for offer in consoles}
+            rest = [offer for offer in await read(corrections) if offer.url not in shown]
+            return [*consoles, *rest][:MAX_OFFERS]
+
+        async def read(corrections: dict[str, list[str]] | None, min_price: Decimal = Decimal(0)) -> list[StoreOffer]:
+            """Sigue leyendo hasta llenar la lista: lo más barato suelen ser las fundas."""
+            patterns = [pattern for _, pattern in search_terms(normalize(query), corrections)]
+            offers: list[StoreOffer] = []
+            offset = 0
+            while len(offers) < MAX_OFFERS:
+                rows = await repo.search_feed(
+                    program, patterns, updated_after=updated_after, min_price=min_price,
+                    limit=_ROWS_PER_READ, offset=offset,
+                )
+                articles = [Article(r.title, r.brand or "", r.category or "") for r in rows]
+                accepted = set(map(id, matching_articles(query, articles, corrections)))
+                offers += [
+                    _offer(row) for row, article in zip(rows, articles)
+                    if id(article) in accepted and is_network_tracking_url(row.tracking_url)
+                ]
+                if len(rows) < _ROWS_PER_READ:
+                    break
+                offset += _ROWS_PER_READ
+            return offers[:MAX_OFFERS]
 
         offers = await find()
         words = correctable_words(query)
@@ -87,4 +120,5 @@ def _offer(row) -> StoreOffer:
         price=row.price,
         in_stock=row.in_stock,
         refurbished=(row.condition or "").lower() not in ("", "new"),
+        updated_at=row.provider_updated_at,
     )

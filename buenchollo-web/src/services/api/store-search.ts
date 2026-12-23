@@ -8,6 +8,8 @@ export interface AmazonOffer {
   click_token: string;
   new_price: string | null;
   used_price: string | null;
+  /** `new_price` es entonces el precio reacondicionado. */
+  refurbished: boolean;
   image_url: string | null;
 }
 
