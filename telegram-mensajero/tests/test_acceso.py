@@ -36,7 +36,7 @@ def git(repo, *args):
 FAKE_TOOL = """
 import os, pathlib, sys
 out = pathlib.Path(os.environ["SALIDA"])
-out.write_text("%s|" + os.environ["MENSAJERO_COMMIT"] + "|" + str(pathlib.Path(__file__).parent))
+out.write_text("%s|" + os.environ["MENSAJERO_COMMIT"] + "|" + str(pathlib.Path(__file__).parent), encoding="utf-8")
 sys.exit(int(os.environ.get("CODIGO", "0")))
 """
 
@@ -75,7 +75,7 @@ def launch(tmp_path, repo, commit, **env):
 def test_runs_the_reviewed_commit_and_deletes_the_copy(tmp_path, published, code):
     repo, commit = published
     returncode, out, temp = launch(tmp_path, repo, commit, CODIGO=str(code))
-    version, seen, where = (tmp_path / "salida.txt").read_text().split("|")
+    version, seen, where = (tmp_path / "salida.txt").read_text(encoding="utf-8").split("|")
     assert (version, seen) == ("revisado", commit), out
     assert where.startswith(str(temp)) and returncode == code
     assert not list(temp.iterdir())
