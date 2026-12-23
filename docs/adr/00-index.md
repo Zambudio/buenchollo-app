@@ -197,7 +197,7 @@
 <tr>
   <td><a href="ADR-031-mensajero-telegram.md">031</a></td>
   <td>✉️ Publicar en el canal principal con la cuenta del dueño (iconos animados)</td>
-  <td>✅ Aceptado, sin instalar</td>
+  <td>✅ Aceptado</td>
   <td>2026-12-23</td>
 </tr>
 <tr>
