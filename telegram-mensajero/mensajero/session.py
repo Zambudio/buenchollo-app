@@ -1,16 +1,19 @@
-"""Archivo de sesión (da acceso a la cuenta) y cliente de Telegram."""
+"""Carpeta privada del usuario (sesión, claves, progreso e informe) y cliente de Telegram."""
 
 import csv
+import json
 import logging
 import os
 import subprocess
 from pathlib import Path
+from typing import Any
 
 from telethon import TelegramClient
 
-from mensajero.terminal import UserError, env_or_ask
+from mensajero.terminal import UserError
 
 DEFAULT_SESSION = Path.home() / ".buenchollo-mensajero" / "mensajero.session"
+KEYS_FILE, STATE_FILE, REPORT_FILE = OWN_FILES = ("claves.json", "estado.json", "informe.txt")
 
 
 def session_path() -> Path:
@@ -29,20 +32,21 @@ def protect_folder(path: Path) -> None:
     una compartida con otras cosas las dejaría inaccesibles."""
     folder = path.parent
     folder.mkdir(parents=True, exist_ok=True)
-    if any(not item.name.startswith(path.name) for item in folder.iterdir()):
+    items = list(folder.iterdir())
+    if any(not item.name.startswith((path.name, *OWN_FILES)) for item in items):
         raise UserError("La carpeta de la sesión contiene otros archivos. Usa una carpeta solo para ella.")
     try:
         if os.name == "nt":
-            _restrict_windows(folder, path)
+            _restrict_windows(folder, items)
         else:
             folder.chmod(0o700)
-            if path.exists():
-                path.chmod(0o600)
+            for item in items:
+                item.chmod(0o600)
     except (OSError, subprocess.SubprocessError):
         raise UserError("No se han podido restringir los permisos de la carpeta de la sesión.") from None
 
 
-def _restrict_windows(folder: Path, path: Path) -> None:
+def _restrict_windows(folder: Path, items: list[Path]) -> None:
     system = Path(os.environ["SystemRoot"]) / "System32"
     who = subprocess.run(
         [system / "whoami.exe", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, check=True, timeout=30
@@ -53,33 +57,47 @@ def _restrict_windows(folder: Path, path: Path) -> None:
         subprocess.run([system / "icacls.exe", *args], capture_output=True, check=True, timeout=30)
 
     # `/inheritance:r` solo quita lo heredado: `/reset` borra antes los permisos
-    # dados a mano a otros usuarios, también en el archivo.
+    # dados a mano a otros usuarios, también en los archivos.
     icacls(folder, "/reset")
-    if path.exists():
-        icacls(path, "/reset")
+    for item in items:
+        icacls(item, "/reset")
     icacls(folder, "/inheritance:r", "/grant:r", f"*{sid}:(OI)(CI)F")
 
 
-def build_client(path: Path) -> TelegramClient:
-    api_id = env_or_ask("TELEGRAM_API_ID", "api_id")
-    if not api_id.isdecimal():
-        raise UserError("El api_id tiene que ser un número.")
-    api_hash = env_or_ask("TELEGRAM_API_HASH", "api_hash")
+def write_private(path: Path, data: dict[str, Any] | str) -> None:
+    """Escritura completa o ninguna: cerrar la ventana a medias no estropea lo guardado."""
+    text = data if isinstance(data, str) else json.dumps(data)
+    temporary = path.with_name(f"{path.name}.tmp")
+    temporary.touch(mode=0o600)
+    temporary.write_text(text, encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def read_private(path: Path) -> dict[str, Any]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def build_client(path: Path, api_id: int, api_hash: str, *, login: bool) -> TelegramClient:
     # Los avisos de Telethon no salen por pantalla.
     silent = logging.getLogger("mensajero.telethon")
     silent.addHandler(logging.NullHandler())
     silent.propagate = False
     client = TelegramClient(
         str(path),
-        int(api_id),
+        api_id,
         api_hash,
         # Sin reintentos propios: un envío dudoso no se repite y las esperas las decide quien llama.
         request_retries=0,
         flood_sleep_threshold=0,
         auto_reconnect=False,
         raise_last_call_error=True,
+        # Solo al iniciar sesión, para saber cuándo se escanea el QR. Después,
         # Telegram no nos manda los mensajes nuevos de los demás chats.
-        receive_updates=False,
+        receive_updates=login,
         # Nombre con el que aparece en Ajustes > Dispositivos.
         device_model="BuenCholloTech mensajero",
         base_logger=silent,

@@ -1,6 +1,6 @@
 # Mensajero de Telegram con iconos animados
 
-Fecha: 2026-12-22. Estado: **fase 1 construida** (inicio de sesión y prueba); el servicio de la fase 2 está solo
+Fecha: 2026-12-22. Estado: **fase 1 construida** (un doble clic: autorizar la cuenta y prueba); el servicio de la fase 2 está solo
 diseñado y depende del resultado de la prueba. Guía: [`MENSAJERO-TELEGRAM.md`](../../guides/MENSAJERO-TELEGRAM.md).
 
 ## Problema
@@ -42,17 +42,25 @@ Carpeta propia, `telegram-mensajero/`, separada de la API: la sesión y su libre
 en Codeberg con cambios en diciembre) y ya se usa en otro proyecto de la casa. Pyrogram no publica desde 2023; Kurigram, su
 fork activo, sería el recambio. Aviso: el repositorio de Telethon en GitHub está archivado; el vigente es el de Codeberg.
 
+**Recorrido**: un acceso directo pide las claves de aplicación, inicia sesión con un código QR, crea un canal privado de prueba,
+publica un mensaje con los iconos de los posts reales, lo pasa de las dos formas, lee el resultado y deja un informe sin datos personales.
+
+**Claves de aplicación**: `my.telegram.org` es la única vía que [documenta Telegram](https://core.telegram.org/api/obtaining_api_id), con una
+aplicación por número de teléfono. Las que vienen en el código de sus aplicaciones están limitadas y sus
+[condiciones](https://core.telegram.org/api/terms) exigen unas propias. Solo se evita sin sesión personal, con la alternativa de Fragment.
+
 | Riesgo | Decisión |
 |---|---|
 | La sesión da acceso a toda la cuenta | Fuera de cualquier repositorio, en carpeta dedicada con permisos solo para el usuario; si no se pueden restringir, no se inicia sesión |
-| El código podría tocar otros chats | `Gateway` revisa cada petición de la prueba contra una lista cerrada: leer del origen, escribir en el destino, releer lo creado |
-| Hacen falta los chats sin recorrer la lista | Se resuelven con su enlace de invitación (`messages.checkChatInvite`) o @nombre; nunca se entra en un chat |
-| Escribir en el canal principal | Se rechaza por nombre y, además, cualquier destino con nombre público |
-| Llegan mensajes de otros chats | `receive_updates=False`; no se guardan nombres ni teléfonos en la sesión |
-| Reintentos ciegos | Telethon repite por defecto; aquí, `request_retries=0` y sin esperas automáticas. Un `FloodWait` o un límite de la cuenta detienen la prueba. Única repetición: pedir el código otra vez si Telegram remite a otro centro de datos |
-| Decir que no se ve el remitente cuando sí | El destino tiene que ser un canal, no un grupo. Solo es «no» en un canal y sin ningún rastro de autor; lo dudoso es «no se sabe» y no cuenta como válido |
-| Dependencias en un proceso con acceso a la cuenta | Todas fijadas con hash en `requirements.txt` (generado desde `requirements.in`) |
-| Falso positivo | En Mensajes guardados cualquier cuenta puede usar custom emoji: la herramienta avisa y pide repetir en un canal privado |
+| Código modificable por otros en `Z:` | El acceso directo está en el PC y ejecuta una copia temporal del commit revisado: git comprueba el contenido por su hash |
+| Dependencias en un proceso con acceso a la cuenta | Todas fijadas con hash, también la que compila `pyaes` (`requirements-build.txt`) |
+| El código podría tocar otros chats | `Gateway` revisa cada petición de la prueba contra una lista cerrada: crear su canal, escribir en él y releer lo creado |
+| Escribir en el canal principal o en el de admin | El destino tiene que ser un canal propio, privado y con el título de prueba; se comprueba también al reanudar |
+| Crear dos canales | Se anota antes de pedirlo. Si no llega la respuesta, se busca por su nombre exacto; si no aparece, se crea y el informe avisa de que puede haber otro vacío |
+| Llegan mensajes de otros chats | Avisos activos solo durante el inicio de sesión, porque Telegram anuncia así que se ha escaneado el QR |
+| Reintentos ciegos | Telethon repite por defecto; aquí, `request_retries=0` y sin esperas automáticas. Un `FloodWait`, un límite o un envío dudoso detienen la prueba. Si el dueño la reabre, solo se repite el paso sin confirmar: como mucho, un mensaje de más en su canal de prueba |
+| Decir que no se ve el remitente cuando sí | Solo es «no» en un canal y sin ningún rastro de autor; lo dudoso es «no se sabe» y no cuenta como válido |
+| Cuenta sin Premium | Se comprueba antes de crear nada; se dice y se para |
 
 La prueba decide entre dos métodos. Si sirven los dos, **se prefiere el reenvío** (`drop_author`): es una sola petición, no
 reconstruye nada y es lo más parecido al gesto manual.
@@ -170,9 +178,10 @@ contra programación y base de datos del servicio vacía. En todos, como mucho u
 
 ## Sin comprobar hasta la prueba real
 
-- Si `drop_author` conserva los custom emoji, el formato, los enlaces y la foto. La documentación de
+- El inicio de sesión con QR y la creación del canal con la cuenta real.
+- Si `drop_author` y la copia conservan los custom emoji, el formato y los enlaces, y si alguno muestra remitente. La documentación de
   [`messages.forwardMessages`](https://core.telegram.org/method/messages.forwardMessages) no lo dice.
-- Si la copia los conserva, y si alguno de los dos métodos muestra remitente en un canal.
-- Que el inicio de sesión y la lectura del chat de admin por enlace de invitación funcionan con la cuenta real.
+
+La prueba tampoco cubre, y queda para la fase 2: mensajes **con foto** y mensajes que vienen **del chat de admin**, publicados por el bot.
 
 Con el resultado se escribe el ADR y se construye la fase 2, o se descarta.

@@ -2,3 +2,5 @@
 # Al cambiar esto, regenerar requirements.txt:
 #   pip-compile --generate-hashes --strip-extras requirements.in
 telethon==1.46.0
+# Código QR en la consola, sin dependencias.
+segno==1.6.6

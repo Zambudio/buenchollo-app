@@ -4,152 +4,174 @@ import pytest
 from telethon import TelegramClient, errors, utils
 from telethon.sessions import MemorySession
 from telethon.tl import types
-from telethon.tl.functions import channels, messages
+from telethon.tl.functions import channels, contacts, messages, users
 
 from mensajero import gateway as gateway_module
-from mensajero.gateway import AccountLimited, Forbidden, Gateway, Rejected, UnknownDelivery, WaitRequired
-from mensajero.terminal import UserError
-from tests.fakes import SOURCE_ID, SOURCE_LINK, TEST_ID, TEST_LINK, FakeTelegram, channel, post
+from mensajero.gateway import (
+    CHANNEL_TITLE, AccountLimited, Forbidden, Gateway, Rejected, UnknownDelivery, WaitRequired,
+)
+from tests.fakes import ADMIN_ID, MAIN_ID, TEST_ID, FakeTelegram, admin_chat, channel, main_channel, post
+
+ICON = types.MessageEntityCustomEmoji(0, 2, 11)
 
 
-async def opened(telegram, target=TEST_LINK):
+async def opened(telegram):
     gateway = Gateway(telegram)
-    await gateway.open_source(SOURCE_LINK)
-    await gateway.open_target(target)
-    return gateway
+    await gateway.create_channel()
+    return gateway, await gateway.publish("🍄 hola", [ICON])
 
 
-def test_forward_hides_author_and_goes_to_test_channel():
+def test_creates_a_private_channel_without_inviting_anyone():
+    telegram = FakeTelegram()
+    assert asyncio.run(Gateway(telegram).create_channel()) == (TEST_ID, TEST_ID * 7)
+    request, = telegram.calls
+    assert request.title == CHANNEL_TITLE
+    assert request.broadcast and not request.megagroup and not request.forum
+
+
+def test_forward_hides_author_and_stays_in_the_test_channel():
     telegram = FakeTelegram()
 
     async def go():
-        gateway = await opened(telegram)
-        return await gateway.forward(await gateway.read_source(5))
-
-    assert asyncio.run(go()) == 900
-    request, = telegram.writes
-    assert request.drop_author is True
-    assert request.from_peer.channel_id == SOURCE_ID and request.to_peer.channel_id == TEST_ID
-
-
-def test_copy_reuses_entities_and_photo():
-    telegram = FakeTelegram()
-
-    async def go():
-        gateway = await opened(telegram, None)
-        await gateway.copy(await gateway.read_source(5))
+        gateway, original = await opened(telegram)
+        await gateway.forward(original)
 
     asyncio.run(go())
-    request, = telegram.writes
-    assert isinstance(request.peer, types.InputPeerSelf)
-    assert request.entities == post().entities
-    assert request.media.id.id == post().media.photo.id
+    request = telegram.writes[-1]
+    assert request.drop_author is True
+    assert request.from_peer.channel_id == request.to_peer.channel_id == TEST_ID
+
+
+def test_copy_reuses_entities():
+    telegram = FakeTelegram()
+
+    async def go():
+        gateway, original = await opened(telegram)
+        await gateway.copy(await gateway.read(original))
+
+    asyncio.run(go())
+    request = telegram.writes[-1]
+    assert request.entities == [ICON] and request.peer.channel_id == TEST_ID
+
+
+def test_copy_reuses_the_photo():
+    telegram = FakeTelegram()
+
+    async def go():
+        gateway, _ = await opened(telegram)
+        await gateway.copy(post())
+
+    asyncio.run(go())
+    assert telegram.writes[-1].media.id.id == post().media.photo.id
 
 
 def test_copy_of_unsupported_media_is_not_sent():
-    telegram = FakeTelegram(post(media=types.MessageMediaDice(1, "🎲")))
+    telegram = FakeTelegram()
 
     async def go():
-        gateway = await opened(telegram)
-        await gateway.copy(await gateway.read_source(5))
+        gateway, _ = await opened(telegram)
+        await gateway.copy(post(media=types.MessageMediaDice(1, "🎲")))
 
     with pytest.raises(Rejected):
+        asyncio.run(go())
+    assert len(telegram.writes) == 1
+
+
+def test_known_channel_is_reopened():
+    telegram = FakeTelegram()
+    telegram.channels[TEST_ID] = channel()
+
+    async def go():
+        gateway = Gateway(telegram)
+        assert await gateway.reopen_channel(TEST_ID, TEST_ID * 7, [])
+        await gateway.publish("hola", [])
+
+    asyncio.run(go())
+    assert telegram.writes[0].peer.channel_id == TEST_ID
+
+
+NOT_OURS = [
+    admin_chat(), main_channel(),
+    channel(username="ahora_publico"),
+    channel(usernames=[types.Username("BuenCholloTech", active=True)]),
+    channel(title="Otro canal mío"),
+    channel(creator=False),
+    channel(broadcast=False, megagroup=True), channel(broadcast=False), channel(monoforum=True),
+    channel(gigagroup=True), channel(access_hash=None),
+]
+
+
+@pytest.mark.parametrize("chat", NOT_OURS)
+def test_any_other_chat_is_never_opened(chat):
+    telegram = FakeTelegram()
+    telegram.channels[chat.id] = chat
+
+    async def go():
+        gateway = Gateway(telegram)
+        assert not await gateway.reopen_channel(chat.id, 1, [])
+        assert await gateway.find_channel() is None
+        await gateway.publish("hola", [])
+
+    with pytest.raises(Forbidden):
         asyncio.run(go())
     assert not telegram.writes
 
 
-@pytest.mark.parametrize("reference", ["@buenchollotech", "https://t.me/BuenCholloTech", "t.me/+principal"])
-def test_main_channel_is_never_a_target(reference):
+@pytest.mark.parametrize("error", [errors.ChannelInvalidError(None), errors.ChannelPrivateError(None)])
+def test_deleted_channel_is_not_reopened(error):
     telegram = FakeTelegram()
-    telegram.public["BuenCholloTech"] = telegram.chats["principal"] = telegram.public["buenchollotech"]
-    with pytest.raises(UserError, match="canal principal"):
-        asyncio.run(opened(telegram, reference))
+    telegram.fail[channels.GetChannelsRequest] = error
+    assert asyncio.run(Gateway(telegram).reopen_channel(TEST_ID, 1, [])) is False
 
 
-def test_main_channel_is_detected_by_secondary_username():
+def test_a_reopening_failure_is_not_taken_for_a_deleted_channel():
     telegram = FakeTelegram()
-    telegram.chats["prueba"] = channel(300, usernames=[types.Username("BuenCholloTech", active=True)])
-    with pytest.raises(UserError, match="canal principal"):
-        asyncio.run(opened(telegram))
+    telegram.fail[channels.GetChannelsRequest] = errors.FloodWaitError(None, 9)
+    with pytest.raises(WaitRequired):
+        asyncio.run(Gateway(telegram).reopen_channel(TEST_ID, 1, []))
 
 
-def test_public_channel_and_source_are_not_valid_targets():
+def test_search_only_asks_for_the_test_channel():
     telegram = FakeTelegram()
-    telegram.public["otro"] = channel(400, "otro")
-    with pytest.raises(UserError, match="privado"):
-        asyncio.run(opened(telegram, "@otro"))
-    with pytest.raises(UserError, match="origen"):
-        asyncio.run(opened(telegram, SOURCE_LINK))
+    telegram.channels = {c.id: c for c in (admin_chat(), main_channel(), channel())}
+    assert asyncio.run(Gateway(telegram).find_channel()) == (TEST_ID, TEST_ID * 7)
+    request, = telegram.calls
+    assert request.q == CHANNEL_TITLE
 
 
-@pytest.mark.parametrize("flags", [
-    {"broadcast": False, "megagroup": True},
-    {"broadcast": False, "gigagroup": True},
-    {"broadcast": True, "megagroup": True},
-    {"broadcast": True, "monoforum": True},
-    {"broadcast": False},
-])
-def test_only_a_channel_is_a_valid_target(flags):
-    telegram = FakeTelegram()
-    telegram.chats["prueba"] = channel(TEST_ID, **flags)
-    with pytest.raises(UserError, match="no un grupo"):
-        asyncio.run(opened(telegram))
-
-
-def test_source_can_be_a_group():
-    telegram = FakeTelegram()
-    telegram.chats["origen"] = channel(SOURCE_ID, broadcast=False, megagroup=True)
-    asyncio.run(opened(telegram))
-
-
-def test_link_must_belong_to_the_source():
-    telegram = FakeTelegram()
-    telegram.chats["origen"] = channel(SOURCE_ID, "admin_chat")
-
-    async def go():
-        gateway = await opened(telegram)
-        for chat in (None, str(SOURCE_ID), "admin_chat", "ADMIN_chat"):
-            gateway.require_source(chat)
-        for chat in (str(TEST_ID), "buenchollotech", "1"):
-            with pytest.raises(UserError, match="otro chat"):
-                gateway.require_source(chat)
-
-    asyncio.run(go())
-
-
-def test_never_joins_a_chat():
-    telegram = FakeTelegram()
-    telegram.chats["prueba"] = types.ChatInvite("Chat", types.PhotoEmpty(1), 3, 0)
-    with pytest.raises(UserError, match="Entra primero"):
-        asyncio.run(opened(telegram))
-
-
-@pytest.mark.parametrize("reference", ["-1001234567890", "https://t.me/c/123/4", "", "hola"])
-def test_other_references_are_rejected_without_asking_telegram(reference):
-    telegram = FakeTelegram()
-    with pytest.raises(UserError):
-        asyncio.run(Gateway(telegram).open_source(reference))
-    assert not telegram.calls
+OTHER = types.InputPeerChannel(ADMIN_ID, 1)
+MAIN = types.InputPeerChannel(MAIN_ID, 1)
+TEST = types.InputPeerChannel(TEST_ID, 1)
 
 
 @pytest.mark.parametrize("request_", [
     messages.GetDialogsRequest(None, 0, types.InputPeerEmpty(), 10, 0),
-    messages.GetHistoryRequest(types.InputPeerSelf(), 0, None, 0, 10, 0, 0, 0),
+    messages.GetHistoryRequest(TEST, 0, None, 0, 10, 0, 0, 0),
     messages.GetMessagesRequest([types.InputMessageID(5)]),
     channels.GetMessagesRequest(types.InputChannel(TEST_ID, 1), [types.InputMessageID(5)]),
-    channels.GetMessagesRequest(types.InputChannel(999, 1), [types.InputMessageID(5)]),
-    messages.SendMessageRequest(types.InputPeerChannel(300, 1), "hola"),
+    channels.GetMessagesRequest(types.InputChannel(ADMIN_ID, 1), [types.InputMessageID(900)]),
+    messages.SendMessageRequest(MAIN, "hola"),
+    messages.SendMessageRequest(OTHER, "hola"),
     messages.SendMessageRequest(types.InputPeerUser(1, 1), "hola"),
     messages.SendMessageRequest(types.InputPeerSelf(), "hola"),
-    messages.ForwardMessagesRequest(types.InputPeerChannel(999, 1), [1], types.InputPeerChannel(TEST_ID, 1)),
-    messages.ForwardMessagesRequest(types.InputPeerChannel(SOURCE_ID, 1), [1], types.InputPeerChannel(300, 1)),
+    messages.SendMediaRequest(MAIN, types.InputMediaEmpty(), "hola"),
+    messages.ForwardMessagesRequest(OTHER, [900], TEST),
+    messages.ForwardMessagesRequest(TEST, [900], MAIN),
+    messages.ForwardMessagesRequest(TEST, [5], TEST),
     messages.DeleteMessagesRequest([1]),
+    messages.CheckChatInviteRequest("x"),
+    channels.InviteToChannelRequest(types.InputChannel(TEST_ID, 1), []),
+    channels.DeleteChannelRequest(types.InputChannel(TEST_ID, 1)),
+    channels.CreateChannelRequest(CHANNEL_TITLE, "", broadcast=True),
+    contacts.SearchRequest("otra cosa", 10),
+    contacts.ResolveUsernameRequest("buenchollotech"),
+    users.GetUsersRequest([types.InputUser(1, 1)]),
 ])
 def test_anything_outside_the_allowed_list_is_blocked(request_):
     telegram = FakeTelegram()
 
     async def go():
-        gateway = await opened(telegram)
+        gateway, _ = await opened(telegram)
         telegram.calls.clear()
         await gateway._call(request_)
 
@@ -158,18 +180,15 @@ def test_anything_outside_the_allowed_list_is_blocked(request_):
     assert not telegram.calls
 
 
-def test_chats_cannot_be_changed_once_set():
-    async def go():
-        gateway = await opened(FakeTelegram())
-        with pytest.raises(Forbidden):
-            await gateway.open_target(None)
-        with pytest.raises(Forbidden):
-            await gateway.open_source(TEST_LINK)
-
-    asyncio.run(go())
+@pytest.mark.parametrize("options", [{"title": "Otro", "broadcast": True}, {"title": CHANNEL_TITLE, "megagroup": True}])
+def test_only_the_test_channel_can_be_created(options):
+    telegram = FakeTelegram()
+    with pytest.raises(Forbidden):
+        asyncio.run(Gateway(telegram)._call(channels.CreateChannelRequest(about="", **options)))
+    assert not telegram.calls
 
 
-@pytest.mark.parametrize("error, expected", [
+FAILURES = [
     (errors.FloodWaitError(None, 42), WaitRequired),
     (errors.SlowModeWaitError(None, 42), WaitRequired),
     (errors.PeerFloodError(None), AccountLimited),
@@ -184,18 +203,30 @@ def test_chats_cannot_be_changed_once_set():
     (errors.RandomIdDuplicateError(None), UnknownDelivery),
     (ConnectionError(), UnknownDelivery),
     (OSError(), UnknownDelivery),
-])
+]
+
+
+@pytest.mark.parametrize("error, expected", FAILURES)
 def test_failed_send_is_classified_and_never_repeated(error, expected):
     telegram = FakeTelegram()
     telegram.fail[messages.ForwardMessagesRequest] = error
 
     async def go():
-        gateway = await opened(telegram)
-        await gateway.forward(await gateway.read_source(5))
+        gateway, original = await opened(telegram)
+        await gateway.forward(original)
 
     with pytest.raises(expected):
         asyncio.run(go())
-    assert len(telegram.writes) == 1
+    assert len(telegram.of(messages.ForwardMessagesRequest)) == 1
+
+
+@pytest.mark.parametrize("error, expected", FAILURES)
+def test_failed_channel_creation_is_classified_and_never_repeated(error, expected):
+    telegram = FakeTelegram()
+    telegram.fail[channels.CreateChannelRequest] = error
+    with pytest.raises(expected):
+        asyncio.run(Gateway(telegram).create_channel())
+    assert len(telegram.calls) == 1
 
 
 def test_send_without_answer_is_unknown(monkeypatch):
@@ -208,11 +239,31 @@ def test_send_without_answer_is_unknown(monkeypatch):
         return await telegram(request)
 
     async def go():
-        gateway = await opened(invoke)
-        await gateway.forward(await gateway.read_source(5))
+        gateway, original = await opened(invoke)
+        await gateway.forward(original)
 
     with pytest.raises(UnknownDelivery):
         asyncio.run(go())
+
+
+def test_missing_message_reads_as_none():
+    telegram = FakeTelegram()
+
+    async def go():
+        gateway, original = await opened(telegram)
+        telegram.sent.clear()
+        return await gateway.read(original)
+
+    assert asyncio.run(go()) is None
+
+
+@pytest.mark.parametrize("mime, expected", [
+    ("application/x-tgsticker", 2), ("video/webm", 2), ("image/webp", 0),
+])
+def test_counts_which_icons_are_animated(mime, expected):
+    telegram = FakeTelegram()
+    telegram.mime = mime
+    assert asyncio.run(Gateway(telegram).count_animated([1, 2])) == expected
 
 
 def test_requests_are_valid_for_the_real_client():
@@ -222,12 +273,13 @@ def test_requests_are_valid_for_the_real_client():
 
     async def go():
         client = TelegramClient(MemorySession(), 1, "x")
-        for target in (TEST_LINK, None):
-            gateway = await opened(telegram, target)
-            original = await gateway.read_source(5)
-            await gateway.is_premium()
-            await gateway.read_result(await gateway.forward(original))
-            await gateway.read_result(await gateway.copy(original))
+        gateway, original = await opened(telegram)
+        await gateway.is_premium()
+        await gateway.count_animated([1])
+        await gateway.forward(original)
+        await gateway.copy(await gateway.read(original))
+        await Gateway(telegram).find_channel()
+        await Gateway(telegram).reopen_channel(TEST_ID, 1, [])
         for request in telegram.calls:
             await request.resolve(client, utils)
             assert bytes(request)

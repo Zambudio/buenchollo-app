@@ -1,0 +1,53 @@
+@echo off
+rem Descarga el commit revisado a una carpeta temporal de este usuario, lo ejecuta y borra la copia.
+rem Generado por crear_acceso.py. No ejecuta nada de la unidad de red.
+setlocal EnableExtensions DisableDelayedExpansion
+title Mensajero de Telegram
+set "MENSAJERO_COMMIT=__COMMIT__"
+set "REPO=__REPO__"
+set "DIR=%TEMP%\__TEMP_NAME__"
+set "NoDefaultCurrentDirectoryInExePath=1"
+set "GIT_TERMINAL_PROMPT=0"
+set "STARTED="
+set "RC=1"
+rem El archivo .lock queda ocupado mientras la ventana esta abierta.
+8>&2 2>nul ( 9>"%DIR%.lock" ( call :main 2>&8 ) )
+if not defined STARTED echo Ya esta abierta en otra ventana. Usa esa.
+echo.
+pause
+exit /b %RC%
+
+:main
+set "STARTED=1"
+echo Preparando la herramienta. Tarda menos de un minuto...
+call :clean || goto :failed
+set "TOOL=%DIR%\codigo\telegram-mensajero"
+set "PY=%DIR%\python\Scripts\python.exe"
+mkdir "%DIR%" || goto :failed
+git init -q "%DIR%\codigo" || goto :failed
+git -C "%DIR%\codigo" fetch -q --depth 1 "%REPO%" %MENSAJERO_COMMIT% || goto :failed
+git -C "%DIR%\codigo" checkout -q %MENSAJERO_COMMIT% -- telegram-mensajero || goto :failed
+py -3 -I -c "import sys; sys.exit(sys.version_info < (3, 11))" || goto :failed
+py -3 -I -m venv "%DIR%\python" || goto :failed
+call :pip --only-binary :all: -r "%TOOL%\requirements-build.txt" || goto :failed
+call :pip --no-build-isolation -r "%TOOL%\requirements.txt" || goto :failed
+echo.
+"%PY%" -I "%TOOL%\iniciar.py"
+set "RC=%ERRORLEVEL%"
+call :clean || echo No se ha podido borrar la copia temporal: %DIR%
+exit /b
+
+:failed
+echo.
+echo No se ha podido preparar la herramienta. Revisa la conexion a internet y vuelve a hacer doble clic.
+call :clean
+exit /b
+
+:pip
+"%PY%" -I -m pip --isolated --disable-pip-version-check install -q --require-hashes %*
+exit /b
+
+:clean
+if exist "%DIR%" rmdir /s /q "%DIR%"
+if exist "%DIR%" exit /b 1
+exit /b 0

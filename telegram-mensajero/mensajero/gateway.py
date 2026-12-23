@@ -1,11 +1,10 @@
-"""Única puerta a la cuenta: lee del chat de origen y escribe en los destinos
-permitidos. Cualquier otra petición a Telegram se rechaza antes de salir."""
+"""Única puerta a la cuenta: solo crea, lee y escribe en su propio canal privado
+de prueba. Cualquier otra petición a Telegram se rechaza antes de salir."""
 
 import asyncio
-import re
 import secrets
-from collections.abc import Awaitable, Callable
-from typing import Any
+from collections.abc import Awaitable, Callable, Iterable
+from typing import Any, NoReturn
 
 from telethon import errors
 from telethon.tl import types
@@ -14,16 +13,13 @@ from telethon.tl.functions import channels, contacts, messages, users
 from mensajero.terminal import UserError
 
 REQUEST_TIMEOUT_SECONDS = 30
-MAIN_CHANNEL = "buenchollotech"
-
-_INVITE = re.compile(r"(?:https?://)?t\.me/(?:\+|joinchat/)([\w-]+)/?")
-_USERNAME = re.compile(r"(?:@|(?:https?://)?t\.me/)([A-Za-z]\w{3,31})/?")
+CHANNEL_TITLE = "Prueba de iconos BuenCholloTech"
+CHANNEL_ABOUT = "Canal privado de prueba. Se puede borrar."
+ANIMATED = ("application/x-tgsticker", "video/webm")
 
 _ACCOUNT_ERRORS = (
     errors.PeerFloodError, errors.UserRestrictedError, errors.FloodError, errors.UnauthorizedError, errors.AuthKeyError,
 )
-
-Peer = types.InputPeerSelf | types.InputPeerChannel
 
 
 class Forbidden(Exception):
@@ -48,80 +44,60 @@ class UnknownDelivery(Exception):
     """No se sabe si el mensaje llegó: no se puede repetir."""
 
 
-def _key(peer: Any) -> tuple[str, int]:
-    if isinstance(peer, types.InputPeerSelf):
-        return ("self", 0)
-    if isinstance(peer, (types.InputPeerChannel, types.InputChannel)):
-        return ("channel", peer.channel_id)
-    raise Forbidden("Tipo de chat no permitido")
-
-
-def _usernames(chat: types.Channel) -> set[str]:
-    names = {chat.username, *(u.username for u in chat.usernames or [])}
-    return {name.lower() for name in names if name}
+def _is_ours(chat: Any) -> bool:
+    """¿Es el canal que crea esta herramienta? El principal tiene nombre público y
+    el de admin es un grupo: ninguno puede pasar, diga lo que diga lo guardado."""
+    return (
+        isinstance(chat, types.Channel) and chat.title == CHANNEL_TITLE and bool(chat.creator)
+        and bool(chat.broadcast) and not (chat.megagroup or chat.gigagroup or chat.monoforum)
+        and not chat.username and not chat.usernames and chat.access_hash is not None
+    )
 
 
 class Gateway:
     def __init__(self, invoke: Callable[[Any], Awaitable[Any]]) -> None:
         self._invoke = invoke
-        self._source: types.InputPeerChannel | None = None
-        self._source_names: set[str] = set()
-        self._target: Peer | None = None
-        # Mensajes creados aquí: los únicos que se leen fuera del origen.
+        self._channel: types.InputPeerChannel | None = None
+        # Mensajes creados aquí: los únicos que se leen o se reenvían.
         self._own_ids: set[int] = set()
 
-    # ── Chats permitidos ──────────────────────────────────────────────────────
+    # ── Canal de prueba ───────────────────────────────────────────────────────
 
-    async def open_source(self, reference: str) -> None:
-        if self._source is not None:
-            raise Forbidden("El origen ya está fijado")
-        chat = await self._resolve(reference)
-        self._source = types.InputPeerChannel(chat.id, chat.access_hash)
-        self._source_names = {str(chat.id), *_usernames(chat)}
+    async def create_channel(self) -> tuple[int, int]:
+        result = await self._write(channels.CreateChannelRequest(CHANNEL_TITLE, CHANNEL_ABOUT, broadcast=True))
+        return self._open(getattr(result, "chats", [])) or _unknown("respuesta sin canal")
 
-    def require_source(self, chat: str | None) -> None:
-        """`chat`: el que figura en el enlace de un mensaje (None si solo se dio
-        el número). En otro chat, ese número sería un mensaje distinto."""
-        if chat is not None and chat.lower() not in self._source_names:
-            raise UserError("El enlace del mensaje es de otro chat, no del chat de origen.")
+    async def find_channel(self) -> tuple[int, int] | None:
+        """Busca por su nombre exacto un canal ya creado; el resto se descarta sin mirarlo."""
+        found = await self._call(contacts.SearchRequest(CHANNEL_TITLE, limit=10))
+        return self._open(found.chats)
 
-    async def open_target(self, reference: str | None) -> None:
-        """Mensajes guardados (None) o un canal privado de prueba. Un chat con
-        nombre público se rechaza: así el canal principal no puede ser destino
-        ni siquiera a través de un enlace de invitación."""
-        if self._target is not None:
-            raise Forbidden("El destino ya está fijado")
-        if reference is None:
-            self._target = types.InputPeerSelf()
-            return
-        chat = await self._resolve(reference)
-        names = _usernames(chat)
-        if MAIN_CHANNEL in names:
-            raise UserError("Ese es el canal principal: la prueba nunca escribe en él.")
-        if names:
-            raise UserError("El destino de prueba tiene que ser un canal privado, sin nombre público.")
-        # En un grupo se vería quién lo envía: el resultado no valdría para un canal.
-        if not chat.broadcast or chat.megagroup or chat.gigagroup or chat.monoforum:
-            raise UserError("El destino de prueba tiene que ser un canal, no un grupo.")
-        if self._source is not None and chat.id == self._source.channel_id:
-            raise UserError("El destino de prueba no puede ser el chat de origen.")
-        self._target = types.InputPeerChannel(chat.id, chat.access_hash)
+    async def reopen_channel(self, channel_id: int, access_hash: int, own_ids: Iterable[int]) -> bool:
+        """False si ya no existe o ha dejado de ser el canal de prueba."""
+        try:
+            found = await self._timed_checked(
+                channels.GetChannelsRequest([types.InputChannel(channel_id, access_hash)])
+            )
+        except (errors.ChannelInvalidError, errors.ChannelPrivateError):
+            return False
+        except errors.RPCError as exc:
+            _raise_failed_read(exc)
+        if self._open(found.chats) is None:
+            return False
+        self._own_ids.update(own_ids)
+        return True
 
-    async def _resolve(self, reference: str) -> types.Channel:
-        reference = reference.strip()
-        if match := _INVITE.fullmatch(reference):
-            invite = await self._call(messages.CheckChatInviteRequest(match.group(1)))
-            if not isinstance(invite, types.ChatInviteAlready):
-                raise UserError("Tu cuenta no está en ese chat. Entra primero desde Telegram.")
-            chat = invite.chat
-        elif match := _USERNAME.fullmatch(reference):
-            found = await self._call(contacts.ResolveUsernameRequest(match.group(1)))
-            chat = found.chats[0] if found.chats else None
-        else:
-            raise UserError("Indica el chat con su enlace de invitación (https://t.me/+...) o su @nombre.")
-        if not isinstance(chat, types.Channel) or chat.access_hash is None:
-            raise UserError("Solo se admiten canales y supergrupos.")
-        return chat
+    def _open(self, chats: Iterable[Any]) -> tuple[int, int] | None:
+        chat = next(filter(_is_ours, chats), None)
+        if chat is None:
+            return None
+        self._channel = types.InputPeerChannel(chat.id, chat.access_hash)
+        return chat.id, chat.access_hash
+
+    def _target(self) -> types.InputPeerChannel:
+        if self._channel is None:
+            raise Forbidden("No hay canal de prueba")
+        return self._channel
 
     # ── Lectura ───────────────────────────────────────────────────────────────
 
@@ -129,30 +105,31 @@ class Gateway:
         me = await self._call(users.GetUsersRequest([types.InputUserSelf()]))
         return bool(me and me[0].premium)
 
-    async def read_source(self, message_id: int) -> types.Message:
-        return await self._read(self._source, message_id)
+    async def count_animated(self, icon_ids: list[int]) -> int:
+        found = await self._call(messages.GetCustomEmojiDocumentsRequest(icon_ids))
+        return sum(getattr(document, "mime_type", None) in ANIMATED for document in found)
 
-    async def read_result(self, message_id: int) -> types.Message:
-        return await self._read(self._target, message_id)
-
-    async def _read(self, peer: Peer | None, message_id: int) -> types.Message:
-        wanted = [types.InputMessageID(message_id)]
-        if isinstance(peer, types.InputPeerChannel):
-            request = channels.GetMessagesRequest(types.InputChannel(peer.channel_id, peer.access_hash), wanted)
-        else:
-            request = messages.GetMessagesRequest(wanted)
-        found = (await self._call(request)).messages
-        if not found or not isinstance(found[0], types.Message):
-            raise UserError("Ese mensaje no existe o no se puede leer.")
-        return found[0]
+    async def read(self, message_id: int) -> types.Message | None:
+        """None si ya no existe."""
+        peer = self._target()
+        found = (await self._call(channels.GetMessagesRequest(
+            types.InputChannel(peer.channel_id, peer.access_hash), [types.InputMessageID(message_id)]
+        ))).messages
+        return found[0] if found and isinstance(found[0], types.Message) else None
 
     # ── Envío ─────────────────────────────────────────────────────────────────
 
-    async def forward(self, message: types.Message) -> int:
+    async def publish(self, text: str, entities: list[Any]) -> int:
+        random_id = secrets.randbits(62) + 1
+        return await self._send(messages.SendMessageRequest(
+            self._target(), text, entities=entities, random_id=random_id, silent=True, no_webpage=True,
+        ), random_id)
+
+    async def forward(self, message_id: int) -> int:
         """Reenvío sin citar al autor original."""
         random_id = secrets.randbits(62) + 1
         return await self._send(messages.ForwardMessagesRequest(
-            from_peer=self._source, id=[message.id], to_peer=self._target,
+            from_peer=self._target(), id=[message_id], to_peer=self._target(),
             random_id=[random_id], drop_author=True, silent=True,
         ), random_id)
 
@@ -161,7 +138,7 @@ class Gateway:
         Los botones no se pueden copiar: Telegram solo se los permite a los bots."""
         random_id = secrets.randbits(62) + 1
         common = {
-            "peer": self._target, "message": message.message, "entities": message.entities,
+            "peer": self._target(), "message": message.message, "entities": message.entities,
             "random_id": random_id, "silent": True, "invert_media": message.invert_media,
         }
         media = message.media
@@ -175,32 +152,33 @@ class Gateway:
         return await self._send(request, random_id)
 
     async def _send(self, request: Any, random_id: int) -> int:
-        self._check(request)
-        try:
-            result = await self._timed(request)
-        except errors.RPCError as exc:
-            _raise_if_wait(exc)
-            if isinstance(exc, _ACCOUNT_ERRORS):
-                raise AccountLimited(type(exc).__name__) from None
-            # 4xx es un rechazo; con un 5xx Telegram pudo procesarlo antes de fallar.
-            if 400 <= abs(exc.code or 0) < 500:
-                raise Rejected(type(exc).__name__) from None
-            raise UnknownDelivery(type(exc).__name__) from None
-        except Exception as exc:
-            raise UnknownDelivery(type(exc).__name__) from None
-        message_id = _sent_id(result, random_id)
-        if message_id is None:
-            raise UnknownDelivery("respuesta sin identificador")
+        message_id = _sent_id(await self._write(request), random_id) or _unknown("respuesta sin identificador")
         self._own_ids.add(message_id)
         return message_id
 
-    async def _call(self, request: Any) -> Any:
+    async def _write(self, request: Any) -> Any:
         self._check(request)
         try:
             return await self._timed(request)
         except errors.RPCError as exc:
-            _raise_if_wait(exc)
-            raise UserError(f"Telegram ha rechazado la consulta ({type(exc).__name__}).") from None
+            _raise_if_stopped(exc)
+            # 4xx es un rechazo; con un 5xx Telegram pudo procesarlo antes de fallar.
+            if 400 <= abs(exc.code or 0) < 500:
+                raise Rejected(type(exc).__name__) from None
+            _unknown(type(exc).__name__)
+        except Exception as exc:
+            _unknown(type(exc).__name__)
+
+    async def _call(self, request: Any) -> Any:
+        try:
+            return await self._timed_checked(request)
+        except errors.RPCError as exc:
+            _raise_failed_read(exc)
+
+    async def _timed_checked(self, request: Any) -> Any:
+        self._check(request)
+        try:
+            return await self._timed(request)
         except (OSError, TimeoutError):
             raise UserError("No hay conexión con Telegram.") from None
 
@@ -209,40 +187,58 @@ class Gateway:
 
     def _check(self, request: Any) -> None:
         match request:
-            case messages.CheckChatInviteRequest() | contacts.ResolveUsernameRequest():
-                allowed = True
             case users.GetUsersRequest():
                 allowed = all(isinstance(user, types.InputUserSelf) for user in request.id)
-            case messages.ForwardMessagesRequest():
-                allowed = self._is_source(request.from_peer) and self._is_target(request.to_peer)
-            case messages.SendMediaRequest() | messages.SendMessageRequest():
-                allowed = self._is_target(request.peer)
-            case channels.GetMessagesRequest():
-                allowed = self._is_source(request.channel) or (
-                    self._is_target(request.channel) and self._are_own(request.id)
+            case messages.GetCustomEmojiDocumentsRequest():
+                allowed = True
+            case channels.CreateChannelRequest():
+                allowed = (
+                    self._channel is None and request.title == CHANNEL_TITLE
+                    and bool(request.broadcast) and not (request.megagroup or request.forum)
                 )
-            case messages.GetMessagesRequest():
-                # Sin canal, el identificador puede ser de cualquier chat privado.
-                allowed = self._are_own(request.id)
+            case contacts.SearchRequest():
+                allowed = self._channel is None and request.q == CHANNEL_TITLE
+            case channels.GetChannelsRequest():
+                allowed = self._channel is None and len(request.id) == 1
+            case messages.ForwardMessagesRequest():
+                allowed = (
+                    self._is_channel(request.from_peer) and self._is_channel(request.to_peer)
+                    and self._own_ids.issuperset(request.id)
+                )
+            case messages.SendMediaRequest() | messages.SendMessageRequest():
+                allowed = self._is_channel(request.peer)
+            case channels.GetMessagesRequest():
+                allowed = self._is_channel(request.channel) and all(
+                    isinstance(i, types.InputMessageID) and i.id in self._own_ids for i in request.id
+                )
             case _:
                 allowed = False
         if not allowed:
             raise Forbidden(type(request).__name__)
 
-    def _is_source(self, peer: Any) -> bool:
-        return self._source is not None and _key(peer) == _key(self._source)
-
-    def _is_target(self, peer: Any) -> bool:
-        return self._target is not None and _key(peer) == _key(self._target)
-
-    def _are_own(self, ids: list[Any]) -> bool:
-        return all(isinstance(i, types.InputMessageID) and i.id in self._own_ids for i in ids)
+    def _is_channel(self, peer: Any) -> bool:
+        return (
+            self._channel is not None and isinstance(peer, (types.InputPeerChannel, types.InputChannel))
+            and peer.channel_id == self._channel.channel_id
+        )
 
 
-def _raise_if_wait(exc: errors.RPCError) -> None:
+def _unknown(reason: str) -> NoReturn:
+    raise UnknownDelivery(reason) from None
+
+
+def _raise_if_stopped(exc: errors.RPCError) -> None:
+    """Esperas y límites de la cuenta: hay que parar del todo."""
     seconds = getattr(exc, "seconds", None)
     if seconds is not None:
         raise WaitRequired(seconds) from None
+    if isinstance(exc, _ACCOUNT_ERRORS):
+        raise AccountLimited(type(exc).__name__) from None
+
+
+def _raise_failed_read(exc: errors.RPCError) -> NoReturn:
+    _raise_if_stopped(exc)
+    raise UserError(f"Telegram ha rechazado la consulta ({type(exc).__name__}).") from None
 
 
 def _sent_id(result: Any, random_id: int) -> int | None:

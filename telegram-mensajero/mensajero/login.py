@@ -1,92 +1,93 @@
-"""Inicio de sesión: lo ejecuta el dueño en su terminal, una sola vez.
-
-    python -m mensajero.login"""
+"""Inicio de sesión con código QR: basta con escanearlo desde el móvil."""
 
 import asyncio
-import sys
+import datetime
+import os
 from collections.abc import Callable
 from typing import Any
 
+import segno
 from telethon import errors
+from telethon.tl import types
+from telethon.tl.functions import auth
 
-from mensajero.session import build_client, protect_folder, session_path
 from mensajero.terminal import UserError, ask_hidden
 
-MAX_ATTEMPTS = 3
+MAX_QR_CODES = 20  # unos diez minutos
+MAX_PASSWORD_ATTEMPTS = 3
+
+_BLACK, _WHITE = "0;0;0", "255;255;255"
 
 
-async def log_in(client: Any, ask: Callable[[str], str] = ask_hidden) -> bool:
-    """False si ya había una sesión iniciada."""
-    if await client.is_user_authorized():
-        return False
-    phone = ask("Teléfono con prefijo, por ejemplo +34...")
-    await request_code(client, phone)
-    print("Telegram te ha enviado un código a la aplicación.")
+def qr_text(url: str) -> str:
+    """Dos filas por línea y colores propios: se lee igual con la ventana clara u oscura."""
+    rows = [list(row) for row in segno.make(url, error="l", micro=False).matrix_iter(border=2)]
+    if len(rows) % 2:
+        rows.append([0] * len(rows[0]))
+    return "\n".join(
+        "".join(
+            f"\x1b[38;2;{_BLACK if top else _WHITE}m\x1b[48;2;{_BLACK if bottom else _WHITE}m▀"
+            for top, bottom in zip(rows[i], rows[i + 1])
+        ) + "\x1b[0m"
+        for i in range(0, len(rows), 2)
+    )
+
+
+def show_qr(url: str) -> None:
+    os.system("")  # activa los colores en la consola de Windows
+    print(f"\x1b[2J\x1b[H{qr_text(url)}\n")
+    print("En el móvil: Telegram > Ajustes > Dispositivos > Vincular dispositivo, y escanea este código.")
+    print("Se renueva solo cuando caduca. Si no cabe, agranda la ventana.", flush=True)
+
+
+async def log_in(client: Any, show: Callable[[str], None] = show_qr, ask: Callable[[str], str] = ask_hidden) -> None:
     try:
-        await _attempts(
-            lambda: client.sign_in(phone=phone, code=ask("Código")), errors.PhoneCodeInvalidError, "Código incorrecto."
-        )
+        await _scan(client, show)
     except errors.SessionPasswordNeededError:
-        await _attempts(
-            lambda: client.sign_in(password=ask("Contraseña de verificación en dos pasos")),
-            errors.PasswordHashInvalidError, "Contraseña incorrecta.",
-        )
-    return True
+        await _password(client, ask)
 
 
-async def request_code(client: Any, phone: str) -> None:
-    """Si la cuenta es de otro centro de datos, Telegram rechaza la petición y
-    Telethon se cambia a él, pero sin reintentos propios no la repite."""
-    try:
-        await client.send_code_request(phone)
-    except (errors.PhoneMigrateError, errors.NetworkMigrateError):
-        await client.send_code_request(phone)
-
-
-async def _attempts(step: Callable[[], Any], wrong: type[Exception], message: str) -> None:
-    for _ in range(MAX_ATTEMPTS):
-        try:
-            await step()
+async def _scan(client: Any, show: Callable[[str], None]) -> None:
+    qr = await client.qr_login()
+    for remaining in reversed(range(MAX_QR_CODES)):
+        # Si se escanea justo entre dos códigos, Telegram contesta ya con el resultado.
+        if not isinstance(qr._resp, types.auth.LoginToken):
+            await _finish(client, qr._resp)
             return
-        except wrong:
-            print(message)
-    raise UserError("Demasiados intentos. Vuelve a empezar dentro de un rato.")
+        show(qr.url)
+        try:
+            await qr.wait(_seconds_left(qr.expires))
+            return
+        except asyncio.TimeoutError:
+            if remaining:
+                await qr.recreate()
+    raise UserError("Nadie ha escaneado el código. Vuelve a hacer doble clic cuando tengas el móvil a mano.")
 
 
-async def run() -> None:
-    path = session_path()
-    protect_folder(path)
-    client = build_client(path)
-    try:
-        await client.connect()
-        created = await log_in(client)
-    finally:
-        await client.disconnect()
-    protect_folder(path)
-    print("Sesión iniciada." if created else "Ya había una sesión iniciada; no hace falta repetirlo.")
-    print(f"Archivo: {path}")
-    print("Ese archivo da acceso a tu cuenta: no lo copies ni lo compartas.")
+async def _finish(client: Any, answer: Any) -> None:
+    if isinstance(answer, types.auth.LoginTokenMigrateTo):
+        await client._switch_dc(answer.dc_id)
+        answer = await client(auth.ImportLoginTokenRequest(answer.token))
+    if not isinstance(answer, types.auth.LoginTokenSuccess):
+        raise UserError("Telegram no ha completado el inicio de sesión. Vuelve a hacer doble clic.")
 
 
-def main() -> int:
-    try:
-        asyncio.run(run())
-        return 0
-    except UserError as exc:
-        print(exc)
-    except errors.RPCError as exc:
-        seconds = getattr(exc, "seconds", None)
-        if seconds is not None:
-            print(f"Telegram pide esperar {seconds} segundos. No lo intentes antes.")
-        else:
-            print(f"Telegram ha rechazado el inicio de sesión ({type(exc).__name__}).")
-    except KeyboardInterrupt:
-        print("\nCancelado.")
-    except Exception as exc:
-        # Solo el tipo: el texto de un error podría llevar datos de la cuenta.
-        print(f"No se ha podido iniciar sesión ({type(exc).__name__}).")
-    return 1
+def _seconds_left(expires: datetime.datetime) -> float:
+    left = (expires - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
+    # Con el reloj del PC mal, lo habitual son 30 segundos.
+    return left if 5 <= left <= 60 else 25
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+async def _password(client: Any, ask: Callable[[str], str]) -> None:
+    print("\nTu cuenta tiene contraseña de verificación en dos pasos.")
+    for _ in range(MAX_PASSWORD_ATTEMPTS):
+        # En otro hilo: así la conexión no se cae mientras se escribe.
+        password = await asyncio.to_thread(ask, "Contraseña")
+        try:
+            if password:
+                await client.sign_in(password=password)
+                return
+        except errors.PasswordHashInvalidError:
+            pass
+        print("Contraseña incorrecta.")
+    raise UserError("Demasiados intentos con la contraseña. Vuelve a hacer doble clic dentro de un rato.")

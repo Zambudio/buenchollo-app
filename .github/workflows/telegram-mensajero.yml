@@ -20,7 +20,7 @@ concurrency:
 jobs:
   tests:
     name: Tests (${{ matrix.os }})
-    # Windows es donde lo usa el dueño: ahí se comprueban los permisos de la sesión.
+    # Windows es donde lo usa el dueño: ahí se comprueban los permisos y el archivo de doble clic.
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
@@ -41,7 +41,8 @@ jobs:
 
       - name: Install dependencies
         run: |
-          pip install --require-hashes -r requirements.txt
+          pip install --require-hashes --only-binary :all: -r requirements-build.txt
+          pip install --require-hashes --no-build-isolation -r requirements.txt
           pip install -r requirements-dev.txt pip-audit
 
       - name: Ruff
@@ -51,4 +52,4 @@ jobs:
         run: pytest -q
 
       - name: pip-audit
-        run: pip-audit -r requirements.txt --strict
+        run: pip-audit -r requirements.txt -r requirements-build.txt --strict
