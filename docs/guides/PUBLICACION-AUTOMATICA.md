@@ -35,6 +35,9 @@ Procedimiento general: [`08-deployment.md`](../project/08-deployment.md). Lo par
    $DOCKER exec buenchollo-api alembic current   # 20261222120000 (head)
    $DOCKER restart buenchollo-scheduler
    ```
+   La migración espera como mucho 3 s a que se liberen las tablas. Si algo las tiene ocupadas, falla sin cambiar nada
+   (`lock timeout` en el log) y el contenedor se reinicia y lo repite solo. Si se repite más de un minuto, buscar qué las
+   ocupa (una copia de la BD en curso o una transacción abierta en el editor SQL) y cerrarlo.
 
 ### Comprobar con el modo apagado
 
@@ -55,7 +58,7 @@ Procedimiento general: [`08-deployment.md`](../project/08-deployment.md). Lo par
 4. Con el visto bueno del dueño, pulsar **En marcha** y confirmar.
 
 Los dos primeros días conviene mirar en el panel los publicados, la cola, las llamadas a Amazon y qué limita la cantidad.
-Y aparte, los errores de cada red, los 429 de Chollorreria y la transferencia de Supabase (TD-74).
+Y aparte, los errores de cada red, los 429 de Amazon y la transferencia de Supabase (TD-74).
 
 ## Pausar
 
@@ -81,10 +84,27 @@ Instagram sí termina de salir.
 ## Volver atrás
 
 1. **Apagado** en el panel y esperar 5 min.
-2. Comprobar que no queda ninguna automática pendiente. **Si queda alguna, el código anterior la publicaría**:
+2. Comprobar que no queda nada a medias. **El código anterior publicaría las automáticas pendientes y repetiría lo que se
+   quedó a mitad de envío**, también lo manual. Las cinco cuentas deben dar 0:
    ```sql
-   select count(*) from scheduled_deals where origin = 'auto' and status = 'programado';
+   select 'automáticas pendientes' as que, count(*) from scheduled_deals where origin = 'auto' and status = 'programado'
+   union all
+   select 'Telegram a medias', count(*) from scheduled_deals where status = 'programado' and claimed_at is not null
+   union all
+   select 'Facebook a medias', count(*) from facebook_posts where status = 'pending' and sending_at is not null
+   union all
+   select 'Instagram a medias', count(*) from instagram_posts where status = 'pending' and sending_at is not null
+   union all
+   select 'WhatsApp a medias', count(*) from whatsapp_posts where status = 'pending' and sending_at is not null;
    ```
+   Si alguna no da 0, **no cambiar el código todavía**:
+   - Dejar el scheduler en marcha 15 min y repetir la consulta: él libera las automáticas y cierra lo que quedó a medias.
+     Lo que no pueda confirmar lo da por publicado, no lo repite, y avisa en Admin si era manual.
+   - Si el scheduler no puede funcionar, pararlo y mirar cada caso en el canal o en la red. Lo que **sí salió**, o si hay
+     duda, se marca a mano: `status = 'publicado'` en `scheduled_deals` (y se activa el chollo en el panel), o
+     `status = 'published'` en la cola de esa red. Lo que **seguro que no salió** se deja como está: el código anterior lo
+     enviará. Las automáticas pendientes se cancelan: `status = 'cancelado_stock'`.
+   - Instagram puede tardar más de 15 min si no contesta. Vale la misma regla.
 3. Elegir una:
    - **Conservar la migración** (recomendado): revertir en `main` el código **menos**
      `alembic/versions/20261222120000_deal_autopilot.py`, actualizar el share y reiniciar API y scheduler. El código

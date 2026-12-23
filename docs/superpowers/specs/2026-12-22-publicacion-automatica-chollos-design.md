@@ -15,7 +15,7 @@ En este documento **[V]** es un dato comprobado (código, API o consulta de solo
 | Tema | Queda así |
 |---|---|
 | Enlace | `👉 Ver en Amazon` con la URL dentro, como Chollorreria, siempre con nuestro tag. WhatsApp, Facebook e Instagram, como hoy. Solo en lo automático |
-| Descuento | **Mínimo 20 %** (15 % si el precio anterior es ≥300 €) y **máximo 50 %**, este último incluido. Sustituye a § 5.5, puntos 3-5 |
+| Descuento | **Mínimo 20 %** (15 % si el precio anterior es ≥300 €) y **máximo 50 %**, los dos incluidos y comparados sin redondear: 50,04 % y 19,95 % se descartan. Sustituye a § 5.5, puntos 3-5 |
 | Calidad | Lista de marcas revisada y editable en el panel, con destacadas (`*`) que puntúan más. Sustituye a § 5.5, punto 7 |
 | Ritmo | **15, 30 o 60 min.** 15 con ≥16 listos de ≥4 familias; 30 con ≥8 de ≥2; si no, 60. Para volver a subir hace falta un 25 % más. Los filtros no se relajan nunca |
 | Lo manual | Sigue igual y va a Admin. Cierra § 11 |
@@ -26,13 +26,23 @@ En este documento **[V]** es un dato comprobado (código, API o consulta de solo
 1. **Filtros medidos**: se guarda cuántos productos descarta cada filtro y cuántos caen solo por ese. Se ve en el panel.
 2. **Colas de redes con `sending_at`**: tras una caída a mitad de envío, WhatsApp, Facebook e Instagram tampoco repiten.
 3. **Envío sin confirmar** (caída entre enviar y anotar): se da por publicado y no se reenvía. Si era manual, llega un aviso a Admin.
-4. **Lo automático solo sale con la tarjeta de precio**: el envío con foto original puede duplicarse si Telegram tarda.
+4. **Lo automático solo sale con la tarjeta de precio**; sin tarjeta, vuelve a la cola.
 5. Editar a mano una programación automática la convierte en manual. Si ya se está enviando, la API responde 409.
 6. Una automática con más de 15 min de retraso vuelve a la cola.
 7. El precio anterior se comprueba también al publicar, no solo el actual.
 8. Pulsar «Prueba» otra vez pide otra tanda de 10.
 9. Un título sin traducir (francés, italiano o alemán) se descarta. Salió en la muestra real.
 10. Si la IA no da una categoría válida se usa la de la búsqueda, en vez de descartar.
+
+### Lo que cambió con la revisión independiente (2026-12-23)
+
+1. **Una automática no toca la ficha que reutiliza hasta que el envío sale.** Lo que va a cambiar se guarda en `scheduled_deals.auto_data`, junto con la programación anterior, que se recupera si la automática no sale o se borra desde el calendario. Sustituye a «recupera su estado anterior» (§ 5.7).
+2. **La tarjeta se genera antes de reservar el envío**: una caída ahí se recupera sola. Tras la reserva solo queda hablar con Telegram. Instagram pregunta por el contenedor antes de darlo por publicado.
+3. **El vendedor se compara justo antes de publicar** y, si cambió, el candidato se descarta. La API de Amazon no dice quién envía el producto, así que no se detecta que el mismo vendedor deje de usar la logística de Amazon.
+4. **El aviso de parada** no cuenta las horas fuera de horario y se olvida del fallo cuando vuelve a funcionar.
+5. **La cola solo se carga cuando toca publicar** o si algo cambió (§ 5.11).
+6. La migración espera 3 s como mucho a tener las tablas; si no, falla limpia y se repite.
+7. **Entrega dudosa en Telegram**: la foto original solo se repite por URL si Telegram rechazó el archivo o es seguro que no le llegó. Vale también para lo manual.
 
 ### Qué cambia para lo manual
 
@@ -53,14 +63,12 @@ Solo en caso de avería: un error pasajero de Amazon se reintenta hasta 30 min e
 | Sin precio | 9 | 1 |
 | Título en otro idioma | 4 | 1 |
 
-El vendedor no aparece porque la búsqueda ya pide solo lo que envía Amazon. 28 candidatos, el mejor de cada búsqueda y como mucho tres por marca:
+El vendedor no aparece porque la búsqueda ya pide solo lo que envía Amazon. 25 candidatos, el mejor de cada búsqueda y como mucho tres por marca:
 
 | Producto | Marca | Precio | Antes | Dto. | Búsqueda |
 |---|---|---|---|---|---|
-| Amazon Echo Show 8 (última generación) | Amazon | 109,99 € | 219,99 € | 50,0 % | altavoz-wifi |
 | roborock Q10 S5+ Set Robot Aspirador y Fregasuelo 2 en 1 10000 Pa | roborock | 249,99 € | 439,99 € | 43,2 % | robot-aspirador |
 | Corsair MP600 Core XT 1TB M.2 PCIe Gen4 NVMe SSD | Corsair | 216,99 € | 389,99 € | 44,4 % | ssd |
-| Logitech G G305 Lightspeed Ratón Gaming Inalámbrico | Logitech G | 29,99 € | 59,99 € | 50,0 % | raton-gaming |
 | Amazon eero 6+ Router | eero | 179,99 € | 329,99 € | 45,5 % | mesh |
 | Corsair HS55 SURROUND Auriculares con Cable para Juegos | Corsair | 39,99 € | 68,99 € | 42,0 % | auriculares-gaming |
 | Logitech G G413 TKL SE Teclado Mecánico Gaming | Logitech G | 37,11 € | 69,99 € | 47,0 % | teclado-mecanico |
@@ -83,8 +91,9 @@ El vendedor no aparece porque la búsqueda ya pide solo lo que envía Amazon. 28
 | JBL Sense Lite, Auriculares Inalámbricos Abiertos True Wireless | JBL | 67,50 € | 99,99 € | 32,5 % | auriculares-deporte |
 | HyperX Quadcast 2 Frost | HyperX | 99,99 € | 149,99 € | 33,3 % | microfono |
 | Belkin BoostCharge Pro Cargador USB C GaN 70W 3 Puertos Kit de Adaptadores | Belkin | 27,99 € | 44,99 € | 37,8 % | cargador |
-| The Crew Motorfest (Nintendo Switch 2) | Ubisoft | 24,99 € | 49,99 € | 50,0 % | nintendo |
 | Thermalright TR Levita Vision 360 UB ARGB White | Thermalright | 133,57 € | 231,90 € | 42,4 % | refrigeracion |
+
+De los 28 originales se han quitado tres que rondaban el 50,0 % y lo pasaban por céntimos: con el límite exacto quedan fuera (por ejemplo, 24,99 € frente a 49,99 € es un 50,01 %). Los totales de arriba son anteriores a ese cambio.
 
 **135 es la reserva de una vuelta, no la oferta diaria.** Cuántos chollos nuevos aparecen al día se sabrá en los primeros días.
 
@@ -97,7 +106,7 @@ El vendedor no aparece porque la búsqueda ya pide solo lo que envía Amazon. 28
 5. Un producto no se repite en 7 días, contando tallas y colores como el mismo. A mano sí se puede repetir. El mismo chollo puede salir también en Chollorreria.
 6. Tres estados: **apagado** (por defecto), **prueba** (solo canal Admin; no cuenta como publicado) y **en marcha**.
 7. Aviso al dueño solo si la publicación se para por un fallo.
-8. La cuota de Amazon se comparte sin dejar corta a Chollorreria.
+8. Lo automático no puede agotar la cuota de Amazon.
 
 ## 2. Cómo funciona hoy
 
@@ -113,7 +122,7 @@ Dueño busca en Amazon → pega el enlace en el panel → autocompletado (Amazon
 |---|---|
 | Destino de lo programado | 714 de 719 publicados fueron al canal Admin [V] |
 | Efecto de publicar en Admin | Ya activa la web y las tres redes (`*_CHANNELS=main,admin`) [V] |
-| Canales | Principal: @BuenCholloTech, 1.553 miembros, el bot puede publicar. Admin: supergrupo con 5 miembros y **nombre de usuario público** [V] |
+| Canales | Principal: @BuenCholloTech; el bot puede publicar. Admin: supergrupo de revisión [V] |
 | Volumen | 8–27 publicaciones al día en los últimos 21 días [V] |
 | Horario manual | En punto y algunas a y media, 8:00–22:30 [V] |
 | Antelación | p10 12 h · p50 57 h · p90 146 h [V] |
@@ -134,10 +143,10 @@ Dueño busca en Amazon → pega el enlace en el panel → autocompletado (Amazon
 
 | Recurso | Dato | Consecuencia |
 |---|---|---|
-| **Amazon Creators API** | Las dos apps usan **la misma credencial** [V]. Chollorreria: ~1.240 búsquedas/día más 60–190 revalidaciones [V]. BuenChollo: ~200/día [C]. Sin 429 en 48 h de logs [V]. [Límite inicial documentado](https://affiliate-program.amazon.com/creatorsapi/docs/en-us/concepts/api-rates): 1 petición/s y 8.640/día; después depende de las ventas. **El límite vigente de la cuenta no se puede consultar.** | Tope propio de 600/día. Total ~2.100/día [C]. Ante un 429, BuenChollo cede. |
+| **Amazon Creators API** | La cuota no es exclusiva de este módulo [V]. Sin 429 en 48 h de logs [V]. [Límite inicial documentado](https://affiliate-program.amazon.com/creatorsapi/docs/en-us/concepts/api-rates): 1 petición/s y 8.640/día; después depende de las ventas. **El límite vigente de la cuenta no se puede consultar.** | Tope propio de 600/día, con margen sobre el límite inicial. Ante un 429, BuenChollo cede. |
 | **Oferta** | Sonda de 28 búsquedas: 264 productos, 153 ASIN distintos, 154 con ≥15 % y 125 con ≥20 % [V]. | Hay oferta para arrancar. Sostener 32–64 al día es **[S]**: se mide en prueba y en los primeros días. |
 | **Tipo de precio anterior** | 77 % de los rebajados traen `LIST_PRICE` (PVP recomendado), más fácil de inflar [V]. | Se le exige más descuento que a los otros tipos. |
-| **Transferencia de Supabase** | La organización superó los 5 GB en diciembre [V]. La gracia acaba el 2027-01-12 y el objetivo es <150 MB/día (TD-74). | Consultas estrechas y pequeñas. Coste añadido ~20 MB/día [C]. |
+| **Transferencia de Supabase** | La organización superó los 5 GB en diciembre [V]. La gracia acaba el 2027-01-12 y el objetivo es <150 MB/día (TD-74). | Consultas estrechas y pequeñas. Coste añadido: § 5.11. |
 | **OpenAI** | `gpt-6-luna`: [0,10 $/M de entrada](https://developers.openai.com/docs/models/gpt-6-luna); 0,50 $/M de salida según terceros. `gpt-4o` se apaga el 2027-01-14 (TD-75). | ~0,001 $ por chollo, ~2 $/mes a 64/día [C, tokens supuestos]. |
 | **rembg / NAS** | ~950 MB en uso; quedaban 904 MB libres de 5,7 GB [V]. | No se usa. La foto de Amazon ya trae fondo blanco; basta recortar el margen. |
 | **WhatsApp** | Baileys no es oficial e incumple las condiciones de WhatsApp. El riesgo de bloqueo es real y **nadie publica una cifra segura**. Hoy: mínimo 20 min entre envíos y 48/día. | Tope diario propio: 30. |
@@ -219,7 +228,6 @@ Una fila por ASIN, que no crece con el tiempo: `asin` PK, `parent_asin`, `title_
 - **Prueba**: primero un mensaje «Modo prueba activado» y después los posts, idénticos a los reales, cada 30 min entre las 8:00 y las 24:00. Máximo 10 por activación. El candidato sigue en `ready` con `tested_at`.
 - Salvaguarda: la prueba se niega a enviar si el canal Admin no está configurado o coincide con el principal.
 - No se permite pasar a prueba ni a marcha si falta canal, autor o clave de OpenAI; el panel dice qué falta.
-- El canal Admin tiene nombre público, así que alguien ajeno podría ver las pruebas.
 
 ### 5.4 Descubrimiento y cuota de Amazon
 
@@ -227,8 +235,8 @@ Una fila por ASIN, que no crece con el tiempo: `asin` PK, `parent_asin`, `title_
 - Minutos 7 y 37, de 7:00 a 23:00: 33 rondas × 12 = **~396 llamadas/día**.
 - Resolver productos padre (GetItems de 10 en 10): ≤10/día. Comprobar en turno y al publicar: ~128/día a 64 chollos. Total ~535; **tope persistido de 600/día**.
 - El descubrimiento solo puede gastar hasta 450, para que nunca falte cuota al publicar.
-- 1,5 s entre llamadas. Un 429 corta la ronda y se espera a la siguiente: no se insiste contra Chollorreria.
-- El tope cubre este módulo; las ~200 llamadas/día actuales van aparte.
+- 1,5 s entre llamadas. Un 429 corta la ronda y se espera a la siguiente: no se insiste.
+- El tope cubre solo este módulo; el resto de llamadas de la aplicación van aparte.
 
 ### 5.5 Filtros
 
@@ -278,7 +286,7 @@ La **puntuación** combina descuento, fiabilidad del precio anterior, distancia 
 
 **Carrera**: `ScheduleService.create/update` y la reserva automática toman el mismo `pg_advisory_xact_lock`. Dentro del bloqueo se repiten las comprobaciones de duplicado y de hueco. Las llamadas a Amazon y a la IA se hacen **antes**, para no retenerlo.
 
-**Automático cancelado** (sin stock, sube >10 % o cae bajo el mínimo): no deja borrador aparcado. Si el chollo era nuevo se borra; si era reutilizado, recupera su estado anterior. No se avisa al dueño.
+**Automático cancelado** (sin stock, sube >10 % o cae bajo el mínimo): no deja borrador aparcado. Si el chollo era nuevo se borra; si era reutilizado, su ficha no se ha tocado y vuelve su programación anterior. No se avisa al dueño.
 
 ### 5.8 Campos de la web
 
@@ -324,7 +332,7 @@ La **puntuación** combina descuento, fiabilidad del precio anterior, distancia 
 
 A 40 al día son ~1.200 fichas más al mes sobre 862 productos actuales. Los chollos automáticos caducados hace >30 días salen de la revisión diaria de precios y no generan avisos de reactivación. TD-41 (la revisión **manual** supera los 100 s de Cloudflare con ~900 productos) llegará antes; la revisión programada no se ve afectada.
 
-Transferencia estimada [C]: turnos y descubrimiento 1–2 MB/día; tarjetas de las colas ~11 MB más; revisión de precios ~5 MB más.
+Transferencia: los turnos gastan **8,6 MB/día** con 135 en cola y 64 publicados, y **2,4 MB/día** con 12 en cola y 12 publicados (medido el 2026-12-23 en local, un día simulado con 420 productos recientes). Aparte y calculado [C]: descubrimiento ~1,4 MB/día, tarjetas de las colas ~11 MB y revisión de precios ~5 MB. En total, **~26 MB/día en el peor caso**.
 
 ## 6. Decisiones menores tomadas
 
@@ -401,7 +409,7 @@ Cada tarea: test que falla → código mínimo → tests del módulo en verde �
 4. Comprobar con el modo **apagado**: `/health`, versión de Alembic, las dos tareas nuevas en el log, cero llamadas nuevas a Amazon y **la siguiente programación manual sale bien**. El bloque A cambia el worker que ya usa el dueño: este es el paso más delicado.
 5. **Prueba**: comprobar que los posts llegan a Admin y que `deals`, `scheduled_deals`, `telegram_publications` y las colas de redes no reciben filas suyas.
 6. El dueño da el visto bueno y pasa a **en marcha**.
-7. Primeras 48 h: publicados al día, motivos de descarte, candidatos listos, llamadas a Amazon, 429 en Chollorreria, transferencia y errores por red.
+7. Primeras 48 h: publicados al día, motivos de descarte, candidatos listos, llamadas a Amazon, 429 de Amazon, transferencia y errores por red.
 
 | Problema | Vuelta atrás |
 |---|---|
@@ -429,13 +437,13 @@ Un reinicio del scheduler puede cortar una pasada del publicador del blog, que a
 | Riesgo | Estado | Mitigación |
 |---|---|---|
 | Bloqueo del WhatsApp no oficial al subir el volumen | Real, sin cifra conocida | Tope de 30/día, intervalo actual, ajustable |
-| Amazon limita la credencial común y afecta a las dos webs | Límite vigente desconocido | Tope de 600, corte por 429, cuota reservada para publicar |
+| Amazon limita la credencial | Límite vigente desconocido | Tope de 600, corte por 429, cuota reservada para publicar |
 | Oferta insuficiente para 32–64 al día con calidad | Sin demostrar | Ritmo de 30 min; no publicar antes que publicar malo; medir |
 | `LIST_PRICE` inflado sin historial los primeros días | Comprobado: 77 % | Mínimo del 20 %, marca conocida, historial creciente |
 | Regresión en la publicación manual | Bloque A toca el worker | Tests de equivalencia y comprobación en el paso 4 |
 | Texto incorrecto de la IA sin revisión humana | Posible | Validación de cifras, solo datos de Amazon, descarte |
 | Exceso de avisos para los seguidores (de ~20 a ~50 al día) | Sin medir | Vigilar bajas del canal; el ritmo es ajustable |
-| Transferencia de Supabase | ~+20 MB/día, calculado | Consultas estrechas; medir a las 24 h |
+| Transferencia de Supabase | Hasta ~+26 MB/día; los turnos, medidos (§ 5.11) | Consultas estrechas; medir a las 24 h |
 
 ## 11. Pregunta para el dueño (no bloquea)
 

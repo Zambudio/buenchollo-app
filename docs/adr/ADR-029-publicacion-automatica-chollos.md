@@ -9,8 +9,8 @@
 ## Contexto
 
 Los chollos se buscan y programan a mano. Se quiere que el sistema los busque, filtre, redacte y publique solo entre las
-8:00 y las 24:00, sin tocar lo que se programa a mano, sin repetir producto en 7 días y sin gastar la cuota de Amazon que
-se comparte con Chollorreria.
+8:00 y las 24:00, sin tocar lo que se programa a mano, sin repetir producto en 7 días y sin agotar la cuota
+de Amazon.
 
 ## Opciones
 
@@ -28,7 +28,10 @@ Opción 3, en el módulo `deal_autopilot`:
 - Publica el worker de siempre: la tarjeta, la web y las redes son el mismo código que usa lo manual.
 - El modo (apagado, prueba o en marcha) vive en la base de datos. Sin fila, o si no se puede leer, es **apagado**.
 - La prueba escribe en el canal Admin sin pasar por el worker ni emitir el evento: no puede llegar a la web ni a las redes.
-- La reserva se confirma **antes** de enviar. Ante una caída se prefiere perder un envío a repetirlo.
+- La tarjeta se prepara primero y la reserva se confirma **antes** de enviar. Ante una caída a mitad de envío se prefiere
+  perder un mensaje a repetirlo; una caída anterior se recupera sola.
+- Una automática guarda aparte lo que va a cambiar (`scheduled_deals.auto_data`): la ficha existente no se toca hasta que el
+  envío sale.
 - Lo manual y lo automático comparten un bloqueo de Postgres al programar. Si chocan, gana lo manual.
 
 ## Consecuencias

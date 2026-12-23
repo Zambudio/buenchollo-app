@@ -1,7 +1,7 @@
 """Búsquedas y comprobaciones en Amazon del publicador automático.
 
-La credencial es la misma que usan Chollorreria y lo manual: aquí hay tope
-diario persistido, espera entre llamadas y retirada inmediata ante un 429."""
+La cuota no es solo de este módulo: aquí hay tope diario persistido, espera
+entre llamadas y retirada inmediata ante un 429."""
 
 import asyncio
 import logging

@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-22** (publicador del blog y auditoría de dependencias: TD-75 y TD-76). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-23** (PR #188, publicación automática de chollos: TD-56 cerrada y TD-75 a falta del `.env`). Anterior: **2026-12-22** (publicador del blog y auditoría de dependencias: TD-75 y TD-76). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -36,7 +36,7 @@
   de gracia y no se repite. Mirar *Usage → Egress* en el panel de la organización unos días
   después de las optimizaciones del 2026-12-13: con los dos proyectos debe quedar por debajo de
   ~150 MB/día (5 GB al mes). Si no, siguiente paso acordado con el propietario: mover la base de
-  datos al NAS. Ver [ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md).
+  datos al NAS. La publicación automática (PR #188) sumará hasta ~26 MB/día cuando se encienda: volver a mirar entonces. Ver [ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md).
 
 ## 🟠 Media — auditoría técnica 2026-11-18 (pendiente)
 
@@ -48,10 +48,6 @@
   (`import_snapshot`, `price_reference_evidence`). La ficha pública ya los marca `noindex`,
   pero la API los sirve a quien adivine el slug. Requiere mover la vista previa de borradores
   del admin a un endpoint de admin antes de filtrar el público.
-- **TD-56 — Reenvío de una publicación programada si falla la BD justo después de enviarla.**
-  AUD-10 confirma cada programación por separado; queda el caso de fallo al guardar el
-  estado final de la misma. Solución completa: marcar «publicando» antes de enviar
-  (patrón *outbox*).
 - **TD-57 — Frontend: bundle inicial de 776 kB y componentes grandes (AUD-17, AUD-18).**
   Analizar el chunk inicial y separar por ruta; extraer hooks y subcomponentes de
   `chollo.$slug.tsx`, `RecommendedAlertsBlock`, `TelegramPanel`, `admin.chollos.tsx` y
@@ -144,8 +140,8 @@
   Cuando haya versión corregida: subir Pillow y quitar `--ignore-vuln`.
 - **TD-75 — `OPENAI_MODEL=gpt-4o` se apaga el 2027-01-14** ([lista de OpenAI](https://developers.openai.com/api/docs/deprecations),
   sustituto `gpt-6-luna`). Lo usa `llm_client.py` como respaldo de los modelos gratuitos (textos de Telegram, fichas de
-  producto) y en las llamadas con `provider="openai"`. No basta con cambiar el `.env`: `gpt-6-luna` rechaza `max_tokens`
-  (pide `max_completion_tokens`; comprobado el 2026-12-22). Hay que adaptar el cliente antes de esa fecha.
+  producto) y en las llamadas con `provider="openai"`. El cliente ya admite `gpt-6-luna`
+  (PR #188). **Falta**, con la PR desplegada: cambiar `OPENAI_MODEL` en el `.env` del NAS antes de esa fecha y recrear API y scheduler.
 
 ## 🟢 Baja — descarte de libros en el publicador del blog (2026-12-22)
 

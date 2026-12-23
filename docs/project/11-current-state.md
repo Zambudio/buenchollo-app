@@ -75,7 +75,7 @@
 
 ### Módulos del backend
 
-`affiliates`, `ai`, `alerts`, `analytics`, `blog`, `blog_autopublish`, `blog_comments`, `catalog`, `categories`, `comments`, `deals`, `emails`, `facebook`, `instagram`, `notifications`, `products`, `scheduled_deals`, `scheduled_tasks`, `stores`, `submissions`, `telegram`, `users` y `whatsapp`.
+`affiliates`, `ai`, `alerts`, `analytics`, `blog`, `blog_autopublish`, `blog_comments`, `catalog`, `categories`, `comments`, `deal_autopilot`, `deals`, `emails`, `facebook`, `instagram`, `notifications`, `products`, `scheduled_deals`, `scheduled_tasks`, `stores`, `submissions`, `telegram`, `users` y `whatsapp`.
 
 Los módulos no se importan entre sí para reaccionar a lo que hace otro: bus de eventos en `app/core/events.py`, suscriptores en `app/core/bootstrap.py` ([ADR-023](../adr/ADR-023-bus-de-eventos-entre-modulos.md)). Los routers de negocio cuelgan de `/v1`; `/health` y `/health/ready` quedan fuera. El frontend solo accede a datos de negocio por la API; las excepciones deliberadas son Supabase Auth y Storage.
 

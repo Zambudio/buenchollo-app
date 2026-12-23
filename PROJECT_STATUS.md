@@ -3,6 +3,20 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Publicación automática de chollos (PR #188, desarrollada; sin fusionar ni desplegar)
+
+- **Qué es**: busca chollos en Amazon, los filtra, redacta el texto con `gpt-6-luna` y los publica en el canal principal, la web y las
+  redes, de 8:00 a 24:00. **Se instala apagada** y se maneja en `/admin/automatico` (apagado, prueba, en marcha). [ADR-029](docs/adr/ADR-029-publicacion-automatica-chollos.md);
+  desplegar, probar y volver atrás: [`PUBLICACION-AUTOMATICA.md`](docs/guides/PUBLICACION-AUTOMATICA.md).
+- **Qué mejora en lo manual**: la reserva se guarda antes de enviar, así que una caída a mitad de envío no repite el mensaje (**cierra
+  TD-56**), y un error pasajero de Amazon se reintenta hasta 30 min.
+- **Telegram**: si no se sabe si la foto llegó, ya no se reenvía por URL ni como texto. Podía salir dos veces.
+- **Revisión independiente**: una automática no cambia una ficha existente hasta que sale; la tarjeta se genera antes de reservar; se
+  vuelve a comparar el vendedor al publicar; sin avisos falsos de parada; la cola solo se lee cuando toca publicar.
+- **IA**: el cliente común ya admite `gpt-6-luna`; falta el cambio de `.env` (TD-75).
+- **Migración** `20261222120000`, solo añade, con `lock_timeout` de 3 s. Sin dependencias nuevas ni cambios de `.env` obligatorios.
+- **Pendiente**: fusionar, desplegar apagada y pasar por el modo prueba. El envío real a Telegram y a las redes no se ha probado.
+
 ## 2026-12-22 · Publicador del blog: la IA caída ya no crea borradores ni enlaza accesorios (PR #178 y #183, desplegado)
 
 - **Causa**: OpenAI apagó `gpt-5-nano` el 2026-12-11 (`HTTP 404 model_not_found`). La cola estaba programada hasta el 21-dic, así que
