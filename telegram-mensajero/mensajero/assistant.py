@@ -10,12 +10,14 @@ from typing import Any
 from telethon import errors
 from telethon.tl.functions import updates
 
-from mensajero import report, trial
+from mensajero import network, report, trial
 from mensajero.gateway import AccountLimited, Gateway, WaitRequired
 from mensajero.keys import ask_keys
 from mensajero.login import log_in
+from mensajero.network import limited
 from mensajero.session import (
-    KEYS_FILE, REPORT_FILE, STATE_FILE, build_client, protect_folder, read_private, session_path, write_private,
+    KEYS_FILE, REPORT_FILE, STATE_FILE, build_client, close_client, protect_folder, read_private, session_path,
+    set_aside, write_private,
 )
 from mensajero.terminal import UserError, require_console
 
@@ -50,7 +52,9 @@ class Assistant:
         self.enter(None)
 
     async def _log_in(self) -> tuple[int, str]:
-        for _ in range(MAX_KEY_ATTEMPTS):
+        rejected_keys = 0
+        renewed = False
+        while rejected_keys < MAX_KEY_ATTEMPTS:
             self.enter(KEYS)
             keys = self._keys()
             self.enter(LOGIN)
@@ -63,8 +67,15 @@ class Assistant:
                 print("\nSesión iniciada.")
                 return keys
             except (errors.ApiIdInvalidError, errors.ApiIdPublishedFloodError):
+                rejected_keys += 1
                 (self.path.parent / KEYS_FILE).unlink(missing_ok=True)
                 print("\nTelegram no acepta esas claves. Hay que copiarlas otra vez.\n")
+            except errors.AuthKeyNotFound:
+                if renewed:
+                    raise
+                renewed = True
+                set_aside(self.path)
+                print("\nTelegram ya no reconoce la sesión guardada. Hay que escanear el código otra vez.\n")
         self.stage = KEYS
         raise UserError("Telegram no acepta las claves copiadas.")
 
@@ -81,15 +92,15 @@ class Assistant:
     async def _client(self, keys: tuple[int, str], *, login: bool) -> AsyncIterator[Any]:
         client = build_client(self.path, *keys, login=login)
         try:
-            await client.connect()
+            await limited(client.connect(), network.CONNECT_SECONDS)
             yield client
         finally:
-            await client.disconnect()
+            await close_client(client)
 
 
 async def _authorized(client: Any) -> bool:
     try:
-        await client(updates.GetStateRequest())
+        await limited(client(updates.GetStateRequest()))
         return True
     except (errors.UnauthorizedError, errors.AuthKeyError):
         return False
@@ -105,11 +116,13 @@ def _explain(exc: BaseException) -> str:
             return str(exc)
         case AccountLimited():
             return f"Telegram ha limitado la cuenta o cerrado la sesión ({exc}). No lo repitas por ahora."
-        case KeyboardInterrupt() | asyncio.CancelledError():
+        case KeyboardInterrupt():
             return "Cancelado. Vuelve a hacer doble clic para seguir."
         case errors.RPCError():
             return f"Telegram ha rechazado la petición ({type(exc).__name__})."
-        case OSError() | TimeoutError():
+        case errors.AuthKeyNotFound():
+            return "Telegram no reconoce la sesión. Vuelve a hacer doble clic dentro de un rato."
+        case OSError() | asyncio.CancelledError() | asyncio.IncompleteReadError():
             return "No hay conexión con Telegram. Revisa internet y vuelve a hacer doble clic."
     return f"Ha fallado algo inesperado ({type(exc).__name__}). Vuelve a hacer doble clic."
 
@@ -124,7 +137,7 @@ def main() -> int:
         asyncio.run(assistant.run())
         print(f"\n{report.summary(assistant.state)}\n\nYa está: no tienes que hacer nada más.")
         code = 0
-    except (Exception, KeyboardInterrupt) as exc:
+    except (Exception, KeyboardInterrupt, asyncio.CancelledError) as exc:
         problem = _explain(exc)
         print(f"\n{problem}")
         if assistant:

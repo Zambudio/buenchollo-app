@@ -20,6 +20,6 @@ def ask_hidden(prompt: str) -> str:
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
         try:
-            return getpass.getpass(f"{prompt} (no se verá al escribir): ").strip()
+            return getpass.getpass(f"{prompt} (no se verá al escribir): ")
         except getpass.GetPassWarning:
             raise UserError("Esta ventana no permite ocultar lo que escribes.") from None

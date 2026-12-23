@@ -1,5 +1,6 @@
 """Carpeta privada del usuario (sesión, claves, progreso e informe) y cliente de Telegram."""
 
+import contextlib
 import csv
 import json
 import logging
@@ -10,6 +11,7 @@ from typing import Any
 
 from telethon import TelegramClient
 
+from mensajero import network
 from mensajero.terminal import UserError
 
 DEFAULT_SESSION = Path.home() / ".buenchollo-mensajero" / "mensajero.session"
@@ -82,10 +84,11 @@ def read_private(path: Path) -> dict[str, Any]:
 
 
 def build_client(path: Path, api_id: int, api_hash: str, *, login: bool) -> TelegramClient:
-    # Los avisos de Telethon no salen por pantalla.
+    # Ni los avisos de Telethon ni las trazas de asyncio salen por pantalla.
     silent = logging.getLogger("mensajero.telethon")
-    silent.addHandler(logging.NullHandler())
-    silent.propagate = False
+    for logger in (silent, logging.getLogger("asyncio")):
+        logger.addHandler(logging.NullHandler())
+        logger.propagate = False
     client = TelegramClient(
         str(path),
         api_id,
@@ -105,3 +108,16 @@ def build_client(path: Path, api_id: int, api_hash: str, *, login: bool) -> Tele
     # Sin copia local de nombres, usuarios ni teléfonos.
     client.session.save_entities = False
     return client
+
+
+async def close_client(client: Any) -> None:
+    """Nunca falla: lo que importa ya ha pasado. La sesión se cierra siempre, para poder apartarla."""
+    with contextlib.suppress(Exception):
+        await network.limited(client.disconnect(), network.CLOSE_SECONDS)
+    with contextlib.suppress(Exception):
+        client.session.close()
+
+
+def set_aside(path: Path) -> None:
+    """Conserva una sesión que Telegram ya no reconoce: a veces es temporal."""
+    os.replace(path, path.with_name(f"{path.name}.invalida"))

@@ -51,6 +51,7 @@ class FakeTelegram:
         self.calls = []
         self.premium = premium
         self.channels = {}  # los que existen en la cuenta
+        self.members = {}   # canal → miembros, si no está solo el dueño
         self.next_channel = TEST_ID
         self.sent = {}
         self.fail = {}      # tipo de petición → excepción (antes de hacer nada)
@@ -94,6 +95,10 @@ class FakeTelegram:
                 chat = self.channels.get(request.id[0].channel_id)
                 gone = types.ChannelForbidden(request.id[0].channel_id, 1, "x")
                 return types.messages.Chats([chat or gone])
+            case channels.GetParticipantsRequest():
+                count = self.members.get(request.channel.channel_id, 1)
+                people = [types.ChannelParticipant(OWNER_ID + n, None) for n in range(min(count, request.limit))]
+                return types.channels.ChannelParticipants(count, people, [], [])
             case channels.GetMessagesRequest():
                 wanted = request.id[0].id
                 return types.messages.Messages(

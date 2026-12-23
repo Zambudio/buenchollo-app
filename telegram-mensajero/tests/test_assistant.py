@@ -1,6 +1,7 @@
 """Recorrido completo con Telegram simulado: lo que hace el doble clic."""
 
 import re
+import types as python_types
 
 import pytest
 from telethon import errors
@@ -37,6 +38,7 @@ class Account(FakeTelegram):
 class Client:
     def __init__(self, account):
         self.account = account
+        self.session = python_types.SimpleNamespace(close=lambda: None)
 
     async def connect(self):
         if self.account.connect_error:
@@ -198,6 +200,35 @@ def test_owner_is_told_if_a_second_empty_channel_is_possible(account):
     assert "otro canal vacío" in report(account)
 
 
+@pytest.mark.parametrize("error", [errors.FloodWaitError(None, 9), errors.UserRestrictedError(None)])
+def test_refused_creation_does_not_warn_of_another_channel(account, error):
+    account.fail[channels.CreateChannelRequest] = error
+    assert assistant.main() == 1
+    account.fail.clear()
+    assert assistant.main() == 0
+    assert "otro canal vacío" not in report(account)
+
+
+def test_someone_in_the_channel_moves_the_trial_to_a_new_one(account):
+    account.fail[messages.ForwardMessagesRequest] = ConnectionError()
+    assistant.main()
+    account.fail.clear()
+    account.members[TEST_ID] = 2
+    before = len(account.writes)
+    assert assistant.main() == 0
+    assert {(getattr(w, "to_peer", None) or w.peer).channel_id for w in account.writes[before:]} == {TEST_ID + 1}
+    assert "canal de prueba anterior" in report(account)
+
+
+def test_channel_with_members_is_not_adopted_after_a_doubtful_creation(account):
+    account.lose.add(channels.CreateChannelRequest)
+    assistant.main()
+    account.lose.clear()
+    account.members[TEST_ID] = 500
+    assert assistant.main() == 0
+    assert all((getattr(w, "to_peer", None) or w.peer).channel_id == TEST_ID + 1 for w in account.writes)
+
+
 def test_deleted_channel_starts_the_trial_again(account):
     account.fail[messages.ForwardMessagesRequest] = ConnectionError()
     assistant.main()
@@ -272,6 +303,42 @@ def test_rejected_method_does_not_stop_the_other(account):
     assert assistant.main() == 0
     text = report(account)
     assert "ChatForwardsRestrictedError" in text and "Método recomendado: copia" in text
+
+
+def test_two_rejections_are_not_a_finished_trial(account, capsys):
+    account.fail[messages.ForwardMessagesRequest] = errors.ChatForwardsRestrictedError(None)
+    answer = account._answer
+
+    def rejects_the_copy(request):
+        if isinstance(request, messages.SendMessageRequest) and len(account.of(messages.SendMessageRequest)) > 1:
+            raise errors.ChatWriteForbiddenError(None)
+        return answer(request)
+
+    account._answer = rejects_the_copy
+    assert assistant.main() == 1
+    out, text = capsys.readouterr().out, report(account)
+    assert "Ya está" not in out and "ha rechazado las dos formas" in out
+    assert "Estado: sin terminar" in text and "ChatWriteForbiddenError" in text
+
+
+def test_icons_that_are_not_animated_are_not_called_animated(account, capsys):
+    account.mime = "image/webp"
+    assert assistant.main() == 0
+    for text in (report(account), capsys.readouterr().out):
+        assert "Conserva los iconos personalizados:" in text and "Conserva los iconos animados" not in text
+        assert "solo 0 de los 3 iconos" in text
+
+
+def test_forgotten_session_asks_only_for_the_qr(account):
+    account.login_errors = [errors.AuthKeyNotFound()]
+    assert assistant.main() == 0
+    assert account.key_requests == 1 and account.logins == 2
+
+
+def test_forgotten_session_is_not_renewed_forever(account):
+    account.login_errors = [errors.AuthKeyNotFound() for _ in range(9)]
+    assert assistant.main() == 1
+    assert account.logins == 2 and (account.folder / session.KEYS_FILE).exists()
 
 
 # ── Claves y datos personales ─────────────────────────────────────────────────

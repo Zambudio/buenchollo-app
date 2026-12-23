@@ -1,7 +1,6 @@
 """Única puerta a la cuenta: solo crea, lee y escribe en su propio canal privado
 de prueba. Cualquier otra petición a Telegram se rechaza antes de salir."""
 
-import asyncio
 import secrets
 from collections.abc import Awaitable, Callable, Iterable
 from typing import Any, NoReturn
@@ -10,9 +9,9 @@ from telethon import errors
 from telethon.tl import types
 from telethon.tl.functions import channels, contacts, messages, users
 
+from mensajero.network import limited
 from mensajero.terminal import UserError
 
-REQUEST_TIMEOUT_SECONDS = 30
 CHANNEL_TITLE = "Prueba de iconos BuenCholloTech"
 CHANNEL_ABOUT = "Canal privado de prueba. Se puede borrar."
 ANIMATED = ("application/x-tgsticker", "video/webm")
@@ -65,15 +64,17 @@ class Gateway:
 
     async def create_channel(self) -> tuple[int, int]:
         result = await self._write(channels.CreateChannelRequest(CHANNEL_TITLE, CHANNEL_ABOUT, broadcast=True))
+        # Sin mirar aún los miembros: si esa consulta fallara, se perdería cuál es el canal.
         return self._open(getattr(result, "chats", [])) or _unknown("respuesta sin canal")
 
     async def find_channel(self) -> tuple[int, int] | None:
         """Busca por su nombre exacto un canal ya creado; el resto se descarta sin mirarlo."""
         found = await self._call(contacts.SearchRequest(CHANNEL_TITLE, limit=10))
-        return self._open(found.chats)
+        channel = self._open(found.chats)
+        return channel if channel and await self._keep_if_alone() else None
 
     async def reopen_channel(self, channel_id: int, access_hash: int, own_ids: Iterable[int]) -> bool:
-        """False si ya no existe o ha dejado de ser el canal de prueba."""
+        """False si ya no existe, ha dejado de ser el canal de prueba o tiene más miembros."""
         try:
             found = await self._timed_checked(
                 channels.GetChannelsRequest([types.InputChannel(channel_id, access_hash)])
@@ -82,7 +83,7 @@ class Gateway:
             return False
         except errors.RPCError as exc:
             _raise_failed_read(exc)
-        if self._open(found.chats) is None:
+        if self._open(found.chats) is None or not await self._keep_if_alone():
             return False
         self._own_ids.update(own_ids)
         return True
@@ -93,6 +94,21 @@ class Gateway:
             return None
         self._channel = types.InputPeerChannel(chat.id, chat.access_hash)
         return chat.id, chat.access_hash
+
+    async def _keep_if_alone(self) -> bool:
+        if await self._is_alone():
+            return True
+        self._channel = None
+        return False
+
+    async def _is_alone(self) -> bool:
+        """¿El único miembro es el dueño? Con dos basta para saber que no."""
+        peer = self._target()
+        found = await self._call(channels.GetParticipantsRequest(
+            types.InputChannel(peer.channel_id, peer.access_hash), types.ChannelParticipantsRecent(),
+            offset=0, limit=2, hash=0,
+        ))
+        return found.count <= 1 and len(found.participants) <= 1
 
     def _target(self) -> types.InputPeerChannel:
         if self._channel is None:
@@ -152,6 +168,8 @@ class Gateway:
         return await self._send(request, random_id)
 
     async def _send(self, request: Any, random_id: int) -> int:
+        if not await self._is_alone():
+            raise UserError("Ha entrado alguien en el canal de prueba: no se envía nada más. Vuelve a hacer doble clic.")
         message_id = _sent_id(await self._write(request), random_id) or _unknown("respuesta sin identificador")
         self._own_ids.add(message_id)
         return message_id
@@ -179,11 +197,11 @@ class Gateway:
         self._check(request)
         try:
             return await self._timed(request)
-        except (OSError, TimeoutError):
+        except OSError:
             raise UserError("No hay conexión con Telegram.") from None
 
     async def _timed(self, request: Any) -> Any:
-        return await asyncio.wait_for(self._invoke(request), REQUEST_TIMEOUT_SECONDS)
+        return await limited(self._invoke(request))
 
     def _check(self, request: Any) -> None:
         match request:
@@ -207,6 +225,8 @@ class Gateway:
                 )
             case messages.SendMediaRequest() | messages.SendMessageRequest():
                 allowed = self._is_channel(request.peer)
+            case channels.GetParticipantsRequest():
+                allowed = self._is_channel(request.channel)
             case channels.GetMessagesRequest():
                 allowed = self._is_channel(request.channel) and all(
                     isinstance(i, types.InputMessageID) and i.id in self._own_ids for i in request.id

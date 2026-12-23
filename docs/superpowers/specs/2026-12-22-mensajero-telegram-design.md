@@ -55,7 +55,9 @@ aplicación por número de teléfono. Las que vienen en el código de sus aplica
 | Código modificable por otros en `Z:` | El acceso directo está en el PC y ejecuta una copia temporal del commit revisado: git comprueba el contenido por su hash |
 | Dependencias en un proceso con acceso a la cuenta | Todas fijadas con hash, también la que compila `pyaes` (`requirements-build.txt`) |
 | El código podría tocar otros chats | `Gateway` revisa cada petición de la prueba contra una lista cerrada: crear su canal, escribir en él y releer lo creado |
-| Escribir en el canal principal o en el de admin | El destino tiene que ser un canal propio, privado y con el título de prueba; se comprueba también al reanudar |
+| Escribir en el canal principal o en el de admin | El destino tiene que ser un canal propio, privado y con el título de prueba; se comprueba también al reanudar. Antes de cada envío se mira que el dueño sea el único miembro |
+| Las claves se quedan en el portapapeles | Se borra solo ese elemento, también del historial de Windows, y se vuelve a mirar. Sin confirmación, o con la sincronización activa, se avisa al dueño |
+| Cortes de red | Límite de tiempo en la conexión y en cada petición. Lo que se cortó al enviar o al crear el canal es dudoso y no se repite solo |
 | Crear dos canales | Se anota antes de pedirlo. Si no llega la respuesta, se busca por su nombre exacto; si no aparece, se crea y el informe avisa de que puede haber otro vacío |
 | Llegan mensajes de otros chats | Avisos activos solo durante el inicio de sesión, porque Telegram anuncia así que se ha escaneado el QR |
 | Reintentos ciegos | Telethon repite por defecto; aquí, `request_retries=0` y sin esperas automáticas. Un `FloodWait`, un límite o un envío dudoso detienen la prueba. Si el dueño la reabre, solo se repite el paso sin confirmar: como mucho, un mensaje de más en su canal de prueba |

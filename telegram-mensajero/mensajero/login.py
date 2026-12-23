@@ -11,6 +11,8 @@ from telethon import errors
 from telethon.tl import types
 from telethon.tl.functions import auth
 
+from mensajero import network
+from mensajero.network import limited
 from mensajero.terminal import UserError, ask_hidden
 
 MAX_QR_CODES = 20  # unos diez minutos
@@ -48,7 +50,7 @@ async def log_in(client: Any, show: Callable[[str], None] = show_qr, ask: Callab
 
 
 async def _scan(client: Any, show: Callable[[str], None]) -> None:
-    qr = await client.qr_login()
+    qr = await limited(client.qr_login())
     for remaining in reversed(range(MAX_QR_CODES)):
         # Si se escanea justo entre dos códigos, Telegram contesta ya con el resultado.
         if not isinstance(qr._resp, types.auth.LoginToken):
@@ -56,18 +58,20 @@ async def _scan(client: Any, show: Callable[[str], None]) -> None:
             return
         show(qr.url)
         try:
-            await qr.wait(_seconds_left(qr.expires))
+            # Al código le queda su tiempo; el margen es para completar el inicio de sesión.
+            left = _seconds_left(qr.expires)
+            await limited(qr.wait(left), left + network.CONNECT_SECONDS)
             return
         except asyncio.TimeoutError:
             if remaining:
-                await qr.recreate()
+                await limited(qr.recreate())
     raise UserError("Nadie ha escaneado el código. Vuelve a hacer doble clic cuando tengas el móvil a mano.")
 
 
 async def _finish(client: Any, answer: Any) -> None:
     if isinstance(answer, types.auth.LoginTokenMigrateTo):
-        await client._switch_dc(answer.dc_id)
-        answer = await client(auth.ImportLoginTokenRequest(answer.token))
+        await limited(client._switch_dc(answer.dc_id), network.CONNECT_SECONDS)
+        answer = await limited(client(auth.ImportLoginTokenRequest(answer.token)))
     if not isinstance(answer, types.auth.LoginTokenSuccess):
         raise UserError("Telegram no ha completado el inicio de sesión. Vuelve a hacer doble clic.")
 
@@ -85,7 +89,7 @@ async def _password(client: Any, ask: Callable[[str], str]) -> None:
         password = await asyncio.to_thread(ask, "Contraseña")
         try:
             if password:
-                await client.sign_in(password=password)
+                await limited(client.sign_in(password=password))
                 return
         except errors.PasswordHashInvalidError:
             pass

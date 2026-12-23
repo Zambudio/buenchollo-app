@@ -17,6 +17,12 @@ def test_refuses_to_ask_when_typing_would_be_visible(monkeypatch):
         ask_hidden("Contraseña")
 
 
+def test_spaces_of_the_password_are_kept(monkeypatch):
+    monkeypatch.setattr(terminal, "require_console", lambda: None)
+    monkeypatch.setattr(terminal.getpass, "getpass", lambda _: " clave con espacios ")
+    assert ask_hidden("Contraseña") == " clave con espacios "
+
+
 def test_session_cannot_live_in_a_repository(monkeypatch, tmp_path):
     (tmp_path / ".git").write_text("gitdir: x")
     monkeypatch.setenv("MENSAJERO_SESION", str(tmp_path / "sub" / "a.session"))

@@ -7,7 +7,7 @@ from telethon import errors, functions
 from telethon.tl import types
 from telethon.tl.functions import auth, updates
 
-from mensajero import login, session
+from mensajero import login, network, session
 from mensajero.login import MAX_PASSWORD_ATTEMPTS, MAX_QR_CODES, log_in, qr_text
 from mensajero.terminal import UserError
 
@@ -146,6 +146,21 @@ def test_wrong_password_is_not_retried_forever(monkeypatch, tmp_path):
         run(monkeypatch, tmp_path, Network("escanea", NEEDS_PASSWORD),
             lambda text: asked.append(text) or PASSWORD, wrong_passwords=99)
     assert len(asked) == MAX_PASSWORD_ATTEMPTS
+
+
+def test_silence_after_scanning_is_a_network_failure(monkeypatch, tmp_path):
+    monkeypatch.setattr(network, "CONNECT_SECONDS", 0.2)
+    silent = Network("escanea")
+    answer = silent.send
+
+    def send(request, ordered=False):
+        if silent.count(auth.ExportLoginTokenRequest):
+            return asyncio.get_running_loop().create_future()
+        return answer(request)
+
+    silent.send = send
+    with pytest.raises(ConnectionError):
+        run(monkeypatch, tmp_path, silent)
 
 
 @pytest.mark.parametrize("offset, expected", [(20, 20), (-300, 25), (3000, 25)])

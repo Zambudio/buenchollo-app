@@ -39,8 +39,13 @@ def summary(state: dict[str, Any]) -> str:
     if not reports:
         return "Todavía no hay resultados."
     usable = [m for m, r in reports.items() if r.usable]
+    animated = state.get("animated", 0)
+    all_animated = animated == len(ICON_IDS)
     return "\n".join((
-        f"Conserva los iconos animados: {_names([m for m, r in reports.items() if r.custom_emoji == 'sí'])}.",
+        *(() if all_animated else (
+            f"Ojo: Telegram da por animados solo {animated} de los {len(ICON_IDS)} iconos de la prueba.",
+        )),
+        f"Conserva los iconos {'animados' if all_animated else 'personalizados'}: {_names([m for m, r in reports.items() if r.custom_emoji == 'sí'])}.",
         f"No muestra remitente: {_names([m for m, r in reports.items() if r.sender == NO])}.",
         # Si sirven los dos, el reenvío: no reconstruye nada.
         f"Método recomendado: {_names(usable[:1])}.",
@@ -65,6 +70,11 @@ def render(state: dict[str, Any], stage: str | None, problem: str | None) -> str
     lines.append(f"Canal de prueba: {'creado' if state.get('channel') else 'sin crear'}")
     if state.get("maybe_extra_channel"):
         lines.append("Aviso: puede haber otro canal vacío con el mismo nombre, de un intento que se cortó. Bórralo también.")
+    if state.get("replaced_channel"):
+        lines.append(
+            "Aviso: ya no se usa el canal de prueba anterior (borrado, cambiado o con más miembros). "
+            "Si sigue en Telegram, puedes borrarlo."
+        )
     for method, label in LABELS.items():
         result = state.get("results", {}).get(method, {})
         lines.append(f"\n[{label}]")

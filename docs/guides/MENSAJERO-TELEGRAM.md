@@ -8,7 +8,8 @@ La herramienta lo hace todo menos lo que Telegram solo te deja hacer a ti: autor
 1. Haz doble clic en **Autorizar mensajero de Telegram**, en el Escritorio. Espera menos de un minuto.
 2. Se abre la página de Telegram. Entra con tu teléfono y el código que te llega a la aplicación. Si te pide crear una aplicación,
    escribe `mensajero` en los dos primeros campos y pulsa *Create application*. Cuando veas **api_id** y **api_hash**, copia
-   toda la página (`Ctrl+A` y `Ctrl+C`), vuelve a la ventana y pulsa Intro.
+   toda la página (`Ctrl+A` y `Ctrl+C`), vuelve a la ventana y pulsa Intro. La herramienta borra después lo copiado; si no puede
+   confirmarlo, te dice cómo borrarlo con `Windows + V`.
 3. Escanea el código QR con el móvil: **Telegram > Ajustes > Dispositivos > Vincular dispositivo**.
 4. Solo si tienes contraseña de verificación en dos pasos, escríbela en la ventana. No se ve al escribir.
 
@@ -47,12 +48,13 @@ directo no, porque quien lo cambiara ejecutaría lo que quisiera con la sesión 
 | Archivo | Contenido |
 |---|---|
 | `mensajero.session` | La sesión: da acceso a toda la cuenta |
+| `mensajero.session.invalida` | Solo si Telegram dejó de reconocer una sesión: se aparta y se pide otro QR |
 | `claves.json` | api_id y api_hash |
 | `estado.json` | Por dónde va la prueba y qué canal ha creado. Bórralo para repetirla; el canal anterior se queda y hay que borrarlo a mano |
 | `informe.txt` | El resultado, **sin datos personales**: es lo único que hay que leer para seguir |
 
 **Qué puede hacer con la cuenta.** La sesión lo permite todo; el código, no. `mensajero/gateway.py` bloquea cualquier petición que no sea
 crear su canal privado, escribir en él y releer sus propios mensajes. Si el canal guardado tiene nombre público, es un grupo, no lo creó
-esta cuenta o ha cambiado de título, no lo usa. Si se corta la creación, busca un canal con ese nombre exacto antes de crear otro.
+esta cuenta, ha cambiado de título o tiene más miembros, no lo usa y crea otro. Si se corta la creación, busca un canal con ese nombre exacto antes de crear otro.
 Fuera de ese control quedan el inicio de sesión y lo que Telethon pide para conectar. Durante el inicio de sesión, y solo entonces, recibe
 avisos de la cuenta, que pueden incluir mensajes nuevos de otros chats: no los lee, no los muestra ni los guarda.

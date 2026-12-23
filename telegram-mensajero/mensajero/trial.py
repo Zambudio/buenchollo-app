@@ -9,7 +9,7 @@ from typing import Any
 from telethon.tl import types
 
 from mensajero.compare import YES, compare
-from mensajero.gateway import Gateway, Rejected, UnknownDelivery
+from mensajero.gateway import AccountLimited, Gateway, Rejected, UnknownDelivery, WaitRequired
 from mensajero.terminal import UserError
 
 PAUSE_SECONDS = 3
@@ -56,6 +56,8 @@ async def run_trial(gateway: Gateway, state: dict[str, Any], save: Callable[[], 
         if "report" not in state["results"].get(method, {}):
             await asyncio.sleep(PAUSE_SECONDS)
             await _pass(gateway, state, save, method, action, original)
+    if not any("report" in result for result in state["results"].values()):
+        raise UserError("Telegram ha rechazado las dos formas de pasar el mensaje: no hay resultado.")
 
 
 async def _open_channel(gateway: Gateway, state: dict[str, Any], save: Callable[[], None]) -> None:
@@ -63,11 +65,14 @@ async def _open_channel(gateway: Gateway, state: dict[str, Any], save: Callable[
     own_ids = [i for i in (state.get("original"), *(r.get("id") for r in state.get("results", {}).values())) if i]
     if known and await gateway.reopen_channel(*known, own_ids):
         return
+    if known:
+        state["replaced_channel"] = True
     state.update(channel=None, original=None, results={})
     if state.get("creating"):
         # Se pidió crear y no llegó la respuesta: puede que ya exista.
         state["channel"] = await gateway.find_channel()
-        state["maybe_extra_channel"] = state["channel"] is None
+        if not state["channel"]:
+            state["maybe_extra_channel"] = True
     if not state["channel"]:
         state["creating"] = True
         save()
@@ -75,9 +80,12 @@ async def _open_channel(gateway: Gateway, state: dict[str, Any], save: Callable[
             state["channel"] = await gateway.create_channel()
         except UnknownDelivery:
             raise UserError("No se sabe si Telegram ha creado el canal de prueba. Vuelve a hacer doble clic.") from None
-        except Rejected as exc:
+        except (Rejected, WaitRequired, AccountLimited) as exc:
+            # Dicho por Telegram: no se ha creado.
             state["creating"] = False
             save()
+            if not isinstance(exc, Rejected):
+                raise
             raise UserError(f"Telegram no ha dejado crear el canal de prueba ({exc}).") from None
     state["creating"] = False
     save()

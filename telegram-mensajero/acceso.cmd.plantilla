@@ -8,6 +8,11 @@ set "REPO=__REPO__"
 set "DIR=%TEMP%\__TEMP_NAME__"
 set "NoDefaultCurrentDirectoryInExePath=1"
 set "GIT_TERMINAL_PROMPT=0"
+rem La configuracion propia de git o de Python no interviene.
+set "GIT_CONFIG_GLOBAL=NUL"
+set "GIT_CONFIG_NOSYSTEM=1"
+set "PYTHONPATH="
+set "PYTHONHOME="
 set "STARTED="
 set "RC=1"
 rem El archivo .lock queda ocupado mientras la ventana esta abierta.
@@ -20,15 +25,22 @@ exit /b %RC%
 :main
 set "STARTED=1"
 echo Preparando la herramienta. Tarda menos de un minuto...
+set "WHY=No se ha podido borrar la copia anterior. Cierra las otras ventanas o reinicia el PC y vuelve a hacer doble clic."
 call :clean || goto :failed
+set "WHY=Falta Git en este PC. Avisa a quien te dio este archivo."
+where /q $PATH:git || goto :failed
+set "WHY=Falta Python 3.11 o posterior en este PC. Avisa a quien te dio este archivo."
+where /q $PATH:py || goto :failed
+py -3 -I -c "import sys; sys.exit(sys.version_info < (3, 11))" || goto :failed
+set "WHY=No se ha podido crear la copia temporal. Comprueba que queda espacio en el disco."
 set "TOOL=%DIR%\codigo\telegram-mensajero"
 set "PY=%DIR%\python\Scripts\python.exe"
 mkdir "%DIR%" || goto :failed
 git init -q "%DIR%\codigo" || goto :failed
-git -C "%DIR%\codigo" fetch -q --depth 1 "%REPO%" %MENSAJERO_COMMIT% || goto :failed
-git -C "%DIR%\codigo" checkout -q %MENSAJERO_COMMIT% -- telegram-mensajero || goto :failed
-py -3 -I -c "import sys; sys.exit(sys.version_info < (3, 11))" || goto :failed
 py -3 -I -m venv "%DIR%\python" || goto :failed
+set "WHY=No se ha podido descargar la herramienta. Revisa la conexion a internet y vuelve a hacer doble clic."
+git -C "%DIR%\codigo" -c http.sslBackend=schannel fetch -q --depth 1 "%REPO%" %MENSAJERO_COMMIT% || goto :failed
+git -C "%DIR%\codigo" checkout -q %MENSAJERO_COMMIT% -- telegram-mensajero || goto :failed
 call :pip --only-binary :all: -r "%TOOL%\requirements-build.txt" || goto :failed
 call :pip --no-build-isolation -r "%TOOL%\requirements.txt" || goto :failed
 echo.
@@ -39,7 +51,7 @@ exit /b
 
 :failed
 echo.
-echo No se ha podido preparar la herramienta. Revisa la conexion a internet y vuelve a hacer doble clic.
+echo %WHY%
 call :clean
 exit /b
 
@@ -48,6 +60,6 @@ exit /b
 exit /b
 
 :clean
-if exist "%DIR%" rmdir /s /q "%DIR%"
+if exist "%DIR%" rmdir /s /q "%DIR%" 2>nul
 if exist "%DIR%" exit /b 1
 exit /b 0

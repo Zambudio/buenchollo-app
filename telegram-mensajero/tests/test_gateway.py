@@ -6,10 +6,11 @@ from telethon.sessions import MemorySession
 from telethon.tl import types
 from telethon.tl.functions import channels, contacts, messages, users
 
-from mensajero import gateway as gateway_module
+from mensajero import network
 from mensajero.gateway import (
     CHANNEL_TITLE, AccountLimited, Forbidden, Gateway, Rejected, UnknownDelivery, WaitRequired,
 )
+from mensajero.terminal import UserError
 from tests.fakes import ADMIN_ID, MAIN_ID, TEST_ID, FakeTelegram, admin_chat, channel, main_channel, post
 
 ICON = types.MessageEntityCustomEmoji(0, 2, 11)
@@ -117,6 +118,36 @@ def test_any_other_chat_is_never_opened(chat):
     assert not telegram.writes
 
 
+def test_channel_with_other_members_is_never_opened():
+    telegram = FakeTelegram()
+    telegram.channels[TEST_ID] = channel()
+    telegram.members[TEST_ID] = 500
+
+    async def go():
+        gateway = Gateway(telegram)
+        assert not await gateway.reopen_channel(TEST_ID, 1, [])
+        assert await gateway.find_channel() is None
+        await gateway.publish("hola", [])
+
+    with pytest.raises(Forbidden):
+        asyncio.run(go())
+
+
+def test_nothing_is_sent_once_someone_joins():
+    telegram = FakeTelegram()
+
+    async def go():
+        gateway, original = await opened(telegram)
+        telegram.members[TEST_ID] = 2
+        message = await gateway.read(original)
+        for send in (gateway.publish("hola", []), gateway.forward(original), gateway.copy(message)):
+            with pytest.raises(UserError, match="Ha entrado alguien"):
+                await send
+
+    asyncio.run(go())
+    assert len(telegram.writes) == 1
+
+
 @pytest.mark.parametrize("error", [errors.ChannelInvalidError(None), errors.ChannelPrivateError(None)])
 def test_deleted_channel_is_not_reopened(error):
     telegram = FakeTelegram()
@@ -135,7 +166,7 @@ def test_search_only_asks_for_the_test_channel():
     telegram = FakeTelegram()
     telegram.channels = {c.id: c for c in (admin_chat(), main_channel(), channel())}
     assert asyncio.run(Gateway(telegram).find_channel()) == (TEST_ID, TEST_ID * 7)
-    request, = telegram.calls
+    request, = telegram.of(contacts.SearchRequest)
     assert request.q == CHANNEL_TITLE
 
 
@@ -160,6 +191,7 @@ TEST = types.InputPeerChannel(TEST_ID, 1)
     messages.ForwardMessagesRequest(TEST, [5], TEST),
     messages.DeleteMessagesRequest([1]),
     messages.CheckChatInviteRequest("x"),
+    channels.GetParticipantsRequest(types.InputChannel(ADMIN_ID, 1), types.ChannelParticipantsRecent(), 0, 2, 0),
     channels.InviteToChannelRequest(types.InputChannel(TEST_ID, 1), []),
     channels.DeleteChannelRequest(types.InputChannel(TEST_ID, 1)),
     channels.CreateChannelRequest(CHANNEL_TITLE, "", broadcast=True),
@@ -230,7 +262,7 @@ def test_failed_channel_creation_is_classified_and_never_repeated(error, expecte
 
 
 def test_send_without_answer_is_unknown(monkeypatch):
-    monkeypatch.setattr(gateway_module, "REQUEST_TIMEOUT_SECONDS", 0.01)
+    monkeypatch.setattr(network, "REQUEST_SECONDS", 0.01)
     telegram = FakeTelegram()
 
     async def invoke(request):
