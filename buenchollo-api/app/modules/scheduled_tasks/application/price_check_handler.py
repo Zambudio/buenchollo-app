@@ -36,6 +36,7 @@ from app.modules.catalog.domain.offer_rules import (
     decide,
     rules_config_from,
 )
+from app.modules.deals.domain.price_reference import OWN_PRICE_HISTORY, amazon_reference, is_automatic_reference
 from app.modules.products.infrastructure.amazon_client import MAX_ITEMS_PER_REQUEST
 from app.modules.scheduled_tasks.application.task_handler import (
     Candidate,
@@ -153,6 +154,7 @@ class PriceCheckHandler:
             price=_money(product.current_price),
             reference_price=_money(product.original_price),
             discount_percentage=product.discount_percentage,
+            reference_basis=getattr(product, "reference_basis", "") or "",
         )
 
     def evaluate(self, checks: list[ListingCheck], config: dict, now: datetime) -> PreviewResult:
@@ -287,11 +289,22 @@ class PriceCheckHandler:
             return
         deal.current_price = obs.price
         if obs.reference_price is not None:
+            PriceCheckHandler._update_reference_type(deal, obs)
             deal.previous_price = obs.reference_price
         if obs.discount_percentage is not None:
             deal.discount_percentage = obs.discount_percentage
         previous = _money(deal.previous_price)
         deal.savings_amount = previous - obs.price if previous is not None and previous > obs.price else None
+
+    @staticmethod
+    def _update_reference_type(deal, obs: Observation) -> None:
+        """En los automáticos, el tipo acompaña siempre a su precio anterior."""
+        current = getattr(deal, "price_reference_type", None)
+        if not is_automatic_reference(current):
+            return
+        changed = _money(deal.previous_price) != obs.reference_price
+        if changed or (obs.reference_basis and current != OWN_PRICE_HISTORY):
+            deal.price_reference_type = amazon_reference(obs.reference_basis)
 
     @staticmethod
     def _write_transition(check: ListingCheck, outcome: _Outcome, now: datetime) -> None:

@@ -80,6 +80,8 @@ export interface BlogDealSummary {
   current_price: number | null;
   previous_price: number | null;
   discount_percentage: number | null;
+  /** Con «amazon_list_price», `previous_price` es solo el PVP recomendado. */
+  price_reference_type?: string | null;
   is_active: boolean;
 }
 

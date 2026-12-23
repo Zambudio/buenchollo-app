@@ -5,6 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from app.modules.affiliates.domain.links import InvalidLinkError, canonicalize
+from app.modules.deals.domain.price_reference import has_recommended_price
 from app.modules.telegram.application.reprice import reprice_publication_text
 from app.modules.telegram.domain.models import TelegramPublication
 
@@ -105,6 +106,7 @@ def with_current_price(publications, deal, now: datetime) -> list[str | None]:
         reprice_publication_text(
             p.text, price=Decimal(str(deal.current_price)), previous_price=previous,
             discount_pct=deal.discount_percentage, expires_at=deal.expires_at, now=now,
+            recommended=has_recommended_price(deal),
         )
         for p in publications
     ]

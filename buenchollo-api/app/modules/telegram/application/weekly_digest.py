@@ -26,6 +26,7 @@ from app.core.jobs import job_session
 from app.modules.deals.application.weekly_top import weekly_top
 from app.modules.deals.domain.week import WeekWindow, week_window
 from app.modules.telegram.application.weekly_collage import CollageItem, build_collage
+from app.modules.deals.domain.price_reference import has_recommended_price
 from app.modules.telegram.application.post_generator import LINK_TEXT, _format_price_es
 from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
 from app.modules.telegram.application.whatsapp_formatter import to_whatsapp_text
@@ -85,14 +86,15 @@ def _deal_block(
     price = float(deal.current_price)
     previous = float(deal.previous_price) if deal.previous_price else None
     discount = _discount(deal)
+    recommended = has_recommended_price(deal)
     link = deal.affiliate_url or f"{site_url.rstrip('/')}/chollo/{deal.slug}"
     block = f"{number_emoji(position)} {_shorten(deal.title, title_max)}\n"
     if with_price:
         line = f"💶 {_format_price_es(price)} €"
         if discount:
-            line += f" | -{discount} %"
+            line += f" | -{discount} %{' sobre PVP' if recommended else ''}"
         if with_previous and previous and previous > price:
-            line += f" | antes: {_format_price_es(previous)} €"
+            line += f" | {'PVP' if recommended else 'antes'}: {_format_price_es(previous)} €"
         block += line + "\n"
     return block + f"🛒 {link}\n\n"
 
@@ -212,7 +214,7 @@ def collage_items(deals: list, download: Callable[[str], bytes | None]) -> list[
     items = []
     for position, (deal, image) in enumerate(zip(deals, images), start=1):
         price = f"{_format_price_es(float(deal.current_price))} €"
-        items.append(CollageItem(position, image, price, _discount(deal), deal.title))
+        items.append(CollageItem(position, image, price, _discount(deal), deal.title, has_recommended_price(deal)))
     return items
 
 

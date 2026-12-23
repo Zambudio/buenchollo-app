@@ -86,6 +86,12 @@ describe("useTelegramHandoff", () => {
     expect(result.current.defaultScheduledAt).toBe("2026-11-05T09:00:00Z");
   });
 
+  it("dice si el precio anterior es el recomendado, y en lo manual no añade nada", () => {
+    const automatic = { ...deal, price_reference_type: "amazon_list_price" };
+    expect(telegramDataFromDeal(automatic).recommended).toBe(true);
+    expect(telegramDataFromDeal(deal)).not.toHaveProperty("recommended");
+  });
+
   it("si falla la franja avisa pero abre igualmente", async () => {
     mocks.getNextSlot.mockRejectedValue(new Error("caído"));
     const { result } = renderHook(() => useTelegramHandoff());

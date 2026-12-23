@@ -77,7 +77,7 @@ async def test_mensaje_final_texto_enlace_asin_y_tag():
     [(kind, chat, caption, entities)] = bot.sent
     assert (kind, chat) == ("tarjeta", "-100")
     # A la vista: el texto del enlace, nunca la URL larga.
-    assert "👉 Ver en Amazon" in caption and "amazon.es" not in caption and "🛒" not in caption
+    assert "🛒 Ver en Amazon" in caption and "amazon.es" not in caption and "👉" not in caption
     link = next(e for e in entities if e["type"] == "text_link" and "amazon" in e["url"])
     assert _visible(caption, link) == "Ver en Amazon"
     parts = urlsplit(link["url"])

@@ -14,7 +14,7 @@ En este documento **[V]** es un dato comprobado (código, API o consulta de solo
 
 | Tema | Queda así |
 |---|---|
-| Enlace | `👉 Ver en Amazon` con la URL dentro, como Chollorreria, siempre con nuestro tag. WhatsApp, Facebook e Instagram, como hoy. Solo en lo automático |
+| Enlace | `🛒 Ver en Amazon` (con el icono de Amazon, desde el 2026-12-23) con la URL dentro, como Chollorreria, siempre con nuestro tag. WhatsApp, Facebook e Instagram, como hoy. Solo en lo automático |
 | Descuento | **Mínimo 20 %** (15 % si el precio anterior es ≥300 €) y **máximo 50 %**, los dos incluidos. El mínimo se compara exacto (19,95 % se descarta) y el máximo, redondeado a un decimal: 50,04 % entra y 50,1 % no, para no perder ofertas a mitad de precio como 24,99 € frente a 49,99 €. Sustituye a § 5.5, puntos 3-5 |
 | Calidad | Lista de marcas revisada y editable en el panel, con destacadas (`*`) que puntúan más. Sustituye a § 5.5, punto 7 |
 | Ritmo | **15, 30 o 60 min.** 15 con ≥16 listos de ≥4 familias; 30 con ≥8 de ≥2; si no, 60. Para volver a subir hace falta un 25 % más. Los filtros no se relajan nunca |

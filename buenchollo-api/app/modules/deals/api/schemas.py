@@ -43,6 +43,8 @@ class DealCardResponse(BaseModel):
     current_price: float
     previous_price: float | None = None
     discount_percentage: int | None = None
+    # Con «amazon_list_price», el precio anterior se rotula «PVP recomendado».
+    price_reference_type: str | None = None
     temperature: int
     affiliate_url: str | None = None
     comment_count: int = 0
@@ -96,7 +98,6 @@ class DealDetailResponse(DealCardResponse):
     data_provider_updated_at: datetime | None = None
     data_imported_at: datetime | None = None
     price_verified_at: datetime | None = None
-    price_reference_type: str | None = None
     price_reference_evidence: str | None = None
     import_snapshot: dict[str, Any] | None = None
 
@@ -147,6 +148,10 @@ ReferenceType = Literal[
     "provider_price_history_30d",
     "store_strikethrough_verified",
     "manual_verified",
+    # Publicador automático (deals/domain/price_reference.py).
+    "amazon_list_price",
+    "amazon_was_price",
+    "own_price_history",
 ]
 
 
