@@ -141,6 +141,8 @@ El porcentaje va siempre solo, igual que en lo manual («-43%»): no lleva «sob
 | Llega el aviso de que está parada | El panel dice la causa: Amazon, OpenAI o Telegram. Avisa una vez por avería |
 | No publica y no avisa | Lo normal es que no haya chollos que cumplan los filtros. Mirar «Qué limita la cantidad» |
 | Aviso «sin confirmar» de una manual | Telegram no respondió o hubo una caída a mitad de envío. Mirar si el mensaje llegó; no se repite solo |
+| Aviso «Salió en Telegram, pero falló al guardarla» | Queda como publicada. No la repitas: puede faltar en Instagram, Facebook o WhatsApp |
+| Error «Fallo de la base de datos» en una manual | No llegó a salir. Se puede volver a programar; el detalle está en el log del scheduler |
 
 ## Volver atrás
 
