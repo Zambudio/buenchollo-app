@@ -67,6 +67,14 @@ class AdminAlert:
     text: str
 
 
+@dataclass(frozen=True)
+class SearchMissed:
+    """Alguien ha buscado en la web algo que no está en el catálogo. `text` es lo
+    que escribió: quien escucha filtra los datos personales y abre su sesión de BD."""
+
+    text: str
+
+
 def subscribe(event_type: type, handler: Handler) -> None:
     if handler not in _handlers[event_type]:
         _handlers[event_type].append(handler)

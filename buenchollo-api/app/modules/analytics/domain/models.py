@@ -8,6 +8,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    Integer,
     String,
     Uuid,
 )
@@ -64,3 +65,13 @@ class AnalyticsBlogDailyView(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), default=lambda: datetime.now(timezone.utc)
     )
+
+
+class SearchMiss(Base):
+    """Búsqueda sin resultado, agregada por día: sin IP, usuario, sesión ni hora."""
+
+    __tablename__ = "search_misses"
+
+    search_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    query: Mapped[str] = mapped_column(String(80), primary_key=True)
+    times: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")

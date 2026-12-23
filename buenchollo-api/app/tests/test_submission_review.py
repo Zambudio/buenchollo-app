@@ -359,6 +359,12 @@ class FakeDealsRepo:
     async def count_active(self, search=None, **kwargs):
         return len(await self.search_active(search=search))
 
+    async def text_exists(self, search, corrections=None):
+        return bool(await self.search_active(search=search))
+
+    async def visible_words(self, min_length, max_length):
+        return {"chollo", "real"}
+
     async def get_by_slug(self, slug):
         return next((d for d in self.deals if d.slug == slug), None)
 

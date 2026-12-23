@@ -3,6 +3,15 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Buscador tolerante y búsquedas sin resultado (fase 1 del comparador, sin desplegar)
+
+- **Búsqueda**: todas las palabras en cualquier orden, sin distinguir tildes, sobre título y marca. Números y modelos exactos (8 GB no es
+  16 GB, S24 no es S25). Erratas solo cuando no hay ninguna coincidencia exacta en el catálogo.
+- **Demanda**: lo que se busca y no existe se cuenta en `search_misses` (texto, día y veces), sin identificadores y durante 90 días.
+  Consulta en [ADR-030](docs/adr/ADR-030-buscador-tolerante.md). La política de privacidad lo explica.
+- **Migración** `20261222180000` (`deals.search_text` y `search_misses`): recolocar tras la de la PR #188 y aplicar **antes** que el código.
+- **Fases siguientes**: Amazon y Coolmod, tras la #188; proveedor de precios, tras su prueba.
+
 ## 2026-12-22 · Publicador del blog: la IA caída ya no crea borradores ni enlaza accesorios (PR #178 y #183, desplegado)
 
 - **Causa**: OpenAI apagó `gpt-5-nano` el 2026-12-11 (`HTTP 404 model_not_found`). La cola estaba programada hasta el 21-dic, así que
