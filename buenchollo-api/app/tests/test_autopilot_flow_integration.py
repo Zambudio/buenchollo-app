@@ -1282,6 +1282,101 @@ async def test_sin_la_regla_salen_seguidos(world):
     assert len(await shown(world, "live", 6)) == 5
 
 
+# ── No repetir tipo de producto con la publicación de al lado ───────────────
+
+async def headphones_and_monitor(world):
+    """Los auriculares JBL puntúan más que el monitor Lenovo."""
+    await world.seed_queue(
+        offer(1, brand="JBL", title="JBL Wave 1, auriculares", price=60.0),
+        offer(2, brand="Lenovo", title="Lenovo Legion 2, monitor", price=75.0),
+    )
+
+
+async def owners_headphones(world, *, minutes: int, family: str = "audio", subcategory: str = "auriculares"):
+    """Unos auriculares del dueño, de otra marca, dentro de esos minutos."""
+    async with world.session() as s:
+        ids = dict((await s.execute(select(Category.slug, Category.id))).tuples().all())
+    return await world.manual(
+        "B0MANUAL01", world.now + timedelta(minutes=minutes), title="Bose del dueño, auriculares", brand="Bose",
+        category_id=str(ids[family]), subcategory_id=str(ids[subcategory]),
+    )
+
+
+async def chosen(world, mode) -> str | None:
+    """El producto que elige una pasada, en marcha o en prueba."""
+    await world.tick()
+    if mode == "test":
+        return next((b for b in ("JBL", "Lenovo") for caption in world.bot.to(ADMIN)[-1:] if b in caption), None)
+    rows = await world.rows(ScheduledDeal, origin="auto", status=ScheduledDealStatus.SCHEDULED)
+    return rows[0].title.split()[0] if rows else None
+
+
+@pytest.mark.parametrize("mode", ["test", "live"])
+@pytest.mark.parametrize("minutes,family,expected", [
+    (None, None, "JBL"),
+    (29, "audio", "Lenovo"),
+    (29, "hogar", "Lenovo"),                               # mismo tipo aunque la ficha esté en otra categoría
+    (239, "audio", "JBL"),                                 # antes de esa manual cabe otra automática
+])
+async def test_evita_el_tipo_de_la_manual_que_sale_justo_despues(world, mode, minutes, family, expected):
+    await world.mode(mode)
+    await headphones_and_monitor(world)
+    if minutes:
+        row = await owners_headphones(world, minutes=minutes, family=family)
+        [before] = await world.rows(ScheduledDeal, id=row)
+    assert await chosen(world, mode) == expected
+    if minutes:                                            # lo del dueño, intacto
+        [after] = await world.rows(ScheduledDeal, id=row)
+        assert (after.scheduled_at, after.status) == (before.scheduled_at, before.status)
+
+
+@pytest.mark.parametrize("mode", ["test", "live"])
+async def test_sin_alternativa_sale_aunque_repita_tipo_con_la_manual_siguiente(world, mode):
+    await world.mode(mode)
+    await world.seed_queue(offer(1, brand="JBL", title="JBL Wave 1, auriculares"))
+    await owners_headphones(world, minutes=29)
+    assert await chosen(world, mode) == "JBL"
+
+
+@pytest.mark.parametrize("mode", ["test", "live"])
+async def test_evita_el_tipo_de_la_ultima_aunque_su_ficha_sea_de_otra_familia(world, mode):
+    await world.mode(mode)
+    await headphones_and_monitor(world)
+    await owners_headphones(world, minutes=4, family="hogar")
+    world.amazon.offers["B0MANUAL01"] = offer(9)
+    await world.publish(world.now + timedelta(minutes=5))
+    sent = len(world.bot.to(ADMIN))
+    assert sent == 1
+    world.now += timedelta(minutes=66)
+    assert await chosen(world, mode) == "Lenovo"
+
+
+@pytest.mark.parametrize("mode", ["test", "live"])
+@pytest.mark.parametrize("alternative", [True, False])
+async def test_si_los_textos_lo_ponen_en_el_tipo_de_al_lado_prefiere_otro(world, mode, alternative):
+    await world.mode(mode)
+    # Se buscó un teclado, pero la IA dice que son auriculares.
+    await world.seed_queue(*[
+        offer(1, brand="JBL", title="JBL Wave 1, producto", price=60.0),
+        offer(2, brand="Lenovo", title="Lenovo Legion 2, monitor", price=75.0),
+    ][:2 if alternative else 1])
+    async with world.session() as s:
+        await s.execute(update(AutopilotCandidate).where(AutopilotCandidate.brand == "JBL").values(target="teclado-mecanico", family="pc"))
+        headphones = (await s.execute(select(Category).where(Category.slug == "auriculares-bluetooth"))).scalar_one()
+        await s.commit()
+    write = world.writer.write
+
+    async def as_headphones(offer, title, target, nodes):
+        copy = await write(offer, title, target, nodes)
+        if "JBL" in title:
+            copy |= {"category_id": str(headphones.parent_id), "subcategory_id": str(headphones.id)}
+        return copy
+
+    world.writer.write = as_headphones
+    await owners_headphones(world, minutes=29)
+    assert await chosen(world, mode) == ("Lenovo" if alternative else "JBL")
+
+
 async def test_modo_prueba_tope_por_activacion_y_canal_obligatorio(world):
     world.settings.autopilot_test_max_posts = 1
     await world.mode("test")

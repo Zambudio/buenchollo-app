@@ -36,6 +36,8 @@ Opción 3, en el módulo `deal_autopilot`:
 - Las muestras de la prueba cuentan como publicadas 7 días, porque el dueño las pasa a mano al canal principal (2026-12-23).
 - Como mucho uno de la misma marca y tipo de producto cada 24 h, contando lo manual. El tipo es la subcategoría de la web: no pide
   datos nuevos a Amazon ni a la IA. Se prefiere esperar a relajarla.
+- Dos seguidos del mismo tipo se evitan aunque sean de otra marca, mirando también la manual siguiente (2026-12-23). Es una
+  preferencia del orden, no un filtro: sin alternativa sale igual.
 - Una automática guarda aparte lo que va a cambiar (`scheduled_deals.auto_data`): la ficha existente no se toca hasta que el
   envío sale.
 - Lo manual y lo automático comparten un bloqueo de Postgres al programar. Si chocan, gana lo manual.
