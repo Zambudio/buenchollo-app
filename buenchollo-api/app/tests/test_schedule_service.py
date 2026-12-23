@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from app.core.discount import DiscountTooLow
 from app.modules.scheduled_deals.application.schedule_service import ScheduleService
 from app.modules.scheduled_deals.domain.exceptions import InvalidSchedule
 from app.modules.scheduled_deals.domain.models import ScheduledDealStatus
@@ -62,7 +63,7 @@ async def test_reschedule_updates_queue_and_linked_web_deal():
         id="schedule-id",
         deal_id="deal-id",
         status=ScheduledDealStatus.SCHEDULED,
-        scheduled_at=original,
+        scheduled_at=original, offer_price=70, regular_price=100,
         deal=SimpleNamespace(expires_at=target + timedelta(days=1)),
     )
     repo = SimpleNamespace(
@@ -79,6 +80,24 @@ async def test_reschedule_updates_queue_and_linked_web_deal():
     deal_service.update_deal.assert_awaited_once_with(
         "deal-id", {"scheduled_for": target}
     )
+
+
+@pytest.mark.asyncio
+async def test_editar_por_debajo_del_descuento_minimo_no_guarda_nada():
+    at = datetime.now(timezone.utc) + timedelta(hours=1)
+    scheduled = SimpleNamespace(
+        id="schedule-id", deal_id="deal-id", status=ScheduledDealStatus.SCHEDULED, scheduled_at=at,
+        offer_price=70, regular_price=100, deal=SimpleNamespace(expires_at=None),
+    )
+    repo = SimpleNamespace(get_by_id=AsyncMock(return_value=scheduled), update=AsyncMock())
+    deal_service = SimpleNamespace(update_deal=AsyncMock())
+
+    with pytest.raises(DiscountTooLow, match="es del 5 %"):
+        await ScheduleService(repo, deal_service).update("schedule-id", {"offer_price": 95})
+
+    assert scheduled.offer_price == 70
+    repo.update.assert_not_awaited()
+    deal_service.update_deal.assert_not_awaited()
 
 
 @pytest.mark.asyncio

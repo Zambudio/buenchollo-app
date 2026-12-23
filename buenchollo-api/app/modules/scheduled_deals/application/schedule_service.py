@@ -2,6 +2,7 @@ from datetime import datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
 from urllib.parse import urlparse
 
+from app.core.discount import ensure_discount
 from app.modules.deals.application.deal_service import DealService
 from app.modules.deals.domain.duplicates import classify_existing_deal
 from app.modules.deals.domain.exceptions import DealNotFound
@@ -119,6 +120,8 @@ class ScheduleService:
         data = dict(data)
         data["scheduled_at"] = self._validate_future(data["scheduled_at"])
         self._validate_before_expiry(data["scheduled_at"], data.get("expires_at"))
+        if origin == ORIGIN_MANUAL:
+            ensure_discount(data["offer_price"], data.get("regular_price"))
         data["telegram_text"] = self._telegram_text(data)
         web_ready = bool(data.get("web_ready", True)) and self._web_ready(data)
         reuse_id = data.get("deal_id")
@@ -260,6 +263,9 @@ class ScheduleService:
         candidate_scheduled_at = changes.get("scheduled_at", scheduled.scheduled_at)
         candidate_expires_at = changes.get("expires_at", scheduled.deal.expires_at)
         self._validate_before_expiry(candidate_scheduled_at, candidate_expires_at)
+        ensure_discount(
+            changes.get("offer_price", scheduled.offer_price), changes.get("regular_price", scheduled.regular_price)
+        )
 
         schedule_fields = {
             "asin",

@@ -104,6 +104,27 @@ para revisar algo antes: sale por el bot, sin iconos animados. Al editar o mover
   «precio», o una cifra igual al precio, al ahorro o al porcentaje de antes, se rehace entero y se pierde lo escrito a mano. Una cifra en letra y sin
   «euros» («se queda en setenta»), o una escrita en el título, no se detecta.
 
+### Descuento mínimo: 10 %
+
+Un chollo manual por debajo del 10 % no se publica. Cuenta el porcentaje que se enseña, redondeado: 9,5 % pasa como 10 % y 9,4 % no. Se comprueba:
+
+- **al publicar, programar, editar o mover**, también si es solo en la web: sale un aviso con el porcentaje y no se guarda. Como borrador sí;
+- **antes de la hora, con el precio de Amazon**: no sale en Telegram, la web ni las redes. En el calendario queda «Cancelado por precio» con el motivo, sin
+  reintentos, llega un aviso al canal Admin y la ficha vuelve a borrador. Si era un chollo ya publicado que se
+  volvía a lanzar, su ficha sigue en la web;
+- **en la revisión diaria de precios**: una oferta terminada no vuelve a la web, y un borrador aparcado sale como «Sin oferta».
+
+Los chollos que ya están activos en la web por debajo del 10 % no se retiran, y se pueden seguir editando.
+
+Sin precio anterior no hay nada que medir: se publica, sin tarjeta de rebaja. Los automáticos tienen su propio mínimo, más alto. Como el
+redondeo es ahora el mismo en todas partes, un automático cuyo descuento cae justo en ,5 al recalcularlo puede enseñar un punto más que antes. El
+número está en `app/core/discount.py`.
+
+### Avisos: siempre al canal Admin
+
+Los avisos de un chollo que no sale (precio, stock, descuento o error al enviarlo) van al canal Admin, sea cual sea el destino del chollo. Al canal
+principal nunca llega ninguno.
+
 ### Pasar al principal las que ya estaban programadas
 
 `scripts/manuals_to_main.py` cambia solo el canal, y solo en las manuales todavía programadas, con canal Admin y a más de 15 minutos de su hora. Sin

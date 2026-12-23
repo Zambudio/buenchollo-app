@@ -6,6 +6,8 @@ import re
 from datetime import datetime
 from typing import Any
 
+from app.core.discount import shown_discount
+
 logger = logging.getLogger(__name__)
 
 # IDs de Custom Emojis Premium de Telegram (iguales a la app Python de referencia)
@@ -112,9 +114,7 @@ def card_shows_price(current_price: float | None, previous_price: float | None) 
 
     return bool(
         get_settings().deal_card_enabled
-        and current_price is not None
-        and previous_price is not None
-        and float(previous_price) > float(current_price)
+        and shown_discount(current_price, previous_price) > 0
     )
 
 
@@ -138,7 +138,7 @@ def price_lines(current_price: float, previous_price: float | None, discount_pct
         block = f"💶 Precio: {price_str} {before_text(previous_price, recommended=recommended)}\n"
     else:
         block = f"💶 Precio: {price_str}\n"
-    if previous_price and float(previous_price) > float(current_price):
+    if previous_price and shown_discount(current_price, previous_price) > 0:
         savings = float(previous_price) - float(current_price)
         block += savings_line(savings, discount_pct, recommended=recommended) + "\n"
     return block + "\n"

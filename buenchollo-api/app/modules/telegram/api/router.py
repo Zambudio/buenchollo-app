@@ -11,6 +11,7 @@ from app.core.channels import whatsapp_publishes
 from app.core.audit import audit_log
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
+from app.core.discount import ensure_discount
 from app.core.rate_limit import limiter
 from app.core.security import require_admin
 from app.modules.deals.infrastructure.repository import DealRepository
@@ -298,6 +299,8 @@ async def notify_deal(
         relay["content"] = content_of(payload.deal_id, payload.text, getattr(deal, "external_id", None))
         store_name = payload.store_name or store_name_of(deal)
         data = _notify_card_data(payload, deal)
+        if data is not None:
+            ensure_discount(data.current_price, data.previous_price)
 
         def entities_for(text: str) -> list[dict]:
             # Las entidades que mande el panel solo valen para su texto tal cual.
@@ -322,6 +325,7 @@ async def notify_deal(
     else:
         if not payload.title or payload.current_price is None:
             raise TelegramNotifyPayloadInvalid()
+        ensure_discount(payload.current_price, payload.previous_price)
         ok = await run_in_threadpool(
             bot.send_deal,
             title=payload.title,

@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
+from app.core.discount import DiscountTooLow
 from app.modules.deals.application.deal_service import DealService
 
 
@@ -20,6 +21,7 @@ def _stub_deal(status: str = "active", **overrides):
         title="Producto X",
         slug="producto-x",
         current_price=99.99,
+        previous_price=None,
         affiliate_url="https://example.com/p",
         status=status,
         created_by=None,
@@ -474,3 +476,53 @@ async def test_reaprovechar_un_publicado_no_adelanta_su_fecha_de_publicacion():
 
     assert existing.current_price == 15.0
     assert existing.published_at is published_at
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("data, passes", [
+    ({"current_price": 619.90, "previous_price": 619.99}, False),  # sin «status» sale activo
+    ({"current_price": 95, "previous_price": 100, "status": "active"}, False),
+    ({"current_price": 95, "previous_price": 100, "status": "scheduled"}, False),
+    ({"current_price": 90.5, "previous_price": 100, "status": "active"}, True),
+    ({"current_price": 95, "status": "active"}, True),  # sin precio anterior
+    ({"current_price": 95, "previous_price": 100, "status": "draft"}, True),
+    # Los automáticos tienen su propio mínimo, que comprueba el publicador.
+    ({"current_price": 95, "previous_price": 100, "price_reference_type": "amazon_was_price"}, True),
+])
+async def test_publicar_solo_en_la_web_exige_el_descuento_minimo(data, passes):
+    service, repo, matcher = _build_service()
+    if passes:
+        await service.create_deal({"title": "X", **data}, "user-1")
+        repo.create.assert_awaited_once()
+        return
+    with pytest.raises(DiscountTooLow):
+        await service.create_deal({"title": "X", **data}, "user-1")
+    repo.create.assert_not_awaited()
+    matcher.notify_matching_alerts.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status, price, changes, passes", [
+    ("draft", 95, {"status": "active"}, False),
+    ("expired", 95, {"status": "active"}, False),
+    ("draft", 95, {"status": "active", "current_price": 80}, True),
+    ("draft", 95, {"title": "Otro"}, True),
+    ("active", 80, {"current_price": 95}, False),
+    ("active", 80, {"previous_price": 85}, False),
+    ("active", 80, {"current_price": 95, "status": "expired"}, True),
+    # Ya estaba en la web por debajo del mínimo: se puede corregir y no se retira.
+    ("active", 95, {"title": "Otro"}, True),
+    ("active", 95, {"current_price": 96}, True),
+])
+async def test_editar_no_puede_publicar_por_debajo_del_minimo(status, price, changes, passes):
+    service, repo, _ = _build_service()
+    deal = _stub_deal(status, current_price=price, previous_price=100)
+    repo.get_by_id = AsyncMock(return_value=deal)
+    if passes:
+        await service.update_deal(deal.id, dict(changes))
+        repo.update.assert_awaited_once()
+        return
+    with pytest.raises(DiscountTooLow):
+        await service.update_deal(deal.id, dict(changes))
+    assert (deal.status, deal.current_price) == (status, price)
+    repo.update.assert_not_awaited()

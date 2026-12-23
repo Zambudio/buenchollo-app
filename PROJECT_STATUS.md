@@ -3,6 +3,16 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Los chollos manuales necesitan un 10 % de descuento (sin desplegar)
+
+- **Problema**: el POCO F9 Pro de las 21:00 salió con «-0 %» y «Ahorras 0,09 €» (619,90 € frente a 619,99 €). El dueño pidió rechazar todo lo que no
+  llegue al 10 %. De las 730 manuales publicadas, 14 no llegaban.
+- **Cambio**: se comprueba al publicar (también solo en la web), programar, editar o mover, y otra vez con el precio actual antes de la hora. Si no llega, no sale en ningún sitio y
+  el motivo queda en el calendario y en un aviso al canal Admin, nunca en el principal. La tarjeta y el texto nunca anuncian un 0 %. El porcentaje se calcula en un solo sitio, `app/core/discount.py`.
+- **Revisión diaria**: usa el mismo 10 % para devolver una oferta a la web (antes, 5 %). El campo «Descuento mínimo para reactivar» desaparece del panel.
+  Lo que ya está activo no se retira.
+- **Desplegar**: API, scheduler y web. Sin migraciones. Guía: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md).
+
 ## 2026-12-23 · Los chollos manuales salen directos al canal principal (sin desplegar)
 
 - **Problema**: el panel proponía el canal Admin, por el bot, y el dueño reenviaba a mano para conservar los iconos. Con el mensajero ya no hace falta.

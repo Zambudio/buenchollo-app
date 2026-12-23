@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from app.modules.catalog.domain.offer_rules import Observation, RulesConfig
 from app.modules.catalog.domain.parked_drafts import decide_parked, is_eligible, missing_fields
 
-CFG = RulesConfig(tolerance_percent=Decimal("10"), min_discount_percent=5)
+CFG = RulesConfig(tolerance_percent=Decimal("10"))
 
 
 def _obs(price="100", *, found=True, in_stock=True, discount=None, reference=None):
@@ -55,3 +55,8 @@ def test_aparcado_por_stock_se_activa_si_vuelve_dentro_de_la_tolerancia():
     assert decide_parked("out_of_stock", Decimal("100"), None, _obs("100", discount=0), CFG) == (
         "no_offer", "no_longer_deal",
     )
+
+
+def test_por_debajo_del_descuento_minimo_queda_sin_oferta():
+    result = decide_parked("out_of_stock", Decimal("95"), Decimal("100"), _obs("95", discount=5, reference="100"), CFG)
+    assert result == ("no_offer", "out_of_stock")
