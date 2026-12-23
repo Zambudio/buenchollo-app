@@ -51,8 +51,7 @@
 - **TD-57 — Frontend: bundle inicial de 776 kB y componentes grandes (AUD-17, AUD-18).**
   Analizar el chunk inicial y separar por ruta; extraer hooks y subcomponentes de
   `chollo.$slug.tsx`, `RecommendedAlertsBlock`, `TelegramPanel`, `admin.chollos.tsx` y
-  `ScheduledDealsCalendar`; un único patrón de carga de datos (TanStack Query) y
-  `QueryClient` por petición en el Worker.
+  `ScheduledDealsCalendar`; un único patrón de carga de datos (TanStack Query).
 - **TD-58 — Accesibilidad (AUD-19).** Lightbox de la ficha y panel de Telegram con diálogos
   hechos a mano (sin foco ni Escape); ≈ 80 controles sin etiqueta asociada; textos de 10 px.
 - **TD-59 — Huecos de test (AUD-22).** Tests de contrato con respuestas grabadas de Amazon y
@@ -206,14 +205,6 @@
 - **TD-102 — `test_peticion_no_valida` falla a veces en Windows.** `rembg_server.py` contesta 400 sin leer el cuerpo y Windows puede cortar
   la conexión antes. En producción da igual: el cliente trata el corte como el 400. El arreglo es leer el cuerpo antes de contestar, pero
   obliga a recrear el contenedor del quitafondos: hacerlo la próxima vez que se toque.
-
-## 🟢 Baja — web (2026-12-23)
-
-- **TD-95 — Aviso de React #418 al abrir la web.** La portada y los artículos dan en consola un error de hidratación: el HTML del servidor no
-  coincide con el que espera el navegador y React lo vuelve a pintar. Ya pasaba antes de la #206. Las páginas se ven bien; falta la causa.
-  Visto con el carrusel del blog, que no lo causa: sale en tema claro en todas las páginas probadas (`/`, `/blog`, `/contacto`) y no en oscuro
-  con datos estables. Dos sitios donde mirar: el script de tema de `__root.tsx` y el `QueryClient` único de `src/lib/query-client.ts`, que en el
-  Worker guarda datos entre peticiones: tras publicar un artículo, el HTML puede traer la lista anterior y el aviso sale también en oscuro.
 
 ## 🟢 Baja — buscador (2026-12-23)
 

@@ -1,4 +1,11 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 
 export type Theme = "dark" | "light";
 export type ThemeMode = Theme | "system";
@@ -42,9 +49,21 @@ interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
+const subscribeToNothing = () => () => {};
+
+/** false en el servidor y mientras React hidrata; true después. */
+function useHydrated(): boolean {
+  return useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>(() => resolveInitialMode());
   const [theme, setTheme] = useState<Theme>(() => resolveTheme(mode));
+  const hydrated = useHydrated();
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -77,11 +96,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     setMode(theme === "dark" ? "light" : "dark");
   };
 
-  return (
-    <ThemeContext.Provider value={{ theme, mode, setMode, toggleTheme }}>
-      {children}
-    </ThemeContext.Provider>
-  );
+  // El servidor no conoce la preferencia y pinta el tema oscuro. Al hidratar hay
+  // que partir de lo mismo o React descarta el HTML (error #418); la clase de
+  // <html> no espera, porque la pone THEME_INIT_SCRIPT.
+  const value: ThemeContextValue = {
+    theme: hydrated ? theme : "dark",
+    mode: hydrated ? mode : "system",
+    setMode,
+    toggleTheme,
+  };
+
+  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 
 export function useTheme(): ThemeContextValue {

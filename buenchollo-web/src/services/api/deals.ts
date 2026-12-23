@@ -246,8 +246,12 @@ export const dealsService = {
   },
 
   /** «Top de la semana»: activos con más descuento de los últimos 7 días (máx. 10).
-   *  Caché de 60 s: no depende de la página del feed, así que paginar no lo repite. */
+   *  Caché de 60 s: no depende de la página del feed, así que paginar no lo repite.
+   *  Solo en el navegador: en el Worker la compartirían todos los visitantes. */
   getWeeklyTop: (limit = 10): Promise<DealCardData[]> => {
+    if (typeof window === "undefined") {
+      return apiClient.get<DealCardData[]>(`/deals/weekly-top?limit=${limit}`);
+    }
     const now = Date.now();
     if (!weeklyTopCache || weeklyTopCache.limit !== limit || now - weeklyTopCache.at > 60_000) {
       const request = apiClient.get<DealCardData[]>(`/deals/weekly-top?limit=${limit}`);
