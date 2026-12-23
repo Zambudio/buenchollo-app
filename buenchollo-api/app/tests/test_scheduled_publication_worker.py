@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
@@ -213,19 +214,62 @@ async def test_un_cambio_de_precio_no_borra_lo_escrito_a_mano(price):
     assert all(line in sent for line in HAND_WRITTEN.split("\n") if line)
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("written, old", [
-    ("por 100 €", "100.00"), ("a 100,00€", "100.00"), ("solo 1.100,50 euros", "1100.50"), ("99.95 €", "99.95"),
-])
-async def test_si_el_precio_viejo_esta_escrito_en_la_frase_se_rehace_el_texto(written, old):
+async def publish_after_price_change(phrase, old="70", new=76.0, previous="100", discount=30, **deal):
     scheduled = scheduled_deal()
-    scheduled.offer_price, scheduled.regular_price = Decimal(old), Decimal("2000")
-    scheduled.telegram_text = HAND_WRITTEN.replace("Escrito a mano", f"Escrito a mano {written}")
-    worker, bot = worker_for(scheduled, ProductPreview(current_price=float(old) - 5, in_stock=True))
-
+    scheduled.offer_price, scheduled.regular_price = Decimal(old), Decimal(previous)
+    scheduled.discount_percentage = discount
+    scheduled.telegram_text = HAND_WRITTEN.replace("Escrito a mano", phrase)
+    vars(scheduled.deal).update(deal)
+    worker, bot = worker_for(scheduled, ProductPreview(current_price=new, in_stock=True))
     await worker.process_due(datetime.now(timezone.utc))
+    return bot.posts[0]["text"]
 
-    assert written not in bot.posts[0]["text"]
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phrase", [
+    "¡Un 30 % de descuento!", "Un 30% menos", "Un 30 por ciento menos", "Baja 30", "-30", "Treinta por ciento menos",
+    "Ahorras 30 €", "Ahorro de 30,00 euros", "Te quedas 30€ en el bolsillo",
+    "A 70,- €", "Por €70", "Se queda en 70", "Por 70,00", "**70** €", "70'00 €", "A 70 pavos", "Setenta euros",
+    "Precio mínimo histórico", "A mitad de precio", "Más barato que nunca", "💰 Ahorro: 30 €\nCaro no es",
+])
+async def test_con_un_posible_dato_viejo_se_rehace_el_texto(phrase):
+    sent = await publish_after_price_change(phrase)
+
+    assert phrase not in sent and "#Hogar" not in sent  # rehecho entero
+    assert "76,00" in sent and "24" in sent
+    assert not re.search(r"(?<!\d)(?:70|30)(?!\d)", sent)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phrase, old, new", [
+    ("Por 1 299", "1299.00", 1250.0), ("Por 1.299", "1299.00", 1250.0), ("Por menos de 70", "69.99", 65.0),
+    ("Por 48,5", "48.50", 45.0), ("Te ahorras 101", "1299.00", 1250.0),
+])
+async def test_tambien_redondeado_y_con_miles(phrase, old, new):
+    assert phrase not in await publish_after_price_change(phrase, old, new, previous="1400", discount=7)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("phrase", ["Pantalla de 55 pulgadas y 170 Hz", "Batería de 7000 mAh 🔋", "Modelo 7030"])
+async def test_otras_cifras_no_rehacen_el_texto(phrase):
+    sent = await publish_after_price_change(phrase)
+
+    assert phrase in sent and "#Hogar" in sent and "76,00" in sent
+
+
+@pytest.mark.asyncio
+async def test_lo_que_no_es_el_precio_se_conserva_en_la_linea_de_fin():
+    line = "⚠️ Finaliza el domingo a las 23:59"
+    assert line in await publish_after_price_change(f"Escrito a mano\n\n{line}")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("description, saved", [("Ahorras 30 € con esta oferta", 70), ("Se queda en 65", 65)])
+async def test_al_rehacer_no_vuelve_el_dato_viejo_desde_la_descripcion(description, saved):
+    """El segundo caso es de una ficha guardada a 65 que ya había subido a 70."""
+    sent = await publish_after_price_change("Ahorras 30 €", short_description=description, current_price=Decimal(saved))
+
+    assert description not in sent and "✏️" not in sent and "76,00" in sent
 
 
 @pytest.mark.asyncio

@@ -100,8 +100,9 @@ para revisar algo antes: sale por el bot, sin iconos animados. Al editar o mover
 
 - El texto escrito a mano sale tal cual, con sus emojis y en negrita. Los signos de formato (`**`) se ven como texto.
 - **Con foto caben 1024 caracteres.** El panel no deja pasar más, porque el bot no podría hacer de respaldo.
-- **Si el precio cambia un poco** antes de la hora, solo cambia el precio. El texto se rehace entero si el precio viejo está escrito en una frase o si
-  falta el título con 🍄 y no hay línea 💶.
+- **Si el precio cambia** antes de la hora, el texto se conserva solo si no habla de precios. Con un «€», un «%», palabras como «ahorro», «descuento» o
+  «precio», o una cifra igual al precio, al ahorro o al porcentaje de antes, se rehace entero y se pierde lo escrito a mano. Una cifra en letra y sin
+  «euros» («se queda en setenta»), o una escrita en el título, no se detecta.
 
 ### Pasar al principal las que ya estaban programadas
 

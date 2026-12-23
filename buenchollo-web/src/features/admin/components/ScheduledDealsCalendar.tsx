@@ -79,7 +79,7 @@ interface EditorState {
 }
 
 const DEFAULT_CHANNEL = "Canal principal (por defecto)";
-const KEPT_CHANNEL = "Otro canal (se conserva)";
+const KEPT_CHANNEL = "El que ya tenía (no se pudo comprobar cuál)";
 
 function editorFromDeal(deal: ScheduledDealData): EditorState {
   return {

@@ -33,7 +33,7 @@ from app.modules.telegram.application.main_channel import (
     MainChannelPublisher, build_main_channel_publisher, content_of,
 )
 from app.modules.telegram.application.post_generator import TelegramPostGenerator
-from app.modules.telegram.application.reprice import reprice_for_new_price
+from app.modules.telegram.application.reprice import keep_after_price_change, may_quote_old_price
 from app.modules.telegram.application.post_sender import ReadyPost, deliver_post, prepare_post
 from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
 from app.modules.telegram.application.whatsapp_formatter import to_whatsapp_text
@@ -472,21 +472,29 @@ class ScheduledPublicationWorker:
             raise RuntimeError("TELEGRAM_MAIN_CHANNEL_ID no configurado")
 
         if current_price != old_price and scheduled.web_ready:
+            old = {
+                "old_price": old_price, "old_discount": scheduled.discount_percentage,
+                "previous_price": scheduled.regular_price,
+            }
             scheduled.offer_price = current_price
             scheduled.discount_percentage = self._discount(
                 current_price, scheduled.regular_price
             )
-            # El texto del dueño se conserva: solo cambian las líneas de precio.
-            scheduled.telegram_text = reprice_for_new_price(
-                scheduled.telegram_text, old_price=old_price, price=current_price,
-                previous_price=scheduled.regular_price, discount_pct=scheduled.discount_percentage,
-                expires_at=scheduled.deal.expires_at, now=now, recommended=_recommended(scheduled),
-            ) or self.generator.generate_text(
+            description = scheduled.deal.short_description or scheduled.description_web
+            # Dos cambios seguidos: la descripción puede hablar aún del precio de la ficha.
+            saved = {
+                **old, "old_price": Decimal(str(scheduled.deal.current_price)),
+                "old_discount": scheduled.deal.discount_percentage,
+            }
+            if description and any(may_quote_old_price(description, **values) for values in (old, saved)):
+                description = None
+            # El texto del dueño se conserva si no puede llevar un dato viejo; si no, se rehace.
+            scheduled.telegram_text = keep_after_price_change(scheduled.telegram_text, **old) or self.generator.generate_text(
                 title=scheduled.title,
                 current_price=float(current_price),
                 previous_price=float(scheduled.regular_price) if scheduled.regular_price else None,
                 discount_pct=scheduled.discount_percentage,
-                description=scheduled.deal.short_description or scheduled.description_web,
+                description=description,
                 affiliate_url=scheduled.affiliate_url,
                 expires_at=scheduled.deal.expires_at.isoformat() if scheduled.deal.expires_at else None,
                 recommended=_recommended(scheduled),
