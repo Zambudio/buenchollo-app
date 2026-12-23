@@ -4,8 +4,8 @@ Publica en el canal principal con la cuenta del dueño, para que los posts conse
 animación. Nunca salen los dos. Por qué es así: [diseño](../superpowers/specs/2026-12-22-mensajero-telegram-design.md) y [ADR-031](../adr/ADR-031-mensajero-telegram.md).
 
 **Estado (2026-12-23): pasos 1 a 3 hechos con `91a6a4a`; parado en el 4.** El token está en el `.env`, con el interruptor apagado, y la imagen y la
-sesión, en el NAS. En el PC ya no hay sesión. El servicio no ha arrancado nunca. La comprobación previa no publicó nada:
-`Ninguna de las últimas 30 fotos del chat de admin lleva iconos animados.` No se sabe aún por qué. Todo sale por el bot.
+sesión, en el NAS. En el PC ya no hay sesión. El servicio no ha arrancado nunca. El primer intento no publicó nada: buscaba un chollo en
+el chat de admin y la cuenta no ve allí ninguna foto. Ahora el chollo lo compone la API. Todo sale por el bot.
 
 ## Apagarlo
 
@@ -52,10 +52,13 @@ nas "$VOL sh -c 'cd /data && sha256sum -b $F'"
 Solo si las tres huellas coinciden, borra la del PC: `rm ~/.buenchollo-mensajero/mensajero.session`. **Hasta entonces no arranques nada**: la misma
 sesión en dos sitios a la vez puede hacer que Telegram la cierre.
 
-**4. Comprobación previa.** Lee del chat de admin el último chollo con foto e iconos y lo publica **solo en el canal privado de prueba**:
+**4. Comprobación previa.** La API compone un chollo real tal como lo mandaría al servicio y la comprobación lo publica **solo en el canal
+privado de prueba**. No lee ningún otro chat. El primer comando, en `buenchollo-api/` con sus dependencias (vale el entorno local):
 
 ```bash
-compose run --rm -T buenchollo-mensajero python -m mensajero.previa
+python scripts/relay_sample.py > /tmp/peticion.json
+nas "$D run --rm -i --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --memory 192m \
+  -v buenchollo-mensajero-sesion:/data buenchollo-mensajero:$C python -m mensajero.previa" < /tmp/peticion.json
 ```
 
 Tiene que acabar en `RESULTADO: SIRVE`, que exige iconos, enlaces, formato y foto. Si no, para aquí: todo sigue saliendo por el bot.
@@ -141,7 +144,7 @@ Una programada en duda se ve como «Comprobando si salió en Telegram» y acaba 
 
 ## Límites
 
-- Solo escribe en el canal público `buenchollotech`, fijado en `mensajero/canal.py`. Solo lee los últimos 50 mensajes de ese mismo canal, y solo para resolver una duda. La comprobación previa lee solo el de admin.
+- Solo escribe en el canal público `buenchollotech`, fijado en `mensajero/canal.py`. Solo lee los últimos 50 mensajes de ese mismo canal, y solo para resolver una duda. La comprobación previa solo usa el canal privado de prueba.
 - **Quien administre el NAS puede leer el volumen**, y con él la cuenta. El volumen no entra en la copia de la base de datos ni en la carpeta
   compartida; no lo incluyas en copias del NAS.
 - La API no edita ni borra mensajes. Hazlo desde Telegram: si lo editara el bot, perdería los iconos.

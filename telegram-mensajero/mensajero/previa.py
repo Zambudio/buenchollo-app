@@ -1,74 +1,35 @@
-"""Comprobación previa, a mano y con el servicio parado: coge del chat de admin el
-último chollo con foto e iconos, lo publica SOLO en el canal privado de prueba con el
-mismo código que usa el servicio y compara el resultado.
+"""Comprobación previa, a mano y con el servicio parado: recibe por la entrada estándar
+la misma petición que la API manda al servicio (`scripts/relay_sample.py`), la publica
+SOLO en el canal privado de prueba con el mismo código que usa el servicio y compara el
+resultado con lo pedido. No lee ningún otro chat.
 
-    python -m mensajero.previa          (con TELEGRAM_ADMIN_CHANNEL_ID)
+    python -m mensajero.previa < peticion.json
 """
 
 import asyncio
+import json
 import os
 import sys
 from dataclasses import fields
 from typing import Any
 
 from telethon.tl import types
-from telethon.tl.functions import channels, messages
 
 from mensajero import network
 from mensajero.assistant import _explain
-from mensajero.canal import NotReady, PostDoor, new_random_id
-from mensajero.compare import YES, Report, compare, custom_emoji
-from mensajero.gateway import Door, Gateway, Rejected, UnknownDelivery
+from mensajero.canal import NotReady, PostDoor, new_random_id, to_entities
+from mensajero.compare import YES, Report, compare
+from mensajero.gateway import Gateway, Rejected, UnknownDelivery
 from mensajero.network import limited
-from mensajero.servidor import data_dir, lock_account, make_client
+from mensajero.relevo import Order
+from mensajero.servidor import MAX_BODY, data_dir, lock_account, make_client, parse_order
 from mensajero.session import STATE_FILE, close_client, read_private
 from mensajero.terminal import UserError
 
-RECENT = 30
 LABELS = {
     "text": "Texto idéntico", "custom_emoji": "Iconos animados", "formatting": "Formato", "links": "Enlaces",
     "photo": "Foto", "sender": "Muestra remitente",
 }
-
-
-class AdminChat(Door):
-    """Lee las fotos recientes del chat de admin y nada más. Para encontrarlo usa dos
-    listas de chats propios que no traen mensajes."""
-
-    def __init__(self, invoke: Any, chat_id: str) -> None:
-        super().__init__(invoke)
-        self._wanted = chat_id.strip()
-        self._peer: types.InputPeerChannel | None = None
-
-    async def last_deal(self) -> types.Message:
-        await self._find()
-        found = await self._call(messages.SearchRequest(
-            peer=self._peer, q="", filter=types.InputMessagesFilterPhotos(), min_date=None, max_date=None,
-            offset_id=0, add_offset=0, limit=RECENT, max_id=0, min_id=0, hash=0,
-        ))
-        for message in found.messages:
-            if (
-                isinstance(message, types.Message) and isinstance(message.media, types.MessageMediaPhoto)
-                and message.peer_id == types.PeerChannel(self._peer.channel_id) and custom_emoji(message)
-            ):
-                return message
-        raise UserError(f"Ninguna de las últimas {RECENT} fotos del chat de admin lleva iconos animados.")
-
-    async def _find(self) -> None:
-        for request in (channels.GetGroupsForDiscussionRequest(), channels.GetAdminedPublicChannelsRequest()):
-            for chat in (await self._call(request)).chats:
-                if isinstance(chat, types.Channel) and f"-100{chat.id}" == self._wanted:
-                    self._peer = types.InputPeerChannel(chat.id, chat.access_hash)
-                    return
-        raise UserError("No se encuentra el chat de admin entre los que administra la cuenta.")
-
-    def _allows(self, request: Any) -> bool:
-        match request:
-            case channels.GetGroupsForDiscussionRequest() | channels.GetAdminedPublicChannelsRequest():
-                return self._peer is None
-            case messages.SearchRequest():
-                return self._peer is not None and request.peer == self._peer
-        return False
 
 
 class TestChannel(PostDoor):
@@ -79,30 +40,47 @@ class TestChannel(PostDoor):
         self._target = types.InputPeerChannel(*channel)
 
 
-async def run(client: Any, state: dict[str, Any], admin_chat: str) -> Report:
+def read_order(raw: bytes) -> Order:
+    try:
+        if len(raw) > MAX_BODY:
+            raise ValueError
+        return parse_order(json.loads(raw))
+    except (KeyError, TypeError, ValueError):
+        raise UserError("No ha llegado un chollo de prueba válido. No se envía nada.") from None
+
+
+def expected(order: Order) -> types.Message:
+    """Lo que debe verse: Telegram quita los espacios del final, y con ellos su formato."""
+    text = order.text.rstrip()
+    end = len(text.encode("utf-16-le")) // 2
+    entities = to_entities(order.entities)
+    for entity in entities:
+        entity.length = min(entity.length, end - entity.offset)
+    media = types.MessageMediaPhoto() if order.photo else None
+    return types.Message(id=0, peer_id=None, date=None, message=text, entities=entities, media=media)
+
+
+async def run(client: Any, state: dict[str, Any], order: Order) -> Report:
     channel = state.get("channel")
     # La misma comprobación que en la prueba: canal propio, privado, con su título y sin nadie más.
     if not channel or not await Gateway(client).reopen_channel(*channel, []):
         raise UserError("No está el canal privado de prueba, o ya no es privado. No se envía nada.")
-    original = await AdminChat(client, admin_chat).last_deal()
-    photo = await limited(client.download_media(original.media, file=bytes))
-    if not photo:
-        raise UserError("No se ha podido descargar la foto.")
     door = TestChannel(client, channel)
-    message_id, _ = await door.publish(
-        original.message, original.entities, await door.upload(photo), new_random_id(), silent=True
-    )
+    entities = to_entities(order.entities)
+    photo = await door.upload(order.photo) if order.photo else None
+    message_id, _ = await door.publish(order.text, entities, photo, new_random_id(), silent=True)
     reader = Gateway(client)
     if not await reader.reopen_channel(*channel, [message_id]):
         raise UserError("Publicado en el canal de prueba, pero no se puede releer.")
     result = await reader.read(message_id)
     if result is None:
         raise UserError("Publicado en el canal de prueba, pero ya no está.")
-    return compare(original, result)
+    result.message = result.message.rstrip()
+    return compare(expected(order), result)
 
 
 def works(report: Report) -> bool:
-    """Más exigente que en la prueba: el original tiene que llevar de todo."""
+    """Más exigente que en la prueba: el chollo tiene que llevar de todo."""
     return report.usable and report.links == report.formatting == report.photo == YES
 
 
@@ -111,14 +89,14 @@ def render(report: Report) -> str:
     return "\n".join([*lines, "", "RESULTADO: " + ("SIRVE" if works(report) else "NO SIRVE")])
 
 
-async def _main(admin_chat: str) -> Report:
+async def _main(order: Order) -> Report:
     folder = data_dir()
     client = make_client(folder)
     if client is None:
         raise UserError("No hay sesión en el volumen.")
     try:
         await limited(client.connect(), network.CONNECT_SECONDS)
-        return await run(client, read_private(folder / STATE_FILE), admin_chat)
+        return await run(client, read_private(folder / STATE_FILE), order)
     finally:
         await close_client(client)
 
@@ -126,9 +104,10 @@ async def _main(admin_chat: str) -> Report:
 def main() -> int:
     try:
         os.umask(0o077)
+        order = read_order(sys.stdin.buffer.read(MAX_BODY + 1))
         lock = lock_account(data_dir())
         try:
-            report = asyncio.run(_main(os.environ.get("TELEGRAM_ADMIN_CHANNEL_ID", "")))
+            report = asyncio.run(_main(order))
         finally:
             lock.close()
     except UnknownDelivery:

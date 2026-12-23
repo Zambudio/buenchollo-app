@@ -120,6 +120,6 @@ jobs:
           mkdir origen && echo '{}' > origen/claves.json
           tar -C origen -cf - claves.json | docker run --rm -i --network none -v buenchollo-mensajero-sesion:/data buenchollo-mensajero:ci sh -c 'umask 077 && tar -xf - -C /data'
           docker run --rm --network none -v buenchollo-mensajero-sesion:/data buenchollo-mensajero:ci stat -c %a:%u /data/claves.json | grep -x 600:10001
-          docker run --rm --network none -v buenchollo-mensajero-sesion:/data buenchollo-mensajero:ci python -m mensajero.previa | tee salida.txt || true
+          echo '{"clave": "x", "canal": "x", "texto": "x", "entidades": [], "caduca": 0}' | docker run --rm -i --network none -v buenchollo-mensajero-sesion:/data buenchollo-mensajero:ci python -m mensajero.previa | tee salida.txt || true
           grep 'No hay sesión' salida.txt
           docker logs buenchollo-mensajero 2>&1 | tail -20

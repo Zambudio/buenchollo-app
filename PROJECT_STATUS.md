@@ -14,8 +14,8 @@
   también lo automático. Mientras tanto ese producto no sale por ninguna vía. Una programada del dueño solo cuenta como publicada si consta que salió.
   Cierra TD-84. Se quitó la repetición automática: tres revisiones seguidas encontraron fallos en ella.
 - **Estado**: aprobada en `91a6a4a`. Imagen, token y sesión ya en el NAS, con el servicio sin arrancar y el interruptor apagado.
-- **Pendiente**: la comprobación previa con foto. El primer intento no publicó nada: ninguna de las últimas 30 fotos del chat de admin lleva iconos
-  animados. Después, arrancar el servicio, desplegar la API y encender.
+- **Pendiente**: la comprobación previa con foto. El primer intento no publicó nada: buscaba el chollo en el chat de admin, donde la cuenta no ve
+  ninguna foto. Ahora lo compone la API. Después, arrancar el servicio, desplegar la API y encender.
 
 ## 2026-12-23 · Buscar en otras tiendas (fase 2 del comparador, en PR, sin desplegar)
 

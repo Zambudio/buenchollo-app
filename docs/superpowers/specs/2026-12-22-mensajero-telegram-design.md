@@ -112,8 +112,9 @@ reconstruye nada y es lo más parecido al gesto manual.
 - La imagen se construye **desde el commit de git enviado por SSH**, no desde la carpeta compartida, donde podría cambiarla cualquiera.
 - Registros: solo estados y tipos de error; ni textos, ni claves, ni datos de la cuenta.
 
-**Comprobación previa**, preparada y sin ejecutar: `python -m mensajero.previa` toma del chat de admin el último chollo con foto e iconos, lo
-publica **solo en el canal privado de prueba** con el mismo código que usará el servicio y lo compara. Es lo único que lee el chat de admin.
+**Comprobación previa**: `python -m mensajero.previa` recibe la misma petición que la API manda al servicio, con un chollo real
+(`buenchollo-api/scripts/relay_sample.py`), la publica **solo en el canal privado de prueba** con el mismo código que usará el servicio y compara
+el resultado. No lee el chat de admin: la primera versión lo hacía y la cuenta no ve allí ninguna foto.
 
 ### Quién decide qué
 

@@ -1,4 +1,4 @@
-"""Cuenta simulada para el servicio: canal principal, chat de admin y canal de prueba."""
+"""Cuenta simulada para el servicio: canal principal y canal de prueba."""
 
 import asyncio
 import time
@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from telethon.tl import types
 from telethon.tl.functions import channels, messages, upload
 
-from tests.fakes import ADMIN_ID, MAIN_ID, FakeTelegram, admin_chat, main_channel, post
+from tests.fakes import MAIN_ID, FakeTelegram, main_channel, post
 
 MAIN = f"-100{MAIN_ID}"
 PHOTO = b"\xff\xd8\xff" + b"x" * 600_000
@@ -21,14 +21,12 @@ ENTITIES = [
 class FakeAccount(FakeTelegram):
     """También hace de cliente de Telethon."""
 
-    def __init__(self, main=None, admin_posts=(), clock=time.time):
+    def __init__(self, main=None, clock=time.time):
         super().__init__()
         self.clock = clock
         self.history = None    # None: lo enviado y un mensaje de ayer
         self.hide = False      # lo enviado aún no se ve en el canal
         self.public = [main or main_channel()]
-        self.groups = [admin_chat()]
-        self.admin_posts = list(admin_posts)
         self.connected = False
         self.connections = 0
         self.connect_error = None
@@ -50,9 +48,6 @@ class FakeAccount(FakeTelegram):
     async def disconnect(self):
         self.connected = False
 
-    async def download_media(self, media, file):
-        return PHOTO
-
     async def __call__(self, request):
         if self.during_send and isinstance(request, (messages.SendMediaRequest, messages.SendMessageRequest)):
             await self.during_send()
@@ -62,8 +57,6 @@ class FakeAccount(FakeTelegram):
         match request:
             case channels.GetAdminedPublicChannelsRequest():
                 return types.messages.Chats(self.public)
-            case channels.GetGroupsForDiscussionRequest():
-                return types.messages.Chats(self.groups)
             case upload.SaveFilePartRequest():
                 return True
             case messages.GetHistoryRequest():
@@ -71,8 +64,6 @@ class FakeAccount(FakeTelegram):
                     pts=1, count=1, messages=self._recent() if self.history is None else self.history, topics=[],
                     chats=[], users=[],
                 )
-            case messages.SearchRequest():
-                return types.messages.Messages(messages=self.admin_posts, topics=[], chats=[], users=[])
         return super()._answer(request)
 
     def _deliver(self, request, random_id, text, entities, media):
@@ -89,10 +80,6 @@ class FakeAccount(FakeTelegram):
         main = types.PeerChannel(MAIN_ID)
         seen = [] if self.hide else [m for m in reversed(self.sent.values()) if m.peer_id == main]
         return [*seen, post(1, peer_id=main, date=self._date(24 * 3600), message="de ayer")]
-
-
-def admin_post(message_id=5, **changes):
-    return post(message_id, **{"peer_id": types.PeerChannel(ADMIN_ID), "post": False, **changes})
 
 
 class Clock:

@@ -12,10 +12,8 @@ services:
     networks: [api]
     # Lo que tarda como mucho en terminar un envío ya empezado.
     stop_grace_period: 60s
-    # El id del chat de admin solo lo usa la comprobación previa.
     environment:
       - TELEGRAM_RELAY_TOKEN=${TELEGRAM_RELAY_TOKEN:-}
-      - TELEGRAM_ADMIN_CHANNEL_ID=${TELEGRAM_ADMIN_CHANNEL_ID:-}
     volumes:
       - sesion:/data
     read_only: true
