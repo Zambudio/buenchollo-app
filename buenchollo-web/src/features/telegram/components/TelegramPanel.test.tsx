@@ -65,6 +65,29 @@ describe("TelegramPanel", () => {
     expect(mocks.generate).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [true, "(PVP recomendado 120,00 €)"],
+    [undefined, "(antes 120,00 €)"],
+  ])(
+    "la plantilla de emergencia no llama «antes» al recomendado (%s)",
+    async (recommended, line) => {
+      mocks.generate.mockRejectedValue(new Error("API caída"));
+      renderWithProviders(
+        <TelegramPanel
+          dealData={{
+            title: "Chollo de prueba",
+            current_price: 99,
+            previous_price: 120,
+            affiliate_url: "https://amazon.es/dp/B0D9WH9WLD",
+            recommended,
+          }}
+          onClose={vi.fn()}
+        />,
+      );
+      expect(await screen.findByDisplayValue((text) => text.includes(line))).toBeInTheDocument();
+    },
+  );
+
   it("usa la siguiente franja calculada como valor inicial", async () => {
     const nextSlot = new Date(Date.now() + 24 * 60 * 60_000);
     nextSlot.setMinutes(0, 0, 0);

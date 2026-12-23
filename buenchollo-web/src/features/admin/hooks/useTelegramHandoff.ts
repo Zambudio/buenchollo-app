@@ -3,6 +3,7 @@
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
 import { errorMessage } from "@/lib/errors";
+import { hasRecommendedPrice } from "@/lib/format";
 import type { DealDetailData } from "@/services/api/deals";
 import { scheduledDealsService } from "@/services/api/scheduled-deals";
 import type { TelegramGenerateRequest } from "@/services/api/telegram";
@@ -15,6 +16,8 @@ export type TelegramPanelData = TelegramGenerateRequest & {
   store_name?: string | null;
   /** Borrador ya preparado en Editar chollo: el panel lo carga sin regenerar. */
   initial_text?: string | null;
+  /** El precio anterior es el PVP recomendado (chollos automáticos). */
+  recommended?: boolean;
 };
 
 /** Datos del panel a partir de un deal ya guardado. */
@@ -32,6 +35,7 @@ export function telegramDataFromDeal(d: DealDetailData): TelegramPanelData {
     expires_at: d.expires_at,
     // Redes de afiliación: el post lleva la línea de envío (Amazon, igual que antes).
     ...(d.affiliate_program_id ? { shipping_info: d.shipping_info ?? null } : {}),
+    ...(hasRecommendedPrice(d) ? { recommended: true } : {}),
     images: allImages,
     image_url: allImages[0] ?? null,
   };

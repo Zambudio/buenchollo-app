@@ -23,6 +23,14 @@ _COLOURS = frozenset(
 )
 _STOPWORDS = frozenset("de del con para por y e o en la el los las un una color".split())
 MAX_TITLE = 120
+_UNITS = {"dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6}
+_COUNT = r"(\d{1,2}|dos|tres|cuatro|cinco|seis)"
+# Un tramo que no diga nada más: «Paquete de 3», «(2-Pack)». Ni «4 unidades» (¿de
+# qué?), ni «pack de 3 cuchillas», ni «hasta 50 unidades».
+_PACK = re.compile(rf"(?:pack|paquete|lote) de {_COUNT}|(\d{{1,2}})[- ]?pack")
+_PACK_SPLIT = re.compile(r"[,|;()\[\]]|\s[-–—_]\s")
+# El producto lleva algo más y no se sabe de qué son las unidades.
+_BUNDLE = re.compile(r"\s\+\s|\b(?:con|incluye|incluido|incluidos|incluidas|y|mas|kit|set)\b")
 MIN_TITLE_WORDS = 4
 
 
@@ -48,7 +56,30 @@ def title_key(brand: str, title: str) -> str:
     return f"{' '.join(sorted(brand_words))}|{' '.join(sorted(set(words)))}"
 
 
+def pack_units(raw: str) -> int | None:
+    """Unidades de un pack, solo si el título lo dice justo detrás del nombre del
+    producto y sin nada más. Ante la duda, None: mejor que falte a que mienta."""
+    parts = [p for p in (p.strip() for p in _PACK_SPLIT.split(_plain(raw or ""))) if p]
+    counts = [match for match in map(_PACK.fullmatch, parts) if match]
+    if len(parts) < 2 or len(counts) != 1 or counts[0].string != parts[1] or _BUNDLE.search(parts[0]):
+        return None
+    value = counts[0].group(1) or counts[0].group(2)
+    units = _UNITS.get(value) or int(value)
+    return units if units >= 2 else None
+
+
 def display_title(raw: str) -> str:
+    """El título corto, que en un pack seguro dice cuántas unidades son."""
+    title, units = _short_title(raw), pack_units(raw)
+    if units is None or pack_units(title) == units:
+        return title
+    suffix = f", pack de {units}"
+    if len(title) + len(suffix) > MAX_TITLE:
+        title = title[: MAX_TITLE - len(suffix) - 1].rsplit(" ", 1)[0].rstrip(",;:…") + "…"
+    return title + suffix
+
+
+def _short_title(raw: str) -> str:
     """Título corto a partir del de Amazon, que llega relleno de palabras clave:
     el primer tramo y, si se queda en nada («ASUS TUF Gaming»), los siguientes."""
     parts = [p.strip() for p in _TITLE_SPLIT.split(raw or "") if p.strip()]
@@ -68,7 +99,7 @@ def display_title(raw: str) -> str:
 def title_keys(brand: str, raw_title: str) -> list[str]:
     """Claves del título corto y del primer tramo: el dueño suele dejar uno de los dos."""
     first = _TITLE_SPLIT.split(raw_title or "")[0]
-    keys = {title_key(brand, first), title_key(brand, display_title(raw_title))}
+    keys = {title_key(brand, first), title_key(brand, _short_title(raw_title))}
     return sorted(k for k in keys if k)
 
 

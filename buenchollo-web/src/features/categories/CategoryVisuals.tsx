@@ -4,7 +4,7 @@
  * descuento, etiquetas de chollo, tarjeta de subcategoría y migas de pan.
  */
 import { Link } from "@tanstack/react-router";
-import { formatPrice } from "@/lib/format";
+import { formatPrice, hasRecommendedPrice } from "@/lib/format";
 import { productImage } from "@/lib/product-image";
 import type { Crumb } from "@/lib/seo/schema";
 import type { OverviewDeal } from "@/services/api/categories";
@@ -90,6 +90,7 @@ export function DealTag({ deal }: { deal: OverviewDeal }) {
         <span className="cat-tag-title">{deal.title}</span>
         <span className="cat-tag-price">
           <span className="cat-price">{formatPrice(deal.current_price)}</span>
+          {hasOld && hasRecommendedPrice(deal) && <span className="rrp-label">PVP</span>}
           {hasOld && <del className="cat-was">{formatPrice(deal.previous_price)}</del>}
         </span>
         {deal.discount_percentage ? (

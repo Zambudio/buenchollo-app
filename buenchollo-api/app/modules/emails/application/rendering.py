@@ -111,10 +111,11 @@ def build_digest_deal(
     asin: str | None,
     show_price_history: bool,
     alert_names: tuple[str, ...],
+    recommended: bool = False,
 ) -> DigestDeal:
     has_previous = previous_price is not None and Decimal(str(previous_price)) > Decimal(str(current_price))
     savings_amount = (
-        Decimal(str(previous_price)) - Decimal(str(current_price)) if has_previous else None
+        Decimal(str(previous_price)) - Decimal(str(current_price)) if has_previous and not recommended else None
     )
     return DigestDeal(
         title=title,
@@ -130,6 +131,7 @@ def build_digest_deal(
         savings=format_eur(savings_amount),
         alert_names=alert_names,
         savings_amount=savings_amount,
+        recommended=recommended,
     )
 
 

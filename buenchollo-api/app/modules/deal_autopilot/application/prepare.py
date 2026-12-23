@@ -15,7 +15,7 @@ from app.modules.deal_autopilot.application.copywriter import AIUnavailable, Cop
 from app.modules.deal_autopilot.application.discover import learn_parents, ref_of
 from app.modules.deal_autopilot.application.health import check_health, record_failure
 from app.modules.deal_autopilot.application.policy import RECHECK_MARGIN
-from app.modules.deal_autopilot.domain.identity import ProductIndex, ProductRef
+from app.modules.deal_autopilot.domain.identity import ProductIndex, ProductRef, display_title
 from app.modules.deal_autopilot.domain.models import (
     DISCARDED,
     MODE_LIVE,
@@ -37,13 +37,23 @@ from app.modules.deal_autopilot.domain.rhythm import (
     next_mark,
     similar_window,
 )
-from app.modules.deal_autopilot.domain.rules import REPEATED, SELLER_CHANGED, Offer, Rules, offer_problems, seller_changed
+from app.modules.deal_autopilot.domain.rules import (
+    INFLATED,
+    REPEATED,
+    SELLER_CHANGED,
+    Offer,
+    Rules,
+    offer_problems,
+    reference_type,
+    seller_changed,
+)
 from app.modules.deal_autopilot.domain.selection import MEMORY, rank
 from app.modules.deal_autopilot.domain.similar import Kind, product_types
 from app.modules.deal_autopilot.domain.targets import BY_KEY
 from app.modules.deal_autopilot.infrastructure.amazon_search import AmazonPausedError, BudgetedAmazon
 from app.modules.deal_autopilot.infrastructure.repository import AutopilotRepository, QueuedCandidate
 from app.modules.deals.domain.exceptions import DuplicateDealError
+from app.modules.deals.domain.price_reference import is_recommended
 from app.modules.products.application.preview_product_from_url import ProductProviderUnavailableError
 from app.modules.scheduled_deals.application.schedule_service import ScheduleService
 from app.modules.scheduled_deals.domain.exceptions import DealAlreadyScheduled, InvalidSchedule
@@ -75,6 +85,7 @@ class Prepared:
     offer: Offer
     copy: dict
     kind: Kind
+    reference: str  # qué es el precio anterior (deals/domain/price_reference.py)
 
 
 def telegram_text(offer: Offer, copy: dict, generator: TelegramPostGenerator) -> str:
@@ -184,10 +195,11 @@ class PrepareDeal:
             return "ninguno sigue siendo buena oferta"
         return await self._schedule(prepared, slot)
 
-    async def _load_queue(self, slot: datetime, now: datetime, *, testing: bool = False) -> list[QueuedCandidate]:
+    async def _load_queue(self, slot: datetime, now: datetime) -> list[QueuedCandidate]:
         """Lo que podría salir en `slot`, igual en marcha que en prueba: sin nada ya
-        usado, sin variantes y sin casi iguales. En prueba, lo ya enseñado cuenta
-        como publicado."""
+        usado, sin variantes y sin casi iguales. Las muestras enviadas a Admin
+        cuentan como publicadas: el dueño las pasa a mano al canal principal y
+        aquí no nos enteramos."""
         self._looked_at = _utcnow()  # reloj real: se compara con `updated_at`
         groups = await self.repo.ready_groups(now)
         if not groups:
@@ -196,12 +208,11 @@ class PrepareDeal:
         self._taken = await self.repo.taken_products(now, self.repeat)
         self._kinds = await self._kinds_near(slot)
         recent = [(p.at, p.family, p.brand) for p in await self.repo.recent_publications(MEMORY)]
-        if testing:
-            shown = await self.repo.tested_candidates(now - self.repeat)
-            for item in shown:
-                self._taken.add(item.ref)
-            self._kinds += [item.kind for item in shown if item.tested_at > slot - self.similar + SEND_DELAY]
-            recent += [(item.tested_at, item.family, item.brand) for item in shown]
+        shown = await self.repo.tested_candidates(now - self.repeat)
+        for item in shown:
+            self._taken.add(item.ref)
+        self._kinds += [item.kind for item in shown if item.tested_at > slot - self.similar + SEND_DELAY]
+        recent += [(item.tested_at, item.family, item.brand) for item in shown]
         self._recent = [(family, brand) for _, family, brand in sorted(recent, key=lambda r: r[0], reverse=True)]
         # Lo casi igual a algo cercano ni se lee: la cola entera puede ser larga.
         blocked = [group for group in groups if self._similar_to_near(group.kind)]
@@ -257,19 +268,26 @@ class PrepareDeal:
         """El mejor que siga siendo buena oferta ahora mismo, con sus textos."""
         best = rank(queue, self._recent)[:CHECKED_AT_ONCE]
         offers = await self.amazon.offers([c.asin for c in best], now)
+        today = now.astimezone(MADRID).date()
+        seen = await self.repo.seen_prices(offers, today)
         nodes = await self.repo.categories()
         for item in best:
             offer = offers.get(item.asin)
-            problems = [GONE] if offer is None else offer_problems(offer, self.rules, None, now)
+            problems = [GONE] if offer is None else offer_problems(
+                offer, self.rules, None, now, seen.get(item.asin)
+            )
             if offer is not None and seller_changed(item.seller_id, offer.seller_id):
                 problems.append(SELLER_CHANGED)
+            if INFLATED in problems:
+                await self.repo.record_seen(offer, problems, today)  # para el recuento del panel
             if problems:
                 await self._discard(item.id, problems[0], now + DISCARDED_FOR)
                 continue
             candidate = await self.repo.candidate(item.id)
+            title = display_title(candidate.raw_title)
             copy = candidate.copy
             if copy is None:
-                copy = await self.copywriter.write(offer, candidate.title, BY_KEY[candidate.target], nodes)
+                copy = await self.copywriter.write(offer, title, BY_KEY[candidate.target], nodes)
                 if copy is None:
                     await self._discard(item.id, BAD_COPY, now + self.repeat)
                     continue
@@ -281,7 +299,9 @@ class PrepareDeal:
             kind = Kind(candidate.brand, product_types(slug, candidate.target))
             if self._similar_to_near(kind):
                 continue
-            return Prepared(candidate, offer, copy, kind)
+            return Prepared(
+                candidate, offer, {**copy, "title": title}, kind, reference_type(offer, seen.get(item.asin))
+            )
         await self.repo.commit()
         return None
 
@@ -321,6 +341,7 @@ class PrepareDeal:
                     "telegram_channel_id": self.settings.telegram_main_channel_id,
                     "offer_price": offer.price,
                     "regular_price": offer.previous_price,
+                    "price_reference_type": prepared.reference,
                     "discount_percentage": round(offer.discount or 0),
                     "image_url": offer.image_url,
                     "images": list(offer.images)[:20],
@@ -365,7 +386,7 @@ class PrepareDeal:
             return "fuera de horario"
         if state.last_test_at is not None and now - state.last_test_at < timedelta(minutes=every) - SEND_DELAY:
             return "todavía no toca"
-        queue = await self._load_queue(now, now, testing=True)
+        queue = await self._load_queue(now, now)
         prepared = await self._choose(queue, now) if queue else None
         if prepared is None:
             return NOTHING_GOOD
@@ -392,9 +413,14 @@ class PrepareDeal:
             discount=round(offer.discount or 0),
             store=STORE_NAME,
             chat_id=admin,
+            recommended=is_recommended(prepared.reference),
             automatic=True,
         )
         if sent is None:
+            # Seguro que no llegó (en la duda se da por enviada): no cuenta como
+            # publicada y puede salir más tarde.
+            await self.repo.update_candidate(prepared.candidate.id, tested_at=None)
+            await self._discard(prepared.candidate.id, FAILED, now + DISCARDED_FOR)
             await record_failure(self.repo, "Telegram no aceptó la prueba", now, sending=True)
             return "prueba no enviada"
         await self.repo.update_candidate(
