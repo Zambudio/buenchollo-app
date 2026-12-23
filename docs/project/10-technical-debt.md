@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-23** (TD-92 cerrada; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-23** (TD-93, fechas de modificación; TD-92 cerrada; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -180,6 +180,12 @@
   búsquedas reales el 2026-12-22 (tabla en la PR), pero nada avisa si Amazon los cambia: ese contenido dejaría de descartarse.
   (b) Un artículo sobre software o tarjetas regalo se quedaría en borrador, con aviso, porque sus productos se descartan. No
   hay ninguno en la cola; falta decirlo en la guía.
+
+## 🟢 Baja — fechas de modificación (2026-12-23)
+
+- **TD-93 — La revisión de precios cambia la fecha de modificación de las fichas** (vista al arreglar las fechas del blog). Escribe
+  `last_price_check_at` en cada ficha y eso cambia `deals.updated_at`, aunque el precio sea el mismo. El sitemap da esa fecha como última
+  modificación de casi todas las fichas y de sus categorías.
 
 ## 🟢 Baja — buscador (2026-12-23)
 

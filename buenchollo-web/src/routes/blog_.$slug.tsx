@@ -15,6 +15,7 @@ import { BlogPostVoteControl } from "@/features/blog/components/public/BlogPostV
 import { BlogViewCount } from "@/features/blog/components/public/BlogViewCount";
 import { ShareDialog } from "@/features/deals/components/ShareBox";
 import { useAuth } from "@/hooks/useAuth";
+import { editedAt } from "@/lib/blogDates";
 import { errorMessage } from "@/lib/errors";
 import { ApiError } from "@/services/api/client";
 import { pageHead } from "@/lib/seo/head";
@@ -109,7 +110,7 @@ function BlogPostPage() {
     );
   }
 
-  const isUpdated = post.updated_at && post.published_at && post.updated_at !== post.published_at;
+  const edited = editedAt(post);
 
   return (
     <Layout>
@@ -156,7 +157,7 @@ function BlogPostPage() {
             {post.published_at && (
               <time dateTime={post.published_at}>{formatDate(post.published_at)}</time>
             )}
-            {isUpdated && <span>· Actualizado el {formatDate(post.updated_at)}</span>}
+            {edited && <span>· Actualizado el {formatDate(edited)}</span>}
             <span className="flex items-center gap-1.5">
               <Clock className="size-3.5" /> {post.reading_time_minutes} min de lectura
             </span>
