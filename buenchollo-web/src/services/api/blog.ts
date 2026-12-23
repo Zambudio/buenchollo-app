@@ -107,6 +107,8 @@ export interface BlogPostCard {
 
 export interface BlogPostPage {
   items: BlogPostCard[];
+  /** Artículos del carrusel, que no están en `items`. La API anterior no lo manda. */
+  highlights?: BlogPostCard[];
   page: number;
   page_size: number;
   total: number;
@@ -198,6 +200,8 @@ export interface PublicPostsParams {
   category?: string;
   search?: string;
   featured?: boolean;
+  /** Pide aparte los artículos del carrusel (`BlogPostPage.highlights`). */
+  highlights?: boolean;
   page?: number;
   page_size?: number;
 }

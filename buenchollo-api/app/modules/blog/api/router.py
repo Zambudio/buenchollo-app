@@ -146,19 +146,31 @@ async def list_public_posts(
     category: str | None = Query(default=None, description="Slug de categoría"),
     search: str | None = Query(default=None, max_length=200),
     featured: bool = Query(default=False),
+    highlights: bool = Query(
+        default=False,
+        description="Separa los artículos del carrusel: van en `highlights` (solo en la página 1) y no en `items`. "
+        "Sin efecto con búsqueda, categoría o `featured`.",
+    ),
     page: int = Query(1, ge=1),
     page_size: int = Query(12, ge=1, le=48),
     repo: BlogPostRepository = Depends(get_post_repository),
+    service: BlogPostService = Depends(get_post_service),
 ):
-    total = await repo.count_public(category_slug=category, search=search, featured_only=featured)
+    with_highlights = highlights and not (category or search or featured)
+    highlight_ids = await service.highlight_ids(page_size) if with_highlights else []
+    total = await repo.count_public(
+        category_slug=category, search=search, featured_only=featured, exclude_ids=highlight_ids,
+    )
     total_pages = max(1, (total + page_size - 1) // page_size)
     current_page = min(page, total_pages)
     items = await repo.list_public(
         category_slug=category, search=search, featured_only=featured,
-        limit=page_size, offset=(current_page - 1) * page_size,
+        limit=page_size, offset=(current_page - 1) * page_size, exclude_ids=highlight_ids,
     )
+    highlighted = await repo.list_by_ids(highlight_ids) if current_page == 1 else []
     return BlogPostPageResponse(
         items=[_card_response(p) for p in items],
+        highlights=[_card_response(p) for p in highlighted],
         page=current_page, page_size=page_size, total=total, total_pages=total_pages,
     )
 

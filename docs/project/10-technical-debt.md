@@ -213,6 +213,9 @@
 
 - **TD-95 — Aviso de React #418 al abrir la web.** La portada y los artículos dan en consola un error de hidratación: el HTML del servidor no
   coincide con el que espera el navegador y React lo vuelve a pintar. Ya pasaba antes de la #206. Las páginas se ven bien; falta la causa.
+  Visto con el carrusel del blog, que no lo causa: sale en tema claro en todas las páginas probadas (`/`, `/blog`, `/contacto`) y no en oscuro
+  con datos estables. Dos sitios donde mirar: el script de tema de `__root.tsx` y el `QueryClient` único de `src/lib/query-client.ts`, que en el
+  Worker guarda datos entre peticiones: tras publicar un artículo, el HTML puede traer la lista anterior y el aviso sale también en oscuro.
 
 ## 🟢 Baja — buscador (2026-12-23)
 

@@ -14,6 +14,7 @@ ARTICLE = """* **Título SEO:** Mejores destructoras
 * **Categoría:** Oficina
 * **Tags:** destructoras
 * **Alt de portada:** Una destructora
+* **Artículo destacado:** Sí
 
 # Mejores destructoras de papel de 2026
 
@@ -243,6 +244,7 @@ def test_articulo_completo_con_sustituto():
     fields = built.fields
     assert fields["slug"] == "mejores-destructoras-de-papel-de-2026"
     assert fields["category_id"] == "cat-1"
+    assert fields["is_featured"] is False, "destacar es a mano, diga lo que diga la ficha"
     assert fields["cover_image_url"].endswith(".webp")
     assert any("Portada elegida con IA: portada-2.png" in n for n in built.notes)
     assert [p.asin for p in built.products] == ["B0LX85", "B0X410", "B012MS"]

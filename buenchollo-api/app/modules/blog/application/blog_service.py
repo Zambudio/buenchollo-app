@@ -9,6 +9,7 @@ from app.modules.blog.domain.content import (
     validate_document,
 )
 from app.modules.blog.domain.exceptions import BlogPostNotFound, DuplicateSlugError, PostNotPublishableError
+from app.modules.blog.domain.highlights import HIGHLIGHTS_SIZE
 from app.modules.blog.domain.models import BlogPost
 from app.modules.blog.domain.ports import DealLookupPort, DealSummary
 from app.modules.blog.domain.utils import normalize_tags, slugify
@@ -62,8 +63,11 @@ class BlogPostService:
         if "slug" in data and data["slug"] and data["slug"] != post.slug:
             await self._ensure_unique_slug(data["slug"], exclude_id=post_id)
         self._validate_content_if_present(data)
+        changed = {field for field, value in data.items() if getattr(post, field) != value}
         for field, value in data.items():
             setattr(post, field, value)
+        if changed == {"is_featured"}:
+            post.keep_edit_date()  # llevarlo al carrusel no cambia el artículo
         await self.repo.update(post)
         return await self.repo.get_by_id(post_id)
 
@@ -139,6 +143,15 @@ class BlogPostService:
         post.keep_edit_date()
         await self.repo.update(post)
         return await self.repo.get_by_id(post_id)
+
+    async def highlight_ids(self, page_size: int) -> list[str]:
+        """Artículos del carrusel, en orden. `page_size`: los de la primera página de la
+        lista no se usan para completar."""
+        featured = await self.repo.featured_ids(HIGHLIGHTS_SIZE)
+        missing = HIGHLIGHTS_SIZE - len(featured)
+        if not missing:
+            return featured
+        return featured + await self.repo.filler_ids(featured, page_size, missing)
 
     async def process_vote(self, post_id: str, user_id: str, vote: int) -> dict:
         """Aplica el voto de utilidad (toggle si es el mismo) y devuelve los contadores actualizados."""
