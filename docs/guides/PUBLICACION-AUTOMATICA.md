@@ -19,7 +19,7 @@ fijos) y el tope de 10.
 
 **Las muestras también cuentan en marcha**: las de los últimos 7 días, con sus variantes, no se repiten. El dueño las pasa a mano de
 Admin al canal principal y la aplicación no lee los mensajes del canal, así que no se entera. Por eso se dan todas por publicadas,
-aunque alguna no se pasara.
+aunque alguna no se pasara. La que Telegram rechaza no cuenta: descansa 12 horas y puede volver a salir.
 
 El tope de 10 es por activación: desplegar una versión nueva no lo pone a cero. Para recibir más muestras hay que volver a pulsar
 «Prueba».
@@ -103,15 +103,19 @@ Amazon da un precio de referencia y dice de qué tipo es. Casi siempre es `LIST_
 | `LIST_PRICE` sin nada que lo respalde, o tipo desconocido | «PVP RECOMENDADO», «X € menos que el PVP» y «-N % sobre PVP» |
 
 - **Inflados, fuera**: si seguimos el producto desde hace 14 días o más, con al menos 3 días vistos, y nunca ha estado a menos de un 15 %
-  del precio de referencia, se descarta. Es la regla de Chollorreria, con sus mismos valores. Un margen menor castigaría a productos que
+  del precio de referencia, se descarta. Es la regla de Chollorreria, con sus mismos valores (aquí el 15 % justo también se descarta: es
+  lo que baja la propia oferta más pequeña, y verla no puede salvarla). Un margen menor castigaría a productos que
   suelen venderse algo por debajo del recomendado; uno mayor dejaría pasar referencias que nadie paga. En el panel sale como «Precio
   anterior inflado». Con menos historial no se descarta: sale como «PVP recomendado».
-- **Historial**: el del buscador y el de la revisión diaria del catálogo (`price_history`), sin contar el día en curso.
+- **Historial**: el del buscador y el de la revisión diaria del catálogo (`price_history`). El del buscador incluye lo visto hoy, para
+  que un inflado descartado no vuelva a entrar en la búsqueda siguiente.
 - **Dónde se guarda**: en `deals.price_reference_type` (`amazon_list_price`, `amazon_was_price` u `own_price_history`). La revisión diaria lo
   actualiza junto con el precio. Si Amazon cambia el tipo entre preparar y publicar, no sale.
 - **Lo manual no cambia**: sus chollos no llevan ninguno de esos valores. Si el dueño vuelve a programar un chollo automático o le cambia el
   precio anterior, el tipo se borra.
-- **Packs**: si el título de Amazon dice sin dudas cuántas unidades son («Paquete de 3», «2-Pack», «4 unidades»), el título corto también.
+- **Packs**: el título corto dice las unidades solo si el de Amazon las da justo detrás del nombre y sin nada más («Router, Paquete de 3»,
+  «C200 (2-Pack)»). «4 unidades», «pack de 3 cuchillas», «hasta 50 unidades» o un nombre con «con», «incluye» o «+» no cuentan: mejor que
+  falte la cantidad a que sea mentira.
 
 ## Ajustar
 

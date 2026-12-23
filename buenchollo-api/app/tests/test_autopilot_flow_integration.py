@@ -1509,6 +1509,64 @@ async def test_buscador_descarta_los_inflados_con_el_historial_del_catalogo(worl
     assert product.reasons == ["referencia_inflada"]
 
 
+async def seen_by_search(world, n, maximum, *, days, average=None):
+    """Lo que el buscador apuntó hasta ayer, desde hace 20 días."""
+    today = world.now.astimezone(MADRID).date()
+    async with world.session() as s:
+        s.add(AutopilotProduct(
+            asin=f"B0TEST000{n}", parent_asin="", reasons=[], seen_days=days, min_price=60, max_price=maximum,
+            sum_price=(average or maximum) * days, first_seen_on=today - timedelta(days=20),
+            last_seen_on=today - timedelta(days=1),
+        ))
+        await s.commit()
+
+
+@pytest.mark.parametrize("days,price,previous,maximum", [
+    (6, 70.0, 100.0, 72), (3, 70.0, 100.0, 72),
+    (6, 340.0, 400.0, 330),  # la propia oferta está justo a un 15 % de la referencia
+])
+async def test_un_inflado_no_vuelve_a_entrar_en_otra_busqueda(world, days, price, previous, maximum):
+    await world.mode("live")
+    await seen_by_search(world, 1, maximum, days=days)
+    inflated = offer(1, price=price, previous=previous)
+    for hours in (0, 0, 2, 4, 24):  # misma pasada, mismo día y al día siguiente
+        world.now += timedelta(hours=hours)
+        await world.seed_queue(inflated, inflated)
+        assert await world.count(AutopilotCandidate) == 0
+        [product] = await world.rows(AutopilotProduct)
+        assert product.reasons == ["referencia_inflada"]
+    assert not (await world.tick()).startswith("programado")
+    # Cambia el dato que lo causó: la referencia ya es creíble.
+    await world.seed_queue(offer(1, price=price * 0.75, previous=maximum))
+    assert [c.status for c in await world.rows(AutopilotCandidate)] == ["ready"]
+
+
+async def test_un_precio_que_no_mejora_el_historial_tampoco_vuelve_a_entrar(world):
+    await world.mode("live")
+    await seen_by_search(world, 1, 100, days=5, average=66.5)
+    for _ in range(3):
+        await world.seed_queue(offer(1, price=70.0))
+        assert await world.count(AutopilotCandidate) == 0
+        [product] = await world.rows(AutopilotProduct)
+        assert product.reasons == ["no_mejora_historial"]
+
+
+@pytest.mark.parametrize("unknown", [False, True])
+async def test_una_muestra_rechazada_no_cuenta_como_publicada(world, unknown):
+    await world.mode("test")
+    await world.seed_queue(offer(1))
+    world.bot.ok, world.bot.last_delivery_unknown = False, unknown
+    # En la duda se da por enviada, y cuenta.
+    assert (await world.tick() == "prueba no enviada") is not unknown
+    [candidate] = await world.rows(AutopilotCandidate)
+    assert (candidate.tested_at is not None) is unknown
+    world.bot.ok, world.bot.last_delivery_unknown = True, False
+    await world.mode("live")
+    world.now += timedelta(days=1)
+    await world.seed_queue(offer(1))
+    assert (await world.tick()).startswith("programado") is not unknown
+
+
 @pytest.mark.parametrize("mode", ["test", "live"])
 async def test_un_inflado_que_ya_estaba_en_cola_no_sale(world, mode):
     await world.mode(mode)

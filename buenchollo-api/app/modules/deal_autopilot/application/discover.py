@@ -134,7 +134,7 @@ class DiscoverDeals:
                      now: datetime) -> int:
         today = now.astimezone(MADRID).date()
         asins = [o.asin for o in offers]
-        stats = await self.repo.price_stats(asins, today)
+        stats = await self.repo.price_stats({o.asin: o.price for o in offers}, today)
         seen = await self.repo.seen_prices(asins, today)
         found = 0
         for offer in offers:

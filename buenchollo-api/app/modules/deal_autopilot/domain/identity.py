@@ -25,12 +25,12 @@ _STOPWORDS = frozenset("de del con para por y e o en la el los las un una color"
 MAX_TITLE = 120
 _UNITS = {"dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6}
 _COUNT = r"(\d{1,2}|dos|tres|cuatro|cinco|seis)"
-# Solo fórmulas inequívocas: «Switch 2 Pack» o «Kit de 3 en 1» no dicen unidades.
-_PACKS = (
-    re.compile(rf"\b(?:pack|paquete|lote) de {_COUNT}\b(?! ?(?:en \d|mes|ano|dia|hora|juego|pieza|gb\b|tb\b))"),
-    re.compile(r"(?:^|[(,|]\s*)(\d{1,2})[- ]?pack\b|\b(\d{1,2})-pack\b"),
-    re.compile(rf"(?<!con )(?<!incluye ){_COUNT} (?:unidades|uds)\b"),
-)
+# Un tramo que no diga nada más: «Paquete de 3», «(2-Pack)». Ni «4 unidades» (¿de
+# qué?), ni «pack de 3 cuchillas», ni «hasta 50 unidades».
+_PACK = re.compile(rf"(?:pack|paquete|lote) de {_COUNT}|(\d{{1,2}})[- ]?pack")
+_PACK_SPLIT = re.compile(r"[,|;()\[\]]|\s[-–—_]\s")
+# El producto lleva algo más y no se sabe de qué son las unidades.
+_BUNDLE = re.compile(r"\s\+\s|\b(?:con|incluye|incluido|incluidos|incluidas|y|mas|kit|set)\b")
 MIN_TITLE_WORDS = 4
 
 
@@ -56,19 +56,20 @@ def title_key(brand: str, title: str) -> str:
     return f"{' '.join(sorted(brand_words))}|{' '.join(sorted(set(words)))}"
 
 
-def pack_units(text: str) -> int | None:
-    """Unidades de un pack, si el título lo dice sin dudas."""
-    plain = _plain(text or "").replace("[", "(")
-    found = {
-        _UNITS.get(value) or int(value)
-        for pattern in _PACKS for match in pattern.finditer(plain) for value in match.groups() if value
-    }
-    units = found.pop() if len(found) == 1 else 0
+def pack_units(raw: str) -> int | None:
+    """Unidades de un pack, solo si el título lo dice justo detrás del nombre del
+    producto y sin nada más. Ante la duda, None: mejor que falte a que mienta."""
+    parts = [p for p in (p.strip() for p in _PACK_SPLIT.split(_plain(raw or ""))) if p]
+    counts = [match for match in map(_PACK.fullmatch, parts) if match]
+    if len(parts) < 2 or len(counts) != 1 or counts[0].string != parts[1] or _BUNDLE.search(parts[0]):
+        return None
+    value = counts[0].group(1) or counts[0].group(2)
+    units = _UNITS.get(value) or int(value)
     return units if units >= 2 else None
 
 
 def display_title(raw: str) -> str:
-    """El título corto, que en un pack dice siempre cuántas unidades son."""
+    """El título corto, que en un pack seguro dice cuántas unidades son."""
     title, units = _short_title(raw), pack_units(raw)
     if units is None or pack_units(title) == units:
         return title

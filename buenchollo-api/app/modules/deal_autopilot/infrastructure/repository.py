@@ -188,34 +188,37 @@ class AutopilotRepository:
 
     # ── Productos vistos ────────────────────────────────────────────────────
 
-    async def price_stats(self, asins: Iterable[str], today: date) -> dict[str, PriceStats]:
-        """Resumen de los precios vistos antes de hoy."""
+    async def price_stats(self, prices: dict[str, float | None], today: date) -> dict[str, PriceStats]:
+        """Resumen de los precios vistos antes de hoy. Si hoy ya se apuntó, se resta
+        el precio actual: con el mismo precio, todas las búsquedas del día deciden igual."""
         rows = await self.session.execute(
-            select(AutopilotProduct).where(
-                AutopilotProduct.asin.in_(list(asins)),
-                AutopilotProduct.seen_days > 0,
-                AutopilotProduct.last_seen_on < today,
-            ).execution_options(populate_existing=True)
+            select(AutopilotProduct).where(AutopilotProduct.asin.in_(list(prices)), AutopilotProduct.seen_days > 0)
+            .execution_options(populate_existing=True)
         )
-        return {
-            p.asin: PriceStats(
-                days=p.seen_days,
-                average=float(p.sum_price) / p.seen_days,
-                minimum=float(p.min_price),
-                maximum=float(p.max_price),
-                span_days=(today - p.first_seen_on).days,
-            )
-            for p in rows.scalars()
-        }
+        found = {}
+        for p in rows.scalars():
+            days, total = p.seen_days, float(p.sum_price)
+            if p.last_seen_on == today:
+                days, total = days - 1, total - (prices[p.asin] or 0)
+            if days > 0:
+                found[p.asin] = PriceStats(
+                    days=days,
+                    average=total / days,
+                    minimum=float(p.min_price),
+                    maximum=float(p.max_price),
+                    span_days=(today - p.first_seen_on).days,
+                )
+        return found
 
     async def seen_prices(self, asins: Iterable[str], today: date) -> dict[str, SeenPrices]:
-        """Lo visto antes de hoy por este buscador y por la revisión diaria del
-        catálogo, que lleva más tiempo."""
+        """Lo visto por este buscador y, antes de hoy, por la revisión diaria del
+        catálogo, que lleva más tiempo. Lo propio incluye lo de hoy: si no, un
+        inflado descartado por la mañana volvería a entrar en la búsqueda siguiente."""
         asins = list(asins)
         P, H = AutopilotProduct, PriceHistory
         own = await self.session.execute(
             select(P.asin, P.seen_days, P.max_price, P.first_seen_on)
-            .where(P.asin.in_(asins), P.seen_days > 0, P.last_seen_on < today)
+            .where(P.asin.in_(asins), P.seen_days > 0)
         )
         found = {
             asin: SeenPrices(days, float(maximum), (today - first).days) for asin, days, maximum, first in own

@@ -330,6 +330,7 @@ def test_un_titulo_cortado_dentro_de_un_parentesis_lo_cierra():
 
 @pytest.mark.parametrize("days,span,maximum,inflated", [
     (3, 14, 126.64, True),    # nunca a menos de un 15 % de 149 € (126,65 €)
+    (3, 14, 126.65, True),    # justo un 15 %: es lo que ya baja la propia oferta
     (3, 14, 126.66, False),   # se ha visto cerca
     (3, 13, 90.0, False),     # menos de 14 días: no se descarta
     (2, 30, 90.0, False),     # visto solo dos días
@@ -351,11 +352,20 @@ def test_antes_solo_si_consta_que_se_cobro(basis, maximum, expected):
     assert R.reference_type(offer(basis_type=basis), seen) == expected
 
 
+@pytest.mark.parametrize("cents", range(1180, 1400, 20))
+def test_el_limite_de_inflado_no_depende_del_redondeo_binario(cents):
+    reference, limit = cents / 100, cents * 85 // 100 / 100
+    seen = [R.SeenPrices(days=3, maximum=round(limit + extra, 2), span_days=14) for extra in (0, 0.01)]
+    assert [R.is_inflated(reference, R.Rules(), s) for s in seen] == [True, False]
+
+
 # ── Unidades de un pack ──────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("raw,title", [
     ("Amazon eero 6+ Router, Paquete de 3 | Wifi de malla, Ethernet de 1 Gb/s", "Amazon eero 6+ Router, pack de 3"),
-    ("TP-Link Tapo P110, Enchufe Inteligente WiFi, Control por voz, 4 unidades", "TP-Link Tapo P110, Enchufe Inteligente WiFi, pack de 4"),
+    ("TP-Link Tapo C200 (2-Pack), Cámara WiFi", "TP-Link Tapo C200 (2-Pack)"),
+    ("Pack de 2 Echo Dot, Altavoz inteligente", "Pack de 2 Echo Dot"),
+    ("Cámara de vigilancia exterior Tapo, Pack de 2 | Incluye 4 unidades de tornillos, 6 uds", "Cámara de vigilancia exterior Tapo, pack de 2"),
     ("Mercusys Halo H3600BE(2-Pack)-Sistema WiFi 7 Mesh, BE3600", "Mercusys Halo H3600BE(2-Pack)-Sistema WiFi 7 Mesh"),
     ("Philips Hue Bombilla E27 White, Pack de dos | Luz blanca", "Philips Hue Bombilla E27 White, pack de 2"),
 ])
@@ -368,9 +378,23 @@ def test_el_titulo_corto_dice_las_unidades_del_pack(raw, title):
     "Nintendo Switch 2 Pack Mario Kart World",
     "Logitech G Saitek Paquete de Equipo Pesado | Volante 900 Grados",
     "Suscripción Antivirus Hogar Premium, Pack de 12 meses",
-    "Cámara de vigilancia exterior Tapo, Pack de 2 | Incluye 4 unidades de tornillos, 6 uds",  # se contradice
     "Amazon eero 6 Router | Wifi de malla, Cobertura de hasta 140 m²",
     "Ratón inalámbrico Logitech M185, Paquete de 1",
+    # Reales: la cantidad es de otra cosa, o no se sabe de qué es.
+    "LastRound Kit – Set de iniciación de discos desmaquillantes reutilizables: estuche de viaje, 2 recambios (21 unidades en total) y bolsa",
+    "Solpex - Luces solares para exteriores, paquete de 10 luces solares de suelo, IP65",
+    # De la revisión de la PR #209.
+    "Controlador Philips Hue Bridge, hasta 50 unidades",
+    "TP-Link Tapo H200 Hub inteligente, admite 64 unidades, WiFi",
+    "Synology DS224+ Servidor NAS, 2 unidades de disco, 2 GB RAM",
+    "Synology DS224+ Servidor NAS, 2 unidades",
+    "Philips OneBlade Pro 360, afeitadora eléctrica, pack de 3 cuchillas de recambio",
+    "Oral-B iO 3 Cepillo eléctrico, incluye pack de 4 cabezales",
+    "Robot aspirador Roborock Q7, 4 uds de mopas de recambio",
+    "Robot aspirador Roborock Q7, mopas de recambio, pack de 4",
+    "Oral-B iO 3 Cepillo eléctrico con cabezales, pack de 4",
+    "Oral-B iO 3 Cepillo eléctrico + cabezales, pack de 4",
+    "Cámara Tapo C200 WiFi, Pack de 2, Pack de 3",
 ])
 def test_sin_un_dato_seguro_no_se_inventan_unidades(raw):
     assert "pack de" not in display_title(raw)

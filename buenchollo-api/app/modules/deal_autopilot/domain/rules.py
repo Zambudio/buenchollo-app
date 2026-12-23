@@ -87,8 +87,8 @@ class PriceStats:
 
 @dataclass(frozen=True)
 class SeenPrices:
-    """Lo más caro que hemos visto el producto antes de hoy, en cualquiera de
-    nuestros historiales, y desde cuándo lo seguimos."""
+    """Lo más caro que hemos visto el producto, en cualquiera de nuestros
+    historiales, y desde cuándo lo seguimos."""
 
     days: int
     maximum: float
@@ -168,11 +168,14 @@ def seller_changed(expected: str | None, current: str | None) -> bool:
 
 
 def is_inflated(previous_price: float, rules: Rules, seen: SeenPrices | None) -> bool:
+    """`<=` a propósito: el descuento mínimo más bajo también es del 15 %, así que
+    ver la propia oferta nunca acerca el máximo a la referencia. Con `Decimal`: el
+    límite exacto no puede depender del redondeo binario."""
     return (
         seen is not None
         and seen.days >= rules.inflated_min_days
         and seen.span_days >= rules.inflated_min_span_days
-        and seen.maximum < previous_price * (1 - rules.inflated_gap)
+        and Decimal(str(seen.maximum)) <= Decimal(str(previous_price)) * (1 - Decimal(str(rules.inflated_gap)))
     )
 
 

@@ -417,6 +417,10 @@ class PrepareDeal:
             automatic=True,
         )
         if sent is None:
+            # Seguro que no llegó (en la duda se da por enviada): no cuenta como
+            # publicada y puede salir más tarde.
+            await self.repo.update_candidate(prepared.candidate.id, tested_at=None)
+            await self._discard(prepared.candidate.id, FAILED, now + DISCARDED_FOR)
             await record_failure(self.repo, "Telegram no aceptó la prueba", now, sending=True)
             return "prueba no enviada"
         await self.repo.update_candidate(

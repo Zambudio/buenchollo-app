@@ -10,7 +10,9 @@
 - **Precio anterior**: «PVP recomendado» salvo que conste que se cobró; los que el historial desmiente se descartan. Reglas en
   [`PUBLICACION-AUTOMATICA.md`](docs/guides/PUBLICACION-AUTOMATICA.md). Sin migración ni ajustes nuevos.
 - **Muestras**: las de los últimos 7 días cuentan como publicadas también en marcha, con sus variantes.
-- **Mensaje**: el enlace lleva el icono de Amazon de los manuales, la insignia no tapa el producto y los packs dicen sus unidades.
+- **Mensaje**: el enlace lleva el icono de Amazon de los manuales, la insignia no tapa el producto y los packs dicen sus unidades si no hay dudas.
+- **Tras la revisión**: un inflado ya no vuelve a entrar en la segunda búsqueda del día, no se inventan unidades, una muestra rechazada por
+  Telegram no cuenta y la imagen semanal dice «sobre PVP». Lo que queda: TD-99 y TD-100. Instalar en prueba o apagada, no en marcha.
 - **TD-92 cerrada**: el cliente de IA asíncrono no se cerraba y el recolector lo cerraba en la tarea siguiente («Event loop is closed»).
   Venía de la #188. Reproducido en local y con prueba de regresión.
 - **Vuelta atrás**: desplegar el commit anterior; los valores nuevos de `price_reference_type` no afectan al código antiguo.

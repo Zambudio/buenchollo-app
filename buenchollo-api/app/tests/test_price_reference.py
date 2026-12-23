@@ -13,12 +13,12 @@ from app.modules.emails.application.rendering import EmailBranding, build_digest
 from app.modules.scheduled_tasks.application.price_check_handler import PriceCheckHandler
 from app.modules.telegram.api.router import _notify_card_data
 from app.modules.telegram.api.schemas import TelegramNotifyRequest
-from app.modules.telegram.application import deal_card
+from app.modules.telegram.application import deal_card, weekly_collage
 from app.modules.telegram.application.deal_card import DealCardData, build_deal_card
 from app.modules.telegram.application.deal_photo import card_data, deal_card_data
 from app.modules.telegram.application.post_generator import price_lines
 from app.modules.telegram.application.publications import with_current_price
-from app.modules.telegram.application.weekly_digest import _deal_block
+from app.modules.telegram.application.weekly_digest import _deal_block, collage_items
 
 NOW = datetime(2026, 12, 23, tzinfo=timezone.utc)
 
@@ -27,7 +27,7 @@ def deal(reference=None, **changes):
     values = dict(
         title="Producto X", slug="x", current_price=Decimal("75"), previous_price=Decimal("100"), discount_percentage=25,
         savings_amount=Decimal("25"), affiliate_url="https://a/b", price_reference_type=reference, expires_at=None,
-        store=SimpleNamespace(name="Amazon"), last_price_check_at=None,
+        store=SimpleNamespace(name="Amazon"), last_price_check_at=None, image_url=None,
     )
     return SimpleNamespace(**{**values, **changes})
 
@@ -85,6 +85,16 @@ def test_texto_con_precio():
 def test_resumen_semanal():
     assert "-25 % | antes: 100,00 €" in _deal_block(1, deal(), "https://b")
     assert "-25 % sobre PVP | PVP: 100,00 €" in _deal_block(1, deal("amazon_list_price"), "https://b")
+
+
+def test_la_imagen_semanal_dice_sobre_pvp_solo_en_lo_recomendado(monkeypatch):
+    monkeypatch.setattr(weekly_collage, "_product_image", lambda *_: None)
+    words = []
+    draw = weekly_collage._text_center
+    monkeypatch.setattr(weekly_collage, "_text_center", lambda d, at, text, *rest: words.append(text) or draw(d, at, text, *rest))
+    weekly_collage.build_collage(collage_items([deal("amazon_list_price"), deal()], lambda url: None), "Top", "")
+    chips = [word for word in words if word.startswith("-")]
+    assert len(chips) == 2 and chips[0] == f"{chips[1]} sobre PVP"
 
 
 def test_correo_de_alertas_no_suma_el_pvp_como_ahorro():

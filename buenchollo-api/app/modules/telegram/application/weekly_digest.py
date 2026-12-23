@@ -214,7 +214,7 @@ def collage_items(deals: list, download: Callable[[str], bytes | None]) -> list[
     items = []
     for position, (deal, image) in enumerate(zip(deals, images), start=1):
         price = f"{_format_price_es(float(deal.current_price))} €"
-        items.append(CollageItem(position, image, price, _discount(deal), deal.title))
+        items.append(CollageItem(position, image, price, _discount(deal), deal.title, has_recommended_price(deal)))
     return items
 
 
