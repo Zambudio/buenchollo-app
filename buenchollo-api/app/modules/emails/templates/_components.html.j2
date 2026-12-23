@@ -92,7 +92,9 @@
                 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;">
                   <tr>
                     <td valign="middle" class="price" style="padding-right:10px;font-family:{{ t.mono }};font-size:28px;line-height:32px;font-weight:700;color:{{ t.cta }};white-space:nowrap;">{{ d.price }}</td>
-                    {% if d.previous_price %}
+                    {% if d.previous_price and d.recommended %}
+                    <td valign="middle" style="padding-right:10px;font-family:{{ t.mono }};font-size:12px;line-height:16px;color:{{ t.muted }};">PVP recomendado<br><span style="font-size:14px;text-decoration:line-through;white-space:nowrap;">{{ d.previous_price }}</span></td>
+                    {% elif d.previous_price %}
                     <td valign="middle" style="padding-right:10px;font-family:{{ t.mono }};font-size:14px;color:{{ t.muted }};text-decoration:line-through;white-space:nowrap;">{{ d.previous_price }}</td>
                     {% endif %}
                     {% if d.discount %}

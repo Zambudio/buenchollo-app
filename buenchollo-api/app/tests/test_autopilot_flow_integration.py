@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from app.core import events
 from app.core.base import Base
 from app.core.config import Settings, get_settings
+from app.modules.catalog.domain.models import PriceHistory, Product, ProductListing
 from app.modules.catalog.domain.offer_rules import Observation
 from app.modules.catalog.infrastructure.repository import CatalogRepository
 from app.modules.categories.domain.models import Category
@@ -119,7 +120,7 @@ class Amazon:
             self.on_preview()
         o = self.offers.get(asin)
         return o and ProductPreview(asin=asin, current_price=o.price, original_price=o.previous_price, in_stock=o.in_stock,
-                                     seller_id=o.seller_id)
+                                     seller_id=o.seller_id, reference_basis=o.basis_type)
 
 
 class Writer:
@@ -348,7 +349,7 @@ async def test_en_marcha_publica_en_el_canal_principal_la_web_y_las_redes(world)
     await world.publish()
 
     [caption] = world.bot.to(MAIN)
-    assert "👉 Ver en Amazon" in caption and "amazon.es" not in caption
+    assert "🛒 Ver en Amazon" in caption and "amazon.es" not in caption
     [deal] = await world.rows(Deal)
     assert (deal.status, deal.source) == ("active", "auto")
     assert deal.affiliate_url == "https://www.amazon.es/dp/B0TEST0001?tag=nuestro-21"
@@ -996,13 +997,19 @@ async def test_modo_prueba_solo_envia_a_admin_y_no_cuenta_como_publicado(world):
     assert await world.tick() == "sin chollos que cumplan los filtros"
     await world.publish()
     assert len(world.bot.to(ADMIN)) == 2 and world.bot.to(MAIN) == []
-    assert all("👉 Ver en Amazon" in caption for caption in world.bot.to(ADMIN))
+    assert all("🛒 Ver en Amazon" in caption for caption in world.bot.to(ADMIN))
     assert [chat for chat, _ in world.bot.notices] == [ADMIN]
     assert [await world.count(m) for m in (Deal, ScheduledDeal, TelegramPublication, FacebookPost)] == [0] * 4
     assert world.published == []
 
-    # Lo probado puede salir después de verdad.
+    # El dueño pasa las muestras al canal principal: en marcha no se repiten.
     await world.mode("live")
+    assert await world.tick() == "sin chollos que cumplan los filtros"
+    # A los siete días ya pueden volver a salir.
+    async with world.session() as s:
+        await s.execute(update(AutopilotCandidate).values(tested_at=world.now - timedelta(days=7, minutes=1)))
+        await AutopilotRepository(s).look_again()
+        await s.commit()
     assert (await world.tick()).startswith("programado")
     await world.next_step()
     await world.publish()
@@ -1470,3 +1477,143 @@ async def test_cupo_de_redes_solo_frena_lo_automatico(world):
                 s, world.settings, deal_id=None, telegram_text="🍄 X\n\n🛒 https://a.es", card=b"i", image_url=None,
                 automatic=automatic, now=now)
         assert [await queue(a) for a in (True, True, False, True, False)] == [True, False, True, False, True]
+
+
+# ── Precio anterior: recomendado, comprobado o inflado ───────────────────────
+
+async def with_history(world, asin, *prices, days=20):
+    """Un producto del catálogo que la revisión diaria sigue desde hace `days`."""
+    async with world.session() as s:
+        product = Product(title="Del catálogo", slug=asin.lower())
+        s.add(product)
+        await s.flush()
+        store = (await s.execute(select(Store))).scalar_one()
+        listing = ProductListing(product_id=product.id, store_id=store.id, external_id=asin)
+        s.add(listing)
+        await s.flush()
+        first = world.now.astimezone(MADRID).date() - timedelta(days=days)
+        s.add_all(PriceHistory(
+            listing_id=listing.id, product_id=product.id, store_id=store.id, observed_on=first + timedelta(days=i),
+            price=price, low_price=price, source="price_check", observed_at=world.now,
+        ) for i, price in enumerate(prices))
+        await s.commit()
+
+
+async def test_buscador_descarta_los_inflados_con_el_historial_del_catalogo(world):
+    await world.mode("live")
+    await with_history(world, "B0TEST0001", 70, 71, 72)
+    await with_history(world, "B0TEST0002", 70, 71, 72, days=10)
+    await world.seed_queue(offer(1), offer(2, brand="LG", title="LG Dos, monitor"))
+    assert [c.asin for c in await world.rows(AutopilotCandidate)] == ["B0TEST0002"]
+    [product] = await world.rows(AutopilotProduct, asin="B0TEST0001")
+    assert product.reasons == ["referencia_inflada"]
+
+
+@pytest.mark.parametrize("mode", ["test", "live"])
+async def test_un_inflado_que_ya_estaba_en_cola_no_sale(world, mode):
+    await world.mode(mode)
+    await world.seed_queue(offer(1))
+    await with_history(world, "B0TEST0001", 70, 71, 72)
+    await world.tick()
+    assert world.bot.posts == [] and await world.count(ScheduledDeal) == 0
+    [candidate] = await world.rows(AutopilotCandidate)
+    assert (candidate.status, candidate.discard_reason) == ("discarded", "referencia_inflada")
+    async with world.session() as s:
+        counts = await AutopilotRepository(s).filter_counts(world.now.date() - timedelta(days=1))
+    assert counts["filters"] == [{"reason": "referencia_inflada", "total": 1, "only_this": 1}]
+
+
+@pytest.mark.parametrize("basis,prices,expected", [
+    ("LIST_PRICE", (), "amazon_list_price"), ("", (), "amazon_list_price"), ("WAS_PRICE", (), "amazon_was_price"),
+    ("LIST_PRICE", (100, 90, 80), "own_price_history"),
+])
+@pytest.mark.parametrize("mode", ["test", "live"])
+async def test_el_tipo_de_precio_llega_a_la_tarjeta_y_al_chollo(world, monkeypatch, basis, prices, expected, mode):
+    cards = []
+    monkeypatch.setattr(deal_photo, "build_deal_card", lambda data, image: cards.append(data) or b"TARJETA")
+    await world.mode(mode)
+    if prices:
+        await with_history(world, "B0TEST0001", *prices)
+    await world.seed_queue(offer(1, basis_type=basis))
+    await world.tick()
+    await world.next_step()
+    await world.publish()
+    [card] = cards
+    assert (card.recommended, card.clear_badge) == (expected == "amazon_list_price", True)
+    if mode == "live":
+        [deal] = await world.rows(Deal)
+        assert (deal.status, deal.price_reference_type) == ("active", expected)
+
+
+async def test_si_amazon_deja_de_decir_que_lo_cobro_no_sale(world):
+    await world.mode("live")
+    await world.seed_queue(offer(1, basis_type="WAS_PRICE"))
+    await world.tick()
+    world.amazon.offers["B0TEST0001"] = offer(1, basis_type="LIST_PRICE")
+    await world.next_step()
+    await world.publish()
+    assert world.bot.posts == []
+    [candidate] = await world.rows(AutopilotCandidate)
+    assert candidate.discard_reason == "precio_anterior_ha_cambiado"
+
+
+async def test_lo_que_programa_el_dueno_ni_lleva_tipo_ni_hereda_el_de_una_automatica(world, monkeypatch):
+    cards = []
+    monkeypatch.setattr(deal_photo, "build_deal_card", lambda data, image: cards.append(data) or b"TARJETA")
+    await world.mode("live")
+    await world.seed_queue(offer(1))
+    await world.tick()
+    await world.next_step()
+    await world.publish()
+    [deal] = await world.rows(Deal)
+    assert deal.price_reference_type == "amazon_list_price"
+    # El dueño la vuelve a programar con sus precios: es suya a todos los efectos.
+    await world.manual("B0TEST0001", world.now + timedelta(minutes=10), deal_id=deal.id)
+    world.now += timedelta(minutes=10)
+    await world.publish()
+    [deal] = await world.rows(Deal)
+    assert deal.price_reference_type is None and deal.source == "manual"
+    assert (cards[-1].recommended, cards[-1].clear_badge) == (False, False)
+    assert "🛒 https://" in world.bot.to(ADMIN)[-1] and "Ver en Amazon" not in world.bot.to(ADMIN)[-1]
+
+
+async def test_retocada_por_el_dueno_conserva_el_tipo_salvo_que_cambie_el_precio(world):
+    await world.mode("live")
+    await world.seed_queue(offer(1))
+    await world.tick()
+    [row] = await world.rows(ScheduledDeal)
+    async with world.session() as s:
+        await world.schedule(s).update(row.id, {"title": "Mi título", "regular_price": 100})
+        await s.commit()
+    [deal] = await world.rows(Deal)
+    assert deal.price_reference_type == "amazon_list_price"
+    async with world.session() as s:
+        await world.schedule(s).update(row.id, {"regular_price": 120})
+        await s.commit()
+    [deal] = await world.rows(Deal)
+    assert deal.price_reference_type is None
+
+
+async def test_las_muestras_pasadas_a_mano_no_se_repiten_en_marcha_ni_sus_variantes(world):
+    await world.mode("test")
+    await world.seed_queue(offer(1, parent="B0PADRE001"))
+    assert (await world.tick()).startswith("prueba enviada")
+    await world.mode("live")
+    world.now += timedelta(days=2)
+    await world.seed_queue(offer(1, parent="B0PADRE001"), offer(2, parent="B0PADRE001", title="Sony Otro color, azul"),
+                           offer(3, brand="LG", title="LG Tres Pro, monitor"))
+    assert (await world.tick()).startswith("programado B0TEST0003")
+
+
+async def test_un_pack_en_cola_con_textos_ya_escritos_sale_con_sus_unidades(world):
+    await world.mode("test")
+    await world.seed_queue(offer(1, title="Sony eero 6 Router, Paquete de 3 | Wifi de malla"))
+    async with world.session() as s:
+        [c] = (await s.execute(select(AutopilotCandidate))).scalars()
+        category = (await s.execute(select(Category).where(Category.parent_id.is_not(None)))).scalars().first()
+        c.title = "Sony eero 6 Router"
+        c.copy = {"title": c.title, "telegram": "Texto", "short": "Corto", "long": "Largo", "tags": [],
+                  "category_id": str(category.parent_id), "subcategory_id": str(category.id)}
+        await s.commit()
+    await world.tick()
+    assert "Sony eero 6 Router, pack de 3" in world.bot.to(ADMIN)[0]

@@ -39,8 +39,8 @@ def offer(**changes) -> R.Offer:
     return replace(base, **changes)
 
 
-def problems(o, target=MONITOR, stats=None):
-    return R.problems_of(o, target, RULES, BRANDS, stats, NOW)
+def problems(o, target=MONITOR, stats=None, seen=None):
+    return R.problems_of(o, target, RULES, BRANDS, stats, NOW, seen)
 
 
 # ── Filtros ──────────────────────────────────────────────────────────────────
@@ -125,8 +125,8 @@ def test_las_busquedas_de_accesorios_utiles_si_los_admiten():
 
 
 def test_historial_propio_detecta_precio_inflado_y_que_no_es_mejor():
-    inflated = R.PriceStats(days=6, average=100, minimum=98, maximum=105, span_days=20)
-    assert problems(offer(), stats=inflated) == [R.INFLATED]
+    inflated = R.SeenPrices(days=6, maximum=105, span_days=20)
+    assert problems(offer(), seen=inflated) == [R.INFLATED]
     cheaper = R.PriceStats(days=6, average=80, minimum=75, maximum=145, span_days=20)
     assert problems(offer(), stats=cheaper) == [R.NOT_BEST_PRICE]
     few = R.PriceStats(days=2, average=80, minimum=80, maximum=80, span_days=1)
@@ -324,3 +324,59 @@ def test_marcas_reconocidas_que_faltaban(brand):
 def test_un_titulo_cortado_dentro_de_un_parentesis_lo_cierra():
     raw = "The Crew Motorfest (Nintendo Switch 2, código de descarga)"
     assert display_title(raw) == "The Crew Motorfest (Nintendo Switch 2)"
+
+
+# ── Qué es el precio anterior ────────────────────────────────────────────────
+
+@pytest.mark.parametrize("days,span,maximum,inflated", [
+    (3, 14, 126.64, True),    # nunca a menos de un 15 % de 149 € (126,65 €)
+    (3, 14, 126.66, False),   # se ha visto cerca
+    (3, 13, 90.0, False),     # menos de 14 días: no se descarta
+    (2, 30, 90.0, False),     # visto solo dos días
+])
+def test_inflado_solo_con_dos_semanas_de_historial_y_nunca_cerca(days, span, maximum, inflated):
+    found = problems(offer(), seen=R.SeenPrices(days=days, maximum=maximum, span_days=span))
+    assert (R.INFLATED in found) is inflated
+
+
+@pytest.mark.parametrize("basis,maximum,expected", [
+    ("LIST_PRICE", None, "amazon_list_price"),
+    ("", None, "amazon_list_price"),  # sin dato, recomendado
+    ("WAS_PRICE", None, "amazon_was_price"),
+    ("LIST_PRICE", 149.0, "own_price_history"),
+    ("LIST_PRICE", 148.0, "amazon_list_price"),  # cerca no es verlo
+])
+def test_antes_solo_si_consta_que_se_cobro(basis, maximum, expected):
+    seen = None if maximum is None else R.SeenPrices(days=1, maximum=maximum, span_days=1)
+    assert R.reference_type(offer(basis_type=basis), seen) == expected
+
+
+# ── Unidades de un pack ──────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("raw,title", [
+    ("Amazon eero 6+ Router, Paquete de 3 | Wifi de malla, Ethernet de 1 Gb/s", "Amazon eero 6+ Router, pack de 3"),
+    ("TP-Link Tapo P110, Enchufe Inteligente WiFi, Control por voz, 4 unidades", "TP-Link Tapo P110, Enchufe Inteligente WiFi, pack de 4"),
+    ("Mercusys Halo H3600BE(2-Pack)-Sistema WiFi 7 Mesh, BE3600", "Mercusys Halo H3600BE(2-Pack)-Sistema WiFi 7 Mesh"),
+    ("Philips Hue Bombilla E27 White, Pack de dos | Luz blanca", "Philips Hue Bombilla E27 White, pack de 2"),
+])
+def test_el_titulo_corto_dice_las_unidades_del_pack(raw, title):
+    assert display_title(raw) == title
+
+
+@pytest.mark.parametrize("raw", [
+    "Toy Story: Retro Roundup! + Toy Story 3 Complete Edition Double Pack - Switch 2",
+    "Nintendo Switch 2 Pack Mario Kart World",
+    "Logitech G Saitek Paquete de Equipo Pesado | Volante 900 Grados",
+    "Suscripción Antivirus Hogar Premium, Pack de 12 meses",
+    "Cámara de vigilancia exterior Tapo, Pack de 2 | Incluye 4 unidades de tornillos, 6 uds",  # se contradice
+    "Amazon eero 6 Router | Wifi de malla, Cobertura de hasta 140 m²",
+    "Ratón inalámbrico Logitech M185, Paquete de 1",
+])
+def test_sin_un_dato_seguro_no_se_inventan_unidades(raw):
+    assert "pack de" not in display_title(raw)
+
+
+def test_las_unidades_caben_siempre_y_no_cambian_que_producto_es():
+    long = display_title("palabra " * 40 + ", Pack de 3")
+    assert len(long) <= 120 and long.endswith("…, pack de 3")
+    assert title_keys("Amazon", "Amazon eero 6+ Router, Paquete de 3 | Wifi") == title_keys("Amazon", "Amazon eero 6+ Router, pack de 3")

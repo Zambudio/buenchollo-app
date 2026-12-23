@@ -15,7 +15,14 @@ Instagram. **Se instala apagada** y se maneja desde `/admin/automatico`. Por qu�
 
 La prueba elige **igual que en marcha** (es el mismo código): sin variantes de lo ya enseñado y alternando categoría y marca.
 Cuenta como publicadas las muestras de los últimos 7 días, también las de pruebas anteriores. Solo cambian el ritmo (30 min
-fijos) y el tope de 10. Lo enseñado en una prueba no cuenta después, al poner en marcha.
+fijos) y el tope de 10.
+
+**Las muestras también cuentan en marcha**: las de los últimos 7 días, con sus variantes, no se repiten. El dueño las pasa a mano de
+Admin al canal principal y la aplicación no lee los mensajes del canal, así que no se entera. Por eso se dan todas por publicadas,
+aunque alguna no se pasara.
+
+El tope de 10 es por activación: desplegar una versión nueva no lo pone a cero. Para recibir más muestras hay que volver a pulsar
+«Prueba».
 
 El cambio vale desde el siguiente turno (5 min como mucho), sin reiniciar. Lo programado a mano funciona igual en los tres.
 
@@ -84,6 +91,27 @@ Se cambia con `AUTOPILOT_SIMILAR_HOURS` (de 0 a 720; `0` quita la regla) y el pa
 
 Fallos conocidos: una ficha mal clasificada cuenta como otro tipo; las submarcas que no están en
 esa lista (eufy y Anker) se toman por marcas distintas; unos cascos y unos auriculares de botón son el mismo tipo.
+
+## El precio anterior: «antes», «PVP recomendado» o descartado
+
+Amazon da un precio de referencia y dice de qué tipo es. Casi siempre es `LIST_PRICE`, el recomendado, que puede no haberse cobrado nunca.
+
+| Dato | Tarjeta, texto, web, correo y redes |
+|---|---|
+| `WAS_PRICE` (Amazon dice haberlo cobrado) | «ANTES» y «Ahorras X €» |
+| `LIST_PRICE`, pero nuestro historial ha visto ese precio o uno mayor | «ANTES» y «Ahorras X €» |
+| `LIST_PRICE` sin nada que lo respalde, o tipo desconocido | «PVP RECOMENDADO», «X € menos que el PVP» y «-N % sobre PVP» |
+
+- **Inflados, fuera**: si seguimos el producto desde hace 14 días o más, con al menos 3 días vistos, y nunca ha estado a menos de un 15 %
+  del precio de referencia, se descarta. Es la regla de Chollorreria, con sus mismos valores. Un margen menor castigaría a productos que
+  suelen venderse algo por debajo del recomendado; uno mayor dejaría pasar referencias que nadie paga. En el panel sale como «Precio
+  anterior inflado». Con menos historial no se descarta: sale como «PVP recomendado».
+- **Historial**: el del buscador y el de la revisión diaria del catálogo (`price_history`), sin contar el día en curso.
+- **Dónde se guarda**: en `deals.price_reference_type` (`amazon_list_price`, `amazon_was_price` u `own_price_history`). La revisión diaria lo
+  actualiza junto con el precio. Si Amazon cambia el tipo entre preparar y publicar, no sale.
+- **Lo manual no cambia**: sus chollos no llevan ninguno de esos valores. Si el dueño vuelve a programar un chollo automático o le cambia el
+  precio anterior, el tipo se borra.
+- **Packs**: si el título de Amazon dice sin dudas cuántas unidades son («Paquete de 3», «2-Pack», «4 unidades»), el título corto también.
 
 ## Ajustar
 

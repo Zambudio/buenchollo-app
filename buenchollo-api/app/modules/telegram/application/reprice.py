@@ -6,7 +6,7 @@ editara a mano en el panel."""
 from datetime import datetime
 from decimal import Decimal
 
-from app.modules.telegram.application.post_generator import _MONTHS_ES, _format_price_es
+from app.modules.telegram.application.post_generator import _MONTHS_ES, _format_price_es, before_text, savings_line
 
 _PRICE = "💶"
 _SAVINGS = "💰"
@@ -21,6 +21,7 @@ def reprice_publication_text(
     discount_pct: int | None,
     expires_at: datetime | None,
     now: datetime,
+    recommended: bool = False,
 ) -> str | None:
     """Devuelve el texto corregido, o None si no tiene el formato estándar (el
     llamante genera entonces una publicación nueva).
@@ -37,15 +38,14 @@ def reprice_publication_text(
 
     price_text = f"{_format_price_es(float(price))} €"
     if previous_price:
-        lines[index] = f"{_PRICE} Precio: {price_text} (antes {_format_price_es(float(previous_price))} €)"
+        lines[index] = f"{_PRICE} Precio: {price_text} {before_text(float(previous_price), recommended=recommended)}"
     else:
         lines[index] = f"{_PRICE} Precio: {price_text}"
 
     if index + 1 < len(lines) and lines[index + 1].startswith(_SAVINGS):
         del lines[index + 1]
     if previous_price and previous_price > price:
-        pct = f" | -{discount_pct} %" if discount_pct else ""
-        lines.insert(index + 1, f"{_SAVINGS} Ahorro: {_format_price_es(float(previous_price - price))} €{pct}")
+        lines.insert(index + 1, savings_line(float(previous_price - price), discount_pct, recommended=recommended))
 
     return _fix_ends(lines, expires_at, now)
 

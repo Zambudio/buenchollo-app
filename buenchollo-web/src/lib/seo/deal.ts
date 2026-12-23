@@ -8,7 +8,7 @@
  * - Borrador o programado: fuera del índice.
  */
 import type { DealDetailData } from "@/services/api/deals";
-import { calculateDiscount } from "@/lib/format";
+import { calculateDiscount, hasRecommendedPrice, RECOMMENDED_PRICE_LABEL } from "@/lib/format";
 import { isInStock } from "@/lib/offer-status";
 import { absoluteUrl, withBrand, type PageSeo } from "./head";
 import { breadcrumbSchema, ORGANIZATION_ID, type Crumb } from "./schema";
@@ -79,14 +79,14 @@ function productSchema(deal: DealDetailData, now: Date) {
 
 function liveTitle(deal: DealDetailData, discount: number | null): string {
   const product = clampText(deal.title, TITLE_PRODUCT_MAX);
-  const off = discount ? ` (-${discount} %)` : "";
+  const off = discount ? ` (-${discount} %${hasRecommendedPrice(deal) ? " sobre PVP" : ""})` : "";
   return withBrand(`Chollo ${product} por ${priceText(deal.current_price)}${off}`);
 }
 
 function liveDescription(deal: DealDetailData, discount: number | null): string {
   const before =
     deal.previous_price && discount
-      ? ` (antes ${priceText(deal.previous_price)}, -${discount} %)`
+      ? ` (${hasRecommendedPrice(deal) ? RECOMMENDED_PRICE_LABEL : "antes"} ${priceText(deal.previous_price)}, -${discount} %)`
       : "";
   const store = deal.store?.name ? ` en ${deal.store.name}` : "";
   const summary = deal.short_description ? ` ${clampText(deal.short_description, 90)}.` : "";

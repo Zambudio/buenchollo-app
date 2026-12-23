@@ -24,6 +24,9 @@ Todos los de un chollo con foto: panel (`/telegram/notify`), publicaciones progr
 republicación al canal Admin tras una bajada de precio y la copia de WhatsApp. El resumen
 semanal tiene su propio collage (`weekly_collage.py`).
 
+En los chollos automáticos la foto va debajo de la insignia, para que no la tape, y el precio anterior puede ser «PVP RECOMENDADO»
+([`PUBLICACION-AUTOMATICA.md`](PUBLICACION-AUTOMATICA.md)). Son `clear_badge` y `recommended` de `DealCardData`; lo manual no los usa.
+
 ## Cuándo sale la foto original
 
 Sin precio anterior, con anterior ≤ actual, si la foto no se descarga o no se lee, si falla

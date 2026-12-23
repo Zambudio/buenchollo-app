@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 from app.modules.deals.application.deal_service import DealService
 from app.modules.deals.domain.duplicates import classify_existing_deal
 from app.modules.deals.domain.exceptions import DealNotFound
+from app.modules.deals.domain.price_reference import AMAZON_LIST_PRICE
 from app.modules.scheduled_deals.domain.exceptions import (
     DealAlreadyScheduled,
     InvalidSchedule,
@@ -160,7 +161,12 @@ class ScheduleService:
             "show_keepa_chart": data.get("show_keepa_chart", False),
             "telegram_text": data.get("telegram_text") or None,
         }
-        auto_data = {"seller_id": data.get("seller_id")} if auto else None
+        auto_data = None
+        if auto:
+            # Sin saber qué es el precio anterior, recomendado: nunca se afirma de más.
+            reference = data.get("price_reference_type") or AMAZON_LIST_PRICE
+            auto_data = {"seller_id": data.get("seller_id"), "reference_type": reference}
+            deal_data["price_reference_type"] = reference
         if auto and reused is not None:
             # La ficha no se toca hasta que salga: los datos esperan aquí.
             deal = reused

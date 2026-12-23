@@ -18,7 +18,14 @@ import {
   type CarouselApi,
 } from "@/components/ui/carousel";
 import { useAuth } from "@/hooks/useAuth";
-import { formatPrice, formatRelativeTime, calculateDiscount, TIME_ZONE } from "@/lib/format";
+import {
+  formatPrice,
+  formatRelativeTime,
+  calculateDiscount,
+  TIME_ZONE,
+  hasRecommendedPrice,
+  RECOMMENDED_PRICE_LABEL,
+} from "@/lib/format";
 import {
   ExpiredCurrentPrice,
   OfferStatusNotice,
@@ -629,13 +636,18 @@ function DealDetail() {
               )}
               {!isExpired && (
                 <>
-                  <div className="product-price-block flex items-end gap-3 mb-3">
+                  <div
+                    className={`product-price-block flex items-end gap-3 mb-3${hasRecommendedPrice(deal) ? " flex-wrap" : ""}`}
+                  >
                     <span className="product-price font-mono tabular-nums leading-none">
                       {formatPrice(deal.current_price)}
                     </span>
                     {deal.previous_price && (
                       <>
                         <span className="previous-price font-mono pb-1">
+                          {hasRecommendedPrice(deal) && (
+                            <span className="rrp-label">{RECOMMENDED_PRICE_LABEL}</span>
+                          )}
                           {formatPrice(deal.previous_price)}
                         </span>
                         {discount && (

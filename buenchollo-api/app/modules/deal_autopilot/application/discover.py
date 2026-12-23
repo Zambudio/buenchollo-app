@@ -133,11 +133,13 @@ class DiscoverDeals:
     async def _store(self, offers: list[Offer], target: Target, family: str, brands: BrandList, taken: ProductIndex,
                      now: datetime) -> int:
         today = now.astimezone(MADRID).date()
-        stats = await self.repo.price_stats([o.asin for o in offers], today)
+        asins = [o.asin for o in offers]
+        stats = await self.repo.price_stats(asins, today)
+        seen = await self.repo.seen_prices(asins, today)
         found = 0
         for offer in offers:
             history = stats.get(offer.asin)
-            problems = problems_of(offer, target, self.rules, brands, history, now)
+            problems = problems_of(offer, target, self.rules, brands, history, now, seen.get(offer.asin))
             if ref_of(offer) in taken:
                 problems.append(REPEATED)
             await self.repo.record_seen(offer, problems, today)

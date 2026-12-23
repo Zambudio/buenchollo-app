@@ -9,6 +9,7 @@ from app.core import events
 from app.core.channels import whatsapp_publishes
 from app.core.config import Settings
 from app.core.jobs import job_session
+from app.modules.deals.domain.price_reference import AMAZON_LIST_PRICE, has_recommended_price, is_recommended
 from app.modules.deals.infrastructure.repository import DealRepository
 from app.modules.telegram.application.publications import PublicationRecorder
 from app.modules.telegram.infrastructure.publication_repository import TelegramPublicationRepository
@@ -38,6 +39,14 @@ AMAZON_RETRY_WINDOW = timedelta(minutes=30)
 
 def _is_auto(scheduled) -> bool:
     return getattr(scheduled, "origin", None) == ORIGIN_AUTO
+
+
+def _recommended(scheduled) -> bool:
+    """¿El precio anterior es solo el recomendado? El de una automática espera en
+    `auto_data` hasta que sale; en lo manual, solo si la ficha viene de una."""
+    if _is_auto(scheduled):
+        return is_recommended((scheduled.auto_data or {}).get("reference_type") or AMAZON_LIST_PRICE)
+    return has_recommended_price(getattr(scheduled, "deal", None))
 
 
 class ProductVerifier(Protocol):
@@ -343,6 +352,7 @@ class ScheduledPublicationWorker:
                 description=scheduled.deal.short_description or scheduled.description_web,
                 affiliate_url=scheduled.affiliate_url,
                 expires_at=scheduled.deal.expires_at.isoformat() if scheduled.deal.expires_at else None,
+                recommended=_recommended(scheduled),
             )
 
         if scheduled.scheduled_at > now:
@@ -427,6 +437,7 @@ class ScheduledPublicationWorker:
             discount=scheduled.discount_percentage,
             store=scheduled.store_name if auto else store_name_of(getattr(scheduled, "deal", None)),
             automatic=auto,
+            recommended=_recommended(scheduled),
         )
 
     async def _deliver(self, scheduled: ScheduledDeal, post: ReadyPost, chat_id: str) -> bool:

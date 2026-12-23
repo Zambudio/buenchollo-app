@@ -1,3 +1,4 @@
+import { hasRecommendedPrice, RECOMMENDED_PRICE_LABEL } from "@/lib/format";
 import { dealsService } from "@/services/api/deals";
 import type { BlogDealSummary } from "@/services/api/blog";
 
@@ -58,6 +59,9 @@ export function ProductRecommendationCard({
         {showPrice && (
           <p className="text-sm mt-1">
             <span className="font-bold text-cyan-glow">{deal!.current_price!.toFixed(2)} €</span>
+            {deal!.previous_price != null && hasRecommendedPrice(deal!) && (
+              <span className="rrp-label ml-2">{RECOMMENDED_PRICE_LABEL}</span>
+            )}
             {deal!.previous_price != null && (
               <span className="line-through text-muted-foreground ml-2">
                 {deal!.previous_price.toFixed(2)} €

@@ -23,6 +23,7 @@ class DealSummary:
     previous_price: float | None
     discount_percentage: int | None
     is_active: bool
+    price_reference_type: str | None = None
 
 
 class DealLookupPort(Protocol):

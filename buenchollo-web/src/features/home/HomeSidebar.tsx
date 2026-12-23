@@ -2,7 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, BookOpen, Flame } from "lucide-react";
 import type { BlogPostCard } from "@/services/api/blog";
 import type { DealCardData } from "@/features/deals/components/DealCard";
-import { calculateDiscount, formatPrice } from "@/lib/format";
+import { calculateDiscount, formatPrice, hasRecommendedPrice } from "@/lib/format";
 
 const NEW_MS = 24 * 60 * 60 * 1000;
 
@@ -51,7 +51,9 @@ export function HomeSidebar({
                       <span className="weekly-top-price">
                         <strong>{formatPrice(deal.current_price)}</strong>
                         {discount != null && discount > 0 && (
-                          <span className="weekly-top-discount">-{discount}%</span>
+                          <span className="weekly-top-discount">
+                            -{discount}%{hasRecommendedPrice(deal) && " sobre PVP"}
+                          </span>
                         )}
                         {isNew && <span className="weekly-top-new">Nuevo</span>}
                       </span>

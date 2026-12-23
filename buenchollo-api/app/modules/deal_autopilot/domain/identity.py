@@ -23,6 +23,14 @@ _COLOURS = frozenset(
 )
 _STOPWORDS = frozenset("de del con para por y e o en la el los las un una color".split())
 MAX_TITLE = 120
+_UNITS = {"dos": 2, "tres": 3, "cuatro": 4, "cinco": 5, "seis": 6}
+_COUNT = r"(\d{1,2}|dos|tres|cuatro|cinco|seis)"
+# Solo fórmulas inequívocas: «Switch 2 Pack» o «Kit de 3 en 1» no dicen unidades.
+_PACKS = (
+    re.compile(rf"\b(?:pack|paquete|lote) de {_COUNT}\b(?! ?(?:en \d|mes|ano|dia|hora|juego|pieza|gb\b|tb\b))"),
+    re.compile(r"(?:^|[(,|]\s*)(\d{1,2})[- ]?pack\b|\b(\d{1,2})-pack\b"),
+    re.compile(rf"(?<!con )(?<!incluye ){_COUNT} (?:unidades|uds)\b"),
+)
 MIN_TITLE_WORDS = 4
 
 
@@ -48,7 +56,29 @@ def title_key(brand: str, title: str) -> str:
     return f"{' '.join(sorted(brand_words))}|{' '.join(sorted(set(words)))}"
 
 
+def pack_units(text: str) -> int | None:
+    """Unidades de un pack, si el título lo dice sin dudas."""
+    plain = _plain(text or "").replace("[", "(")
+    found = {
+        _UNITS.get(value) or int(value)
+        for pattern in _PACKS for match in pattern.finditer(plain) for value in match.groups() if value
+    }
+    units = found.pop() if len(found) == 1 else 0
+    return units if units >= 2 else None
+
+
 def display_title(raw: str) -> str:
+    """El título corto, que en un pack dice siempre cuántas unidades son."""
+    title, units = _short_title(raw), pack_units(raw)
+    if units is None or pack_units(title) == units:
+        return title
+    suffix = f", pack de {units}"
+    if len(title) + len(suffix) > MAX_TITLE:
+        title = title[: MAX_TITLE - len(suffix) - 1].rsplit(" ", 1)[0].rstrip(",;:…") + "…"
+    return title + suffix
+
+
+def _short_title(raw: str) -> str:
     """Título corto a partir del de Amazon, que llega relleno de palabras clave:
     el primer tramo y, si se queda en nada («ASUS TUF Gaming»), los siguientes."""
     parts = [p.strip() for p in _TITLE_SPLIT.split(raw or "") if p.strip()]
@@ -68,7 +98,7 @@ def display_title(raw: str) -> str:
 def title_keys(brand: str, raw_title: str) -> list[str]:
     """Claves del título corto y del primer tramo: el dueño suele dejar uno de los dos."""
     first = _TITLE_SPLIT.split(raw_title or "")[0]
-    keys = {title_key(brand, first), title_key(brand, display_title(raw_title))}
+    keys = {title_key(brand, first), title_key(brand, _short_title(raw_title))}
     return sorted(k for k in keys if k)
 
 

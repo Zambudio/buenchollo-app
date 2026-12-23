@@ -10,6 +10,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from app.modules.deal_autopilot.domain.brands import BrandList
 from app.modules.deal_autopilot.domain.targets import Target
+from app.modules.deals.domain.price_reference import AMAZON_LIST_PRICE, OWN_PRICE_HISTORY, amazon_reference
 
 LIST_PRICE = "LIST_PRICE"
 AMAZON_ES_MERCHANT_ID = "A1AT7YVPFBWXBL"
@@ -85,6 +86,22 @@ class PriceStats:
 
 
 @dataclass(frozen=True)
+class SeenPrices:
+    """Lo más caro que hemos visto el producto antes de hoy, en cualquiera de
+    nuestros historiales, y desde cuándo lo seguimos."""
+
+    days: int
+    maximum: float
+    span_days: int
+
+    def merge(self, other: "SeenPrices | None") -> "SeenPrices":
+        if other is None:
+            return self
+        return SeenPrices(max(self.days, other.days), max(self.maximum, other.maximum),
+                          max(self.span_days, other.span_days))
+
+
+@dataclass(frozen=True)
 class Rules:
     min_price: float = 12.0
     min_discount: float = 20.0
@@ -93,6 +110,9 @@ class Rules:
     max_discount: float = 50.0
     history_min_days: int = 5
     history_tolerance: float = 0.05
+    # Como en Chollorreria: tres días vistos, dos semanas de seguimiento y ni una
+    # vez a menos de un 15 % del precio anterior.
+    inflated_min_days: int = 3
     inflated_min_span_days: int = 14
     inflated_gap: float = 0.15
     min_remaining: timedelta = timedelta(hours=2)
@@ -147,7 +167,26 @@ def seller_changed(expected: str | None, current: str | None) -> bool:
     return current != AMAZON_ES_MERCHANT_ID and (current is None or current != expected)
 
 
-def offer_problems(offer: Offer, rules: Rules, stats: PriceStats | None, now: datetime) -> list[str]:
+def is_inflated(previous_price: float, rules: Rules, seen: SeenPrices | None) -> bool:
+    return (
+        seen is not None
+        and seen.days >= rules.inflated_min_days
+        and seen.span_days >= rules.inflated_min_span_days
+        and seen.maximum < previous_price * (1 - rules.inflated_gap)
+    )
+
+
+def reference_type(offer: Offer, seen: SeenPrices | None) -> str:
+    """Qué se puede decir del precio anterior: «antes» solo si consta."""
+    reference = amazon_reference(offer.basis_type)
+    if reference == AMAZON_LIST_PRICE and seen is not None and seen.maximum >= (offer.previous_price or 0) - 0.005:
+        return OWN_PRICE_HISTORY
+    return reference
+
+
+def offer_problems(
+    offer: Offer, rules: Rules, stats: PriceStats | None, now: datetime, seen: SeenPrices | None = None
+) -> list[str]:
     """Problemas de la oferta en sí (los que pueden aparecer entre que se
     encuentra y se publica)."""
     problems = []
@@ -169,19 +208,19 @@ def offer_problems(offer: Offer, rules: Rules, stats: PriceStats | None, now: da
         problems.append(HIGH_DISCOUNT)
     if offer.amazon_discount is not None and abs(offer.amazon_discount - discount) > 5:
         problems.append(INCONSISTENT)
+    if is_inflated(offer.previous_price, rules, seen):
+        problems.append(INFLATED)
     if stats is not None:
-        if (stats.days >= 3 and stats.span_days >= rules.inflated_min_span_days
-                and stats.maximum < offer.previous_price * (1 - rules.inflated_gap)):
-            problems.append(INFLATED)
         if stats.days >= rules.history_min_days and offer.price > stats.average * (1 + rules.history_tolerance):
             problems.append(NOT_BEST_PRICE)
     return problems
 
 
 def problems_of(
-    offer: Offer, target: Target, rules: Rules, brands: BrandList, stats: PriceStats | None, now: datetime
+    offer: Offer, target: Target, rules: Rules, brands: BrandList, stats: PriceStats | None, now: datetime,
+    seen: SeenPrices | None = None,
 ) -> list[str]:
-    problems = offer_problems(offer, rules, stats, now)
+    problems = offer_problems(offer, rules, stats, now, seen)
     if not offer.image_url:
         problems.append(NO_IMAGE)
     if offer.condition and offer.condition.lower() not in ("new", "nuevo"):

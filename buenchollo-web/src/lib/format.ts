@@ -42,6 +42,14 @@ export function slugify(text: string): string {
 
 /** Porcentaje de descuento entero entre dos precios. `null` si no hay precio
  *  anterior o el c\u00e1lculo no aplica (precio anterior <= actual, valores nulos). */
+export const RECOMMENDED_PRICE_LABEL = "PVP recomendado";
+
+/** El precio anterior de un chollo automático es el recomendado: no consta que
+ * se haya cobrado, así que nunca se presenta como «antes». */
+export function hasRecommendedPrice(deal: { price_reference_type?: string | null }): boolean {
+  return deal.price_reference_type === "amazon_list_price";
+}
+
 export function calculateDiscount(
   current: number | null | undefined,
   previous: number | null | undefined,
