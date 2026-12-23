@@ -91,8 +91,30 @@ abierto el chat con el bot. Después, `TELEGRAM_RELAY_ENABLED=true` en el `.env`
 SELECT state, message_id, reason, created_at FROM telegram_relays ORDER BY created_at DESC LIMIT 5;
 ```
 
-**Desde ese momento**, al publicar desde el panel hay que elegir **«Canal General»** (por defecto sale «Canal Admin», que va por el bot) y dejar de reenviar
-a mano desde Admin: el chollo saldría dos veces.
+**Desde ese momento** no hay que reenviar a mano lo que ya sale en el canal principal: el chollo saldría dos veces.
+
+## Chollos manuales
+
+Al publicar o programar, el panel propone **«Canal General»**, que es el principal, y enseña el **destino** junto a los botones. «Canal Admin» sigue ahí
+para revisar algo antes: sale por el bot, sin iconos animados. Al editar o mover una programación se conserva su canal.
+
+- El texto escrito a mano sale tal cual, con sus emojis y en negrita. Los signos de formato (`**`) se ven como texto.
+- **Con foto caben 1024 caracteres.** El panel no deja pasar más, porque el bot no podría hacer de respaldo.
+- **Si el precio cambia** antes de la hora, el texto se conserva solo si no habla de precios. Con un «€», un «%», palabras como «ahorro», «descuento» o
+  «precio», o una cifra igual al precio, al ahorro o al porcentaje de antes, se rehace entero y se pierde lo escrito a mano. Una cifra en letra y sin
+  «euros» («se queda en setenta»), o una escrita en el título, no se detecta.
+
+### Pasar al principal las que ya estaban programadas
+
+`scripts/manuals_to_main.py` cambia solo el canal, y solo en las manuales todavía programadas, con canal Admin y a más de 15 minutos de su hora. Sin
+`--apply` enseña cuáles serían y no guarda nada. Lo que ya salió en Admin no se toca: eso se reenvía a mano.
+
+```bash
+nas "$D exec buenchollo-api python scripts/manuals_to_main.py"
+nas "$D exec buenchollo-api python scripts/manuals_to_main.py --apply --backup /tmp/manuales.json"
+nas "$D exec buenchollo-api cat /tmp/manuales.json"   # guárdala fuera: el contenedor la pierde al recrearse
+nas "$D exec buenchollo-api python scripts/manuals_to_main.py --undo /tmp/manuales.json"   # vuelta atrás; con --apply, de verdad
+```
 
 ## Vuelta atrás
 

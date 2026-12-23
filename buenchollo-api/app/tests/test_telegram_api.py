@@ -65,6 +65,14 @@ def test_notify_sin_canal_devuelve_503(client):
     assert "TELEGRAM_MAIN_CHANNEL_ID" in r.json()["detail"]
 
 
+def test_los_canales_dicen_cual_es_el_principal(client):
+    _override_settings(telegram_admin_channel_id="-1002", telegram_main_channel_id="-1001")
+
+    response = client.get("/v1/telegram/channels")
+
+    assert {c["id"]: c["kind"] for c in response.json()} == {"-1002": "admin", "-1001": "main"}
+
+
 def test_notify_payload_incompleto_devuelve_422(client):
     _override_settings(telegram_bot_token="tok", telegram_main_channel_id="chan")
 

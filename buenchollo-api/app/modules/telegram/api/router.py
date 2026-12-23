@@ -83,9 +83,9 @@ async def get_channels(
     """Devuelve los canales disponibles configurados en el .env."""
     channels = []
     if settings.telegram_admin_channel_id:
-        channels.append(TelegramChannel(id=settings.telegram_admin_channel_id, name="Canal Admin"))
+        channels.append(TelegramChannel(id=settings.telegram_admin_channel_id, name="Canal Admin", kind="admin"))
     if settings.telegram_main_channel_id:
-        channels.append(TelegramChannel(id=settings.telegram_main_channel_id, name="Canal General"))
+        channels.append(TelegramChannel(id=settings.telegram_main_channel_id, name="Canal General", kind="main"))
     return channels
 
 
@@ -295,6 +295,7 @@ async def notify_deal(
         generator = TelegramPostGenerator()
         deal = await _saved_deal(db, payload.deal_id)
         relay["title"] = payload.title or getattr(deal, "title", None) or relay["title"]
+        relay["content"] = content_of(payload.deal_id, payload.text, getattr(deal, "external_id", None))
         store_name = payload.store_name or store_name_of(deal)
         data = _notify_card_data(payload, deal)
 

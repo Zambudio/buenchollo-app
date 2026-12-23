@@ -3,10 +3,11 @@ publicarla: cambia solo las líneas de precio, ahorro y fecha de fin (con el
 formato de `TelegramPostGenerator`) y respeta el resto del texto, aunque se
 editara a mano en el panel."""
 
+import re
 from datetime import datetime
 from decimal import Decimal
 
-from app.modules.telegram.application.post_generator import _MONTHS_ES, _format_price_es, before_text, savings_line
+from app.modules.telegram.application.post_generator import _MONTHS_ES, _format_price_es, before_text, savings_line, strip_price_lines
 
 _PRICE = "💶"
 _SAVINGS = "💰"
@@ -48,6 +49,44 @@ def reprice_publication_text(
         lines.insert(index + 1, savings_line(float(previous_price - price), discount_pct, recommended=recommended))
 
     return _fix_ends(lines, expires_at, now)
+
+
+# Lo que puede hablar del precio, sea cual sea la cifra. A propósito muy amplio: si
+# salta sin motivo solo se rehace el texto; si se escapa algo, sale un dato viejo.
+_ABOUT_PRICE = re.compile(
+    r"[€$%٪％]|\beur|por\s*ciento|porcent|preci|descuent|\bdto|rebaj|ahorr|mitad|m[ií]nimo|barat|cuesta|\bvale\b", re.I
+)
+_URL = re.compile(r"https?://\S+")
+
+
+def may_quote_old_price(
+    text: str, *, old_price: Decimal, previous_price: Decimal | None, old_discount: int | None,
+) -> bool:
+    """¿Puede llevar el precio, el ahorro o el porcentaje de antes? Ante la duda, sí."""
+    text = _URL.sub("", text)
+    if _ABOUT_PRICE.search(text):
+        return True
+    amounts = [old_price, Decimal(old_discount or 0)]
+    if previous_price is not None:
+        amounts.append(previous_price - old_price)
+    # También sueltas y redondeadas: «se queda en 70» por 69,99.
+    numbers = {n for amount in amounts if amount > 0 for n in (int(amount), int(amount) + 1) if n}
+    return any(re.search(rf"(?<!\d){_grouped(n)}(?!\d)", text) for n in numbers)
+
+
+def _grouped(number: int) -> str:
+    digits = str(number)
+    return rf"{digits[:-3]}[.,\s]?{digits[-3:]}" if len(digits) > 3 else digits
+
+
+def keep_after_price_change(
+    text: str, *, old_price: Decimal, previous_price: Decimal | None, old_discount: int | None,
+) -> str | None:
+    """El texto escrito a mano, sin sus líneas de precio: van en la tarjeta y, si no sale,
+    `deal_photo` las añade al día. None si no es seguro que el resto siga valiendo."""
+    kept = strip_price_lines(text).strip()
+    stale = may_quote_old_price(kept, old_price=old_price, previous_price=previous_price, old_discount=old_discount)
+    return None if stale else kept or None
 
 
 def _fix_ends(lines: list[str], expires_at: datetime | None, now: datetime) -> str:

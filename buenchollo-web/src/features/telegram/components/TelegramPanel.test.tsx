@@ -32,7 +32,11 @@ vi.mock("../image-crop", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.getChannels.mockResolvedValue([{ id: "main", name: "Canal General" }]);
+  // Admin primero, como lo manda la API.
+  mocks.getChannels.mockResolvedValue([
+    { id: "admin", name: "Canal Admin", kind: "admin" },
+    { id: "main", name: "Canal General", kind: "main" },
+  ]);
   mocks.getCategories.mockResolvedValue(["#Tecnología"]);
   mocks.generate.mockResolvedValue({
     text: "🍄 Chollo de prueba\n\n💶 Precio: 99.00 €",
@@ -44,6 +48,75 @@ beforeEach(() => {
   mocks.listPublications.mockResolvedValue([]);
   mocks.cropAndUploadTelegramImage.mockResolvedValue(
     "https://storage.test/deal-images/telegram/cropped.jpg",
+  );
+});
+
+const DEAL = {
+  title: "Chollo de prueba",
+  current_price: 99,
+  affiliate_url: "https://amazon.es/dp/B0D9WH9WLD",
+  image_url: "https://images.test/product.jpg",
+};
+
+describe("canal de destino", () => {
+  it("propone el principal, lo enseña junto a los botones y publica en él", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<TelegramPanel dealData={DEAL} onClose={vi.fn()} onSchedule={vi.fn()} />);
+
+    await screen.findByDisplayValue(/Chollo de prueba/);
+    await waitFor(() => expect(screen.getByLabelText("Canal destino")).toHaveValue("main"));
+    expect(screen.getByText(/^Destino:/)).toHaveTextContent("Canal General (principal");
+
+    await user.click(screen.getByRole("button", { name: /publicar ahora/i }));
+    await waitFor(() => expect(mocks.notify).toHaveBeenCalledOnce());
+    expect(mocks.notify.mock.calls[0]?.[0]).toMatchObject({ channel_id: "main" });
+  });
+
+  it("Admin sigue disponible y se ve que es el elegido", async () => {
+    const user = userEvent.setup();
+    const onSchedule = vi.fn().mockResolvedValue(true);
+    renderWithProviders(
+      <TelegramPanel dealData={DEAL} onClose={vi.fn()} onSchedule={onSchedule} />,
+    );
+
+    await screen.findByDisplayValue(/Chollo de prueba/);
+    await user.selectOptions(await screen.findByLabelText("Canal destino"), "admin");
+    expect(screen.getByText(/^Destino:/)).toHaveTextContent("Canal Admin (solo administración)");
+
+    await user.click(screen.getByRole("button", { name: /programar y guardar/i }));
+    await waitFor(() => expect(onSchedule).toHaveBeenCalledOnce());
+    expect(onSchedule.mock.calls[0]?.[0]).toMatchObject({ telegram_channel_id: "admin" });
+  });
+
+  it("sin saber cuál es el principal no elige ninguno", async () => {
+    // Una API todavía sin actualizar no dice el tipo.
+    mocks.getChannels.mockResolvedValue([{ id: "x", name: "Canal Admin" }]);
+    renderWithProviders(<TelegramPanel dealData={DEAL} onClose={vi.fn()} />);
+
+    await screen.findByDisplayValue(/Chollo de prueba/);
+    expect(await screen.findByRole("option", { name: "Elige un canal" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /publicar ahora/i })).toBeDisabled();
+  });
+
+  it.each([/programar y guardar/i, /publicar ahora/i])(
+    "un texto que no cabe con la foto no sale (%s)",
+    async (name) => {
+      const user = userEvent.setup();
+      const onSchedule = vi.fn();
+      const error = vi.spyOn(toast, "error");
+      renderWithProviders(
+        <TelegramPanel
+          dealData={{ ...DEAL, initial_text: `🍄 ${"a".repeat(1100)}` }}
+          onClose={vi.fn()}
+          onSchedule={onSchedule}
+        />,
+      );
+      await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled());
+      await user.click(screen.getByRole("button", { name }));
+      expect(error).toHaveBeenCalledWith(expect.stringContaining("con foto, Telegram admite 1024"));
+      expect(onSchedule).not.toHaveBeenCalled();
+      expect(mocks.notify).not.toHaveBeenCalled();
+    },
   );
 });
 

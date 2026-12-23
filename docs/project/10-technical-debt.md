@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-23** (TD-102 y TD-103 cerradas; PR #204, mensajero de Telegram: TD-84 cerrada y nuevas TD-94, TD-96 a TD-98 y TD-100; TD-93, fechas de modificación; TD-92 cerrada; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-23** (TD-96 cerrada: las manuales van al canal principal; nuevas TD-104 y TD-105; TD-102 y TD-103 cerradas; PR #204, mensajero de Telegram: TD-84 cerrada y nuevas TD-94, TD-97, TD-98 y TD-100; TD-93, fechas de modificación; TD-92 cerrada; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -160,9 +160,11 @@
     juguete o de camping, por baratas, van delante. «xbox» sigue enseñando antes mandos que consolas.
     «ordenador» en Carrefour empieza por accesorios titulados «Ordenadores…». «intel» puede empezar por algo «Inteligente», y «coolmod», por
     un lote, porque sus artículos no llevan la marca en el título.
+    En Carrefour, «playstation» empieza por una estación de recarga y juegos, y «roomba», por una batería: también son nombres de marca.
   - Quien busca un juego de consola («mario kart 8 switch») ve antes la consola.
   - Un envío que la tienda no indica cuenta como 0 al ordenar, y los 12 artículos de cada tienda se eligen por precio sin envío.
-  - Los avisos «Disponible» y el precio son los del catálogo diario. En Carrefour, 2 de 14 fichas miradas estaban agotadas.
+  - Los avisos «Disponible» y el precio son los del catálogo diario. En Carrefour, 2 de 14 fichas miradas estaban agotadas, y
+    el 2026-12-23 una lavadora costaba 35 € más en su web. En Coolmod, cuyo catálogo era del día anterior, un Galaxy S26 costaba 23 € más.
   - Un enlace firmado se puede reenviar 30 veces por minuto e IP durante dos días: solo infla el recuento de clics.
   - Con unas 8 publicaciones a la vez, las últimas llamarían juntas a Amazon, porque el turno espera 5 s como mucho
     (`amazon_pace.py`).
@@ -185,10 +187,13 @@
   sale. Si molesta, un aviso tras varias horas seguidas sin animación.
 - **TD-98 — `cloudflared` y `db-backup` cargan el `.env` entero**, también `TELEGRAM_RELAY_TOKEN`, que con acceso a la red interna deja publicar en
   el canal. Ya pasaba con las demás claves. Es un cambio del compose de producción: hacerlo aparte, dando a cada uno solo sus variables.
-- **TD-96 — El panel propone «Canal Admin» por defecto**, que va por el bot y sin iconos. Cambiarlo a «Canal General» al encender el mensajero es
-  decisión del dueño: hoy revisa en Admin y reenvía a mano.
 - **TD-100 — El número de mensaje de un envío resuelto más tarde no llega a `telegram_publications`**, solo a `telegram_relays`. Y si alguien copia a
   mano el mismo texto en el canal, puede apuntarse el suyo. Hoy nada lee ese número: hacerlo cuando haga falta.
+- **TD-104 — Una programación con la web pendiente no actualiza el precio.** Con 70 € en la ficha y 76 € en Amazon sale a 70 € (`publication_worker.py`,
+  condición `web_ready`). Ya pasaba, pero ahora puede ir directa al canal principal. Hasta un 10 % más caro: por encima se cancela.
+- **TD-105 — Detalles del panel de Telegram** (revisión de la PR #230): los 1024 caracteres se cuentan en UTF-16, así que un texto al límite con muchos
+  emojis puede bloquearse de más, y uno de 950 a 1024 puede pasarse si falla la tarjeta y hay que añadir el precio; publicar un `link.amazon` sin ficha
+  guardada no reconoce el producto al evitar repeticiones. La manual más larga tiene 495 caracteres.
 - **TD-97 — La imagen base del mensajero está fijada por huella** y no recibe parches sola. Revisarla al actualizar Telethon.
 
 ## 🟢 Baja — quitafondos del blog (2026-12-23)
@@ -279,7 +284,7 @@
   fin si la publicación original no la tenía. (2) El panel registra los precios del chollo
   guardado, no los del texto editado si el formulario estaba sin guardar. (3) El panel no
   descarta respuestas tardías al cargar la última publicación. (4) El flujo rápido heredado
-  (`/telegram/notify` sin `text`) no se registra; no lo usa el frontend. (5) Reenviar a mano
+  (`/telegram/notify` sin `text`) no se registra ni pasa por el mensajero; no lo usa el frontend. (5) Reenviar a mano
   desde el canal Admin al oficial no queda registrado.
 - **TD-40 — Columnas `restored_at`/`restored_deal_id` sin uso** en
   `scheduled_task_run_items` desde que no hay nada que restaurar. Se conservaron para no

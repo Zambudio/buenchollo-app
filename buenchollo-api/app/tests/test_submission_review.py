@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
@@ -13,6 +14,7 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import AuthenticatedUser, get_current_user, require_admin
 from app.main import app
+from app.modules.analytics.application import search_misses
 from app.modules.deals.api.router import get_deal_service
 from app.modules.deals.domain.exceptions import DuplicateDealError
 from app.modules.submissions.api import admin_router
@@ -369,7 +371,10 @@ class FakeDealsRepo:
         return next((d for d in self.deals if d.slug == slug), None)
 
 
-def test_pending_submission_does_not_leak_into_public_deals(env):
+def test_pending_submission_does_not_leak_into_public_deals(env, monkeypatch):
+    # Sin guardar la búsqueda sin resultado: con BD, usaría una conexión de `integration_client`
+    # desde otro hilo y, en Windows, la pasada podía quedarse colgada al cerrar.
+    monkeypatch.setattr(search_misses, "_save", AsyncMock())
     title = "Auriculares Secretos Pendientes"
     env.repo.subs[SUB_ID].title = title
     from app.modules.deals.api.router import get_deal_page_repository, get_deal_repository

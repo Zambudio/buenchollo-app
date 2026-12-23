@@ -269,6 +269,13 @@ async def test_solo_texto(channel, relays):
     assert service.received["photo"] is None and channel.posts == ["mensajero"]
 
 
+def test_el_enlace_corto_cuenta_como_su_producto():
+    """Lo del dueño lleva `link.amazon`, que no dice el producto."""
+    short, long = "🛒 https://link.amazon/B0ABC", "🛒 https://www.amazon.es/dp/B0D9WH9WLD?tag=a-21"
+    assert content_of("ficha", short, "B0D9WH9WLD") == content_of(None, long)
+    assert content_of("ficha", short, "awin-123") == content_of("ficha", short) == "ficha"
+
+
 def test_contenido_por_chollo_o_por_texto():
     assert content_of("deal-1", "a") == "deal-1"
     assert content_of(None, "a ") == content_of(None, "a") != content_of(None, "b")

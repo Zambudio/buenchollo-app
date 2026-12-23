@@ -1,14 +1,33 @@
 # PROJECT_STATUS — BuenCholloTech
-*Actualización de producción: 2026-12-23 — buscar en otras tiendas (#208); release #213, `0c8af48`, a las 15:11; Alembic `20261223150000`. Lo que salió después ese día está en sus entradas. Antes, el mismo día — fechas de edición correctas en el blog (#205 y #206); release #207, `6f74ab1` en `main`; sin migraciones. Antes, el mismo día — la prueba de la publicación automática elige como en marcha y sin casi iguales (#200); release #201, `c91872f` en `main`; sin migraciones. Antes, el mismo día — `gpt-6-luna` sustituye a `gpt-4o` (#197); release #198, `b99639f` en `main`; sin migraciones. Antes, el mismo día — buscador tolerante y registro de búsquedas sin resultado (#191); release #196, `23f69df`; Alembic `20261222180000`; publicación automática de chollos, instalada apagada (#188, release #195, `6b0e084`; Alembic `20261222120000`), y recortes del blog que no pierden producto, quitafondos con tope de memoria y 26 fotos rehechas (#187), y descarte de libros (#189); release #192, `316f729` en `main`; sin migraciones. Anterior, 2026-12-22 — publicador del blog: modelo vigente de OpenAI, parada segura si la IA está caída (#178, release #180) y accesorios que ya no se toman por el producto (#183, release #184, `b66d172` en `main`); sin migraciones. Anterior, 2026-12-13 — menos transferencia de Supabase (#176, squash `32ac6a8` en `main`): copia de la BD cada 3 días, colas de redes cada 5 min e imágenes en WebP. Anterior, 2026-12-10 — scheduler colgado por el driver de logs de Synology: logs `json-file`, cola de logs no bloqueante y vigilante de programaciones atrasadas (#175, squash `2255e70`, Alembic `20261210120000`). Anterior, 2026-12-09 — tarjeta de oferta de Telegram: se reintenta solo cuando es seguro que no llegó, con plazos totales reales, y sin duplicar posts (#173, squash `358d0ec` en `main`). Anterior, 2026-12-07 — portadas del blog siempre fotográficas: sin foto, el publicador genera una con IA en el estilo de la casa y nunca usa SVG (#168, `develop`→`main` #169); 10 portadas de la cola del 8 al 21-dic rehechas. Anterior, 2026-12-07 — el publicador automático del blog monta listas (también anidadas), tablas, «Resumen rápido» y recuadro de veredicto (#164, `develop`→`main` #165). Anterior, 2026-12-07 — artículos del blog con listas, tablas responsivas, resumen rápido y veredicto, y canonical/og:url siempre absolutos (#160, `develop`→`main` #161); cola del blog programada del 15 al 21-dic. Anterior, 2026-12-07 — publicador automático del blog desde Drive (#155, `develop`→`main` #157, Alembic `20261207120000`). Anterior, 2026-12-06 — categorías en «pasillos» con portada persistente y fin de los tops (ADR-026, #144/#146), ordenadas por chollos activos (#147/#148) y menú lateral con el mismo orden (TD-71, #149-#151). Alembic `20261206120000`; `develop` y `main` alineados. Anterior, 2026-12-05 — cola del Canal de WhatsApp de más reciente a más antiguo, sin publicar lo que ya no está en oferta, y tope de 48 al día (PR #140). Anterior, 2026-12-04 — recorte con marco ajustable y aviso de duplicado según estado al autorrellenar (PR #136). Anterior, 2026-12-03 — fichas «Sin oferta» encontrables y borradores aparcados revisados a diario (ADR-017 § 8-9); hero visual en la portada desde el 2026-12-02. Alembic `20261203120000`; `develop` y `main` alineados. Anterior, 2026-11-26 — `main` con Facebook automático en la página «Buenchollo Tech» (ADR-025), Canal de WhatsApp automático (ADR-024), Instagram (ADR-022) e iconos de las cuatro redes en la web.*
+*Actualización de producción: 2026-12-23 — Samsung y Carrefour en «Buscar en otras tiendas» (#221); release #226, `594e273`, a las 19:28; sin migraciones. Antes, el mismo día — un fallo de la base de datos ya no descoloca a los programadores (#217); release #225, `1fb83cf`, a las 19:11; sin migraciones. Antes, el mismo día — tipo de producto en la cola automática (#220) y porcentaje solo (#222); release #223, `7357d1c`, a las 18:19; sin migraciones. Antes, el mismo día — buscar en otras tiendas (#208); release #213, `0c8af48`, a las 15:11; Alembic `20261223150000`. Lo que salió después ese día está en sus entradas. Antes, el mismo día — fechas de edición correctas en el blog (#205 y #206); release #207, `6f74ab1` en `main`; sin migraciones. Antes, el mismo día — la prueba de la publicación automática elige como en marcha y sin casi iguales (#200); release #201, `c91872f` en `main`; sin migraciones. Antes, el mismo día — `gpt-6-luna` sustituye a `gpt-4o` (#197); release #198, `b99639f` en `main`; sin migraciones. Antes, el mismo día — buscador tolerante y registro de búsquedas sin resultado (#191); release #196, `23f69df`; Alembic `20261222180000`; publicación automática de chollos, instalada apagada (#188, release #195, `6b0e084`; Alembic `20261222120000`), y recortes del blog que no pierden producto, quitafondos con tope de memoria y 26 fotos rehechas (#187), y descarte de libros (#189); release #192, `316f729` en `main`; sin migraciones. Anterior, 2026-12-22 — publicador del blog: modelo vigente de OpenAI, parada segura si la IA está caída (#178, release #180) y accesorios que ya no se toman por el producto (#183, release #184, `b66d172` en `main`); sin migraciones. Anterior, 2026-12-13 — menos transferencia de Supabase (#176, squash `32ac6a8` en `main`): copia de la BD cada 3 días, colas de redes cada 5 min e imágenes en WebP. Anterior, 2026-12-10 — scheduler colgado por el driver de logs de Synology: logs `json-file`, cola de logs no bloqueante y vigilante de programaciones atrasadas (#175, squash `2255e70`, Alembic `20261210120000`). Anterior, 2026-12-09 — tarjeta de oferta de Telegram: se reintenta solo cuando es seguro que no llegó, con plazos totales reales, y sin duplicar posts (#173, squash `358d0ec` en `main`). Anterior, 2026-12-07 — portadas del blog siempre fotográficas: sin foto, el publicador genera una con IA en el estilo de la casa y nunca usa SVG (#168, `develop`→`main` #169); 10 portadas de la cola del 8 al 21-dic rehechas. Anterior, 2026-12-07 — el publicador automático del blog monta listas (también anidadas), tablas, «Resumen rápido» y recuadro de veredicto (#164, `develop`→`main` #165). Anterior, 2026-12-07 — artículos del blog con listas, tablas responsivas, resumen rápido y veredicto, y canonical/og:url siempre absolutos (#160, `develop`→`main` #161); cola del blog programada del 15 al 21-dic. Anterior, 2026-12-07 — publicador automático del blog desde Drive (#155, `develop`→`main` #157, Alembic `20261207120000`). Anterior, 2026-12-06 — categorías en «pasillos» con portada persistente y fin de los tops (ADR-026, #144/#146), ordenadas por chollos activos (#147/#148) y menú lateral con el mismo orden (TD-71, #149-#151). Alembic `20261206120000`; `develop` y `main` alineados. Anterior, 2026-12-05 — cola del Canal de WhatsApp de más reciente a más antiguo, sin publicar lo que ya no está en oferta, y tope de 48 al día (PR #140). Anterior, 2026-12-04 — recorte con marco ajustable y aviso de duplicado según estado al autorrellenar (PR #136). Anterior, 2026-12-03 — fichas «Sin oferta» encontrables y borradores aparcados revisados a diario (ADR-017 § 8-9); hero visual en la portada desde el 2026-12-02. Alembic `20261203120000`; `develop` y `main` alineados. Anterior, 2026-11-26 — `main` con Facebook automático en la página «Buenchollo Tech» (ADR-025), Canal de WhatsApp automático (ADR-024), Instagram (ADR-022) e iconos de las cuatro redes en la web.*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
-## 2026-12-23 · Más catálogos en «Buscar en otras tiendas» (en PR, sin desplegar ni activar)
+## 2026-12-23 · Los chollos manuales salen directos al canal principal (sin desplegar)
+
+- **Problema**: el panel proponía el canal Admin, por el bot, y el dueño reenviaba a mano para conservar los iconos. Con el mensajero ya no hace falta.
+- **Cambio**: el panel propone el canal principal por su tipo (`kind` en `GET /v1/telegram/channels`) y enseña el destino junto a los botones, también
+  al editar una programación. Admin sigue disponible y cada programación conserva su canal. Cierra la TD-96.
+- **Corregido al revisar el recorrido**: si el precio cambiaba antes de la hora, el texto escrito a mano se sustituía siempre por uno genérico, sin sus
+  etiquetas (ahora solo si puede llevar un precio, ahorro o porcentaje viejos); un texto de más de 1024 caracteres con foto se dejaba programar y luego el bot no podía enviarlo; un enlace corto (`link.amazon`) no se
+  reconocía como el mismo producto al evitar repeticiones.
+- **Comprobado** en el canal privado de prueba, con un texto escrito a mano: texto, iconos, formato, enlaces y foto, sin remitente.
+- **Ya programadas**: `scripts/manuals_to_main.py`, con simulación, copia y vuelta atrás. Guía: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md).
+- **Desplegar**: API y scheduler primero (reinicio, sin migraciones) y después la web.
+
+## 2026-12-23 · Más catálogos en «Buscar en otras tiendas» (#221, desplegado; Samsung y Carrefour activas)
+
+- **Desplegado** (release #226, `594e273` en `main`): API y scheduler reiniciados a las 19:28, sin migraciones (sigue `20261223180000`).
+- **Activas**: Samsung a las 19:33 (807 productos) y Carrefour a las 19:48 (75.107), con `STORE_SEARCH_AWIN_ADVERTISERS=124624,21707,25399`.
+  La base de datos pasó de 73 a 126 MB; se esperan unos 190 tras las renovaciones diarias.
+- **Comprobado en la web**, en móvil y escritorio: aviso solo en Carrefour, envío, fecha y enlaces con nuestro identificador.
+- **Vuelta atrás**: quitar el id de la variable y recrear `buenchollo-api` (runbook, § 9 bis). Código: `1fb83cf`. Copia previa:
+  `bct-prod-20261223T182319Z.dump`.
 
 - **Estado real de las altas**: aprobadas Samsung, Carrefour y Xiaomi; PcComponentes, pendiente; AliExpress, rechazada; Alternate y
   Powerplanet no constan como solicitadas; Tradedoubler no da ningún catálogo. Tabla en el
   [runbook](docs/guides/AFFILIATE-ACTIVATION-RUNBOOK.md).
-- **Samsung y Carrefour, listas para activar** (pasos en el runbook, § 9 bis); Xiaomi, fuera hasta confirmar que admite comparadores.
+- **Xiaomi**, fuera hasta confirmar que admite comparadores.
 - **Carrefour**: cada artículo avisa «Disponibilidad y envío por confirmar en la tienda» (`STORE_SEARCH_UNCONFIRMED_ADVERTISERS`). Se guarda solo
   lo necesario para comparar: 117 MB fijos en vez de 204, con los mismos productos.
 - **Búsquedas genéricas** («lavadora», «ipad»): antes el producto que sus recambios, también en Coolmod. Las exactas y las de accesorios, igual.
@@ -16,9 +35,8 @@
   catálogo que llega vacío no borra el bueno; se reconocen «recondicionado», «seminuevo» y «segunda mano».
 - **Código**: capacidad y categoría de Samsung, sin correas ni seguros; envío a la vista y contado al ordenar; tope de 10 lecturas por
   búsqueda; los accesorios caros ya no tapan la consola; las consultas simultáneas se comparten entre catálogos.
-- **Despliegue**: API y web, en cualquier orden. Sin migraciones. Activar es aparte (runbook, § 9 bis).
 
-## 2026-12-23 · Un fallo de la base de datos ya no descoloca a los programadores (PR #217, sin desplegar)
+## 2026-12-23 · Un fallo de la base de datos ya no descoloca a los programadores (PR #217, desplegado a las 19:11)
 
 - **Problema**: al fallar la BD se seguía usando la sesión rota. En WhatsApp se perdía el registro con su identificador; una programación
   no quedaba en error ni avisaba, y en el resumen nocturno se quedaban sin correo los usuarios siguientes. Reproducidos los tres con
@@ -36,17 +54,21 @@
 - **Quitafondos** (TD-102 cerrada): lee y descarta el cuerpo de lo que rechaza, a trozos de 64 KB, hasta 100 MB y con un tope de tiempo. Antes,
   con una foto de más de 20 MB la conexión se cortaba y, en Windows o con `http.client`, el motivo no llegaba; `requests` en Linux, que es
   lo que usa producción, ya lo recibía.
-- **Despliegue**: actualizar el share y reiniciar `buenchollo-scheduler` y `buenchollo-rembg`. Si la #204 aún no está desplegada, antes van sus pasos
-  (recrear API y scheduler, y su migración). Esta no añade migración, sin dependencias, sin cambios de `.env` y sin reconstruir nada, tampoco la pasarela de WhatsApp.
-- **Vuelta atrás**: volver al commit anterior y los mismos reinicios.
+- **Despliegue** (release #225, `1fb83cf`): share actualizado y reinicios de `buenchollo-scheduler` (19:11:23) y `buenchollo-rembg` (19:11:37). La API no se
+  reinició: ya llevaba la #222 y no usa este cambio. Sin migración, dependencias ni cambios de `.env`.
+- **Comprobado**: salud, contenedores sin reinicios, registros sin errores, quitafondos con su tope de 1000 MB y un recorte de prueba correcto con cada modelo.
+  La programada de las 20:00 salió una sola vez en Telegram (20:00:05) y una en el Canal de WhatsApp (20:04:00).
+- **Sin comprobar en producción**: el propio fallo de la BD, que solo se ha provocado en las pruebas con PostgreSQL real.
+- **Vuelta atrás**: en `develop`, revertir `1fc5b6c` (#224, solo pruebas de este cambio) y después `34eef5d`; pasarlo a `main`, actualizar el share y repetir los
+  dos reinicios. Comprobado: solo choca `PROJECT_STATUS.md`. No sirve volver el share a `7357d1c`: quitaría también la #221. Sin migración que deshacer.
 
-## 2026-12-23 · El porcentaje de descuento va solo, sin «sobre PVP» (en PR, sin desplegar)
+## 2026-12-23 · El porcentaje de descuento va solo, sin «sobre PVP» (PR #222, desplegado a las 18:19)
 
 - Lo pidió el dueño: el añadido hacía menos legible la insignia de las automáticas. Ahora es idéntica a la de las manuales.
 - Quitado también del resumen y la imagen semanales, «Top de la semana» de la web, el título para buscadores y el RSS.
 - Siguen igual «PVP recomendado» en el precio tachado, «X € menos que el PVP» y el descarte de inflados. Sin migración ni ajustes.
 
-## 2026-12-23 · Publicación automática: no van seguidos dos del mismo tipo (en PR, sin desplegar)
+## 2026-12-23 · Publicación automática: no van seguidos dos del mismo tipo (PR #220, desplegado a las 18:19)
 
 - **Por qué**: podía salir una automática de auriculares justo antes de una manual de auriculares de otra marca. Solo se miraba hacia atrás, y
   por categoría y marca, no por tipo de producto.
