@@ -379,6 +379,56 @@ async def test_un_choque_que_no_se_guarda_se_cierra_como_choque(scene, monkeypat
     assert scene.messages == (conflict is TelegramPublicationInProgress)
 
 
+def without_messenger(scene):
+    """El envío directo, sin el registro que también frena los repetidos."""
+    make_worker = scene.world.worker
+
+    def worker(session):
+        made = make_worker(session)
+        made.main_channel = None
+        return made
+
+    scene.world.worker = worker
+
+
+async def test_una_automatica_que_sale_y_luego_falla_no_vuelve_a_la_cola(scene, monkeypatch):
+    """El error salta después de enviar: no consta que no saliera."""
+    without_messenger(scene)
+    send = scene.bot.send_photo_bytes
+
+    def breaks(*args, **kwargs):
+        send(*args, **kwargs)
+        raise RuntimeError("se rompe después de enviar")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(scene.bot, "send_photo_bytes", breaks)
+        await scene.start("automática")
+    for _ in range(3):
+        await scene.pass_time(5)
+        await scene.work()
+    [row] = await scene.world.rows(ScheduledDeal)
+    [candidate] = await scene.world.rows(AutopilotCandidate)
+    assert row.status == ScheduledDealStatus.PUBLISHED and candidate.status != "ready"
+    assert scene.messages == 1
+
+
+async def test_lo_apuntado_de_otra_reserva_no_cuenta_para_la_actual(scene, monkeypatch):
+    """Un choque de antes no puede soltar, y reenviar, una que ahora está en duda."""
+    without_messenger(scene)
+    scene.bot.cut = ("duda", SEEN)
+    await scene.schedule()
+    await scene.work()
+    [row] = await scene.world.rows(ScheduledDeal)
+    assert row.claimed_at is not None
+    before = (row.claimed_at - timedelta(minutes=5), TelegramPublicationInProgress())
+    monkeypatch.setitem(publication_worker._outcomes, row.id, before)
+    for _ in range(5):
+        await scene.pass_time(5)
+        await scene.work()
+    [row] = await scene.world.rows(ScheduledDeal)
+    assert row.status == ScheduledDealStatus.ERROR and scene.messages == 1
+
+
 async def doubt(scene, origin, via, arrived=LOST):
     """Un envío que queda en duda y el dueño no puede ver todavía cómo acabó."""
     scene.service.up = via == "mensajero"

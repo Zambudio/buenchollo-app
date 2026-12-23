@@ -21,12 +21,15 @@ def _reload_main(monkeypatch, **env):
 
 @pytest.fixture(autouse=True)
 def _restore_main(monkeypatch):
+    """Recargar crea otra `app`: al acabar vuelve la de antes, que es la que usa `integration_client`."""
+    import app.main as main
+
+    original = dict(vars(main))
     yield
     monkeypatch.undo()
     get_settings.cache_clear()
-    import app.main as main
-
     importlib.reload(main)
+    vars(main).update(original)
 
 
 def test_docs_desactivadas_en_produccion(monkeypatch):
