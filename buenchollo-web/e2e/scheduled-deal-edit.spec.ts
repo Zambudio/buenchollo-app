@@ -44,7 +44,7 @@ test("permite completar la categoría web tras programar Telegram", async ({ pag
     description_web: "Descripción web",
     short_description: "Descripción corta",
     telegram_text: "Texto Telegram",
-    telegram_channel_id: null,
+    telegram_channel_id: "-1002",
     offer_price: 1199.99,
     regular_price: 1499.99,
     discount_percentage: 20,
@@ -170,7 +170,14 @@ test("permite completar la categoría web tras programar Telegram", async ({ pag
       Object.assign(scheduledDeal, updatePayload, { web_ready: true });
       return route.fulfill({ json: scheduledDeal });
     }
-    if (url.pathname.endsWith("/telegram/channels")) return route.fulfill({ json: [] });
+    if (url.pathname.endsWith("/telegram/channels")) {
+      return route.fulfill({
+        json: [
+          { id: "-1002", name: "Canal Admin", kind: "admin" },
+          { id: "-1001", name: "Canal General", kind: "main" },
+        ],
+      });
+    }
     if (url.pathname.endsWith("/telegram/categories")) {
       return route.fulfill({ json: { categories: [] } });
     }
@@ -213,6 +220,10 @@ test("permite completar la categoría web tras programar Telegram", async ({ pag
   await page.getByLabel("Envío web").fill("Envío 24 horas");
   await page.getByLabel("Imágenes web").fill("https://example.com/updated.jpg");
   await page.getByText("Mostrar gráfica Keepa").click();
+  await expect(page.getByLabel("Canal destino")).toHaveValue("-1002");
+  await expect(page.getByText(/^Destino:/)).toHaveText(
+    "Destino: Canal Admin (solo administración)",
+  );
   await page.getByRole("button", { name: "GUARDAR CAMBIOS" }).click();
 
   await expect.poll(() => updatePayload).not.toBeNull();
@@ -227,6 +238,7 @@ test("permite completar la categoría web tras programar Telegram", async ({ pag
     shipping_info: "Envío 24 horas",
     show_keepa_chart: true,
     telegram_text: "Texto Telegram",
+    telegram_channel_id: "-1002",
   });
   await expect(page.getByRole("alert").filter({ hasText: "Web pendiente" })).toHaveCount(0);
 });

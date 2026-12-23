@@ -41,10 +41,12 @@ MAX_PHOTO_BYTES = 5 * 1024 * 1024
 _URL = re.compile(r"https?://\S+")
 
 
-def content_of(deal_id: object | None, text: str) -> str:
+def content_of(deal_id: object | None, text: str, asin: str | None = None) -> str:
     """Qué se publica, para no sacar lo mismo dos veces con claves distintas. En Amazon, el
-    producto: una automática todavía no tiene ficha cuando se envía."""
-    for url in _URL.findall(text):
+    producto: una automática todavía no tiene ficha cuando se envía, y un enlace corto
+    (`link.amazon`) no dice cuál es, así que manda el `asin` de la ficha."""
+    known = [f"https://www.amazon.es/dp/{asin}"] if asin else []
+    for url in [*known, *_URL.findall(text)]:
         with contextlib.suppress(ValueError):
             link = canonicalize(url)
             if link.asin:

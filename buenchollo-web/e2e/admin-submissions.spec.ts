@@ -118,7 +118,12 @@ async function setup(page: Page) {
     if (pathname.endsWith("/admin/submissions") && method === "GET") {
       return json(route, url.searchParams.get("status") === "pending" ? pending : []);
     }
-    if (pathname.endsWith("/telegram/channels")) return json(route, []);
+    if (pathname.endsWith("/telegram/channels")) {
+      return json(route, [
+        { id: "-1002", name: "Canal Admin", kind: "admin" },
+        { id: "-1001", name: "Canal General", kind: "main" },
+      ]);
+    }
     if (pathname.endsWith("/telegram/categories")) return json(route, { categories: [] });
     if (pathname.endsWith("/telegram/generate")) {
       return json(route, { text: "Texto Telegram", suggested_categories: [] });
@@ -230,6 +235,9 @@ for (const { name, viewport } of VIEWPORTS) {
       expect(typeof calls.approve[0].body.current_price).toBe("number");
 
       await expect(page.getByText("Publicar o programar Telegram")).toBeVisible();
+      await expect(page.getByLabel("Canal destino")).toHaveValue("-1001");
+      await expect(page.getByText(/^Destino:/)).toBeInViewport();
+      await expect(page.getByText(/^Destino:/)).toContainText("Canal General (principal");
       test.info().annotations.push({
         type: "known-issue",
         description: "TelegramPanel overflows ~8px at 375px (pre-existing)",

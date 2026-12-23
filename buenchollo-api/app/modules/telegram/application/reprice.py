@@ -3,6 +3,7 @@ publicarla: cambia solo las líneas de precio, ahorro y fecha de fin (con el
 formato de `TelegramPostGenerator`) y respeta el resto del texto, aunque se
 editara a mano en el panel."""
 
+import re
 from datetime import datetime
 from decimal import Decimal
 
@@ -48,6 +49,24 @@ def reprice_publication_text(
         lines.insert(index + 1, savings_line(float(previous_price - price), discount_pct, recommended=recommended))
 
     return _fix_ends(lines, expires_at, now)
+
+
+def reprice_for_new_price(
+    text: str, *, old_price: Decimal, price: Decimal, previous_price: Decimal | None, discount_pct: int | None,
+    expires_at: datetime | None, now: datetime, recommended: bool = False,
+) -> str | None:
+    """Como `reprice_publication_text`, y además None si el precio viejo está escrito en
+    otra parte del texto: así nunca sale un precio que ya no es."""
+    repriced = reprice_publication_text(
+        text.strip(), price=price, previous_price=previous_price, discount_pct=discount_pct, expires_at=expires_at,
+        now=now, recommended=recommended,
+    )
+    if repriced is None:
+        return None
+    whole, _, cents = f"{old_price:.2f}".partition(".")
+    decimals = "(?:[.,]00)?" if cents == "00" else f"[.,]{cents}"
+    thousands = rf"{whole[:-3]}\.?{whole[-3:]}" if len(whole) > 3 else whole
+    return None if re.search(rf"(?<![\d.,]){thousands}{decimals}\s*(?:€|eur)", repriced, re.I) else repriced
 
 
 def _fix_ends(lines: list[str], expires_at: datetime | None, now: datetime) -> str:

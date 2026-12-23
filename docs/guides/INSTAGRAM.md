@@ -6,8 +6,8 @@
 
 Cada chollo que sale en los canales de Telegram de `INSTAGRAM_CHANNELS` (desde el panel o programado) se publica
 también en el **feed de Instagram**: la misma imagen (tarjeta de oferta 1200 × 800, que encaja en el feed) y el texto adaptado.
-Hoy `INSTAGRAM_CHANNELS=main,admin`: las publicaciones programadas salen en el canal Admin («BuenChollo Admin») y
-de ahí pasan al público, así que cuentan los dos. Nunca van a Instagram la versión WhatsApp, las republicaciones por
+Hoy `INSTAGRAM_CHANNELS=main,admin`: lo programado sale en el canal principal, salvo que se elija el Admin para
+revisarlo antes, así que cuentan los dos. Nunca van a Instagram la versión WhatsApp, las republicaciones por
 bajada de precio ni el resumen semanal (no pasan por la cola).
 
 ## Cómo funciona

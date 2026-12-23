@@ -33,6 +33,7 @@ from app.modules.telegram.application.main_channel import (
     MainChannelPublisher, build_main_channel_publisher, content_of,
 )
 from app.modules.telegram.application.post_generator import TelegramPostGenerator
+from app.modules.telegram.application.reprice import reprice_for_new_price
 from app.modules.telegram.application.post_sender import ReadyPost, deliver_post, prepare_post
 from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
 from app.modules.telegram.application.whatsapp_formatter import to_whatsapp_text
@@ -275,7 +276,7 @@ class ScheduledPublicationWorker:
         return {
             "key": f"s-{scheduled.id}-{int(scheduled.claimed_at.timestamp() * 1000)}", "title": scheduled.title,
             "source": "auto" if _is_auto(scheduled) else "scheduled",
-            "content": content_of(getattr(scheduled, "deal_id", None), scheduled.telegram_text),
+            "content": content_of(getattr(scheduled, "deal_id", None), scheduled.telegram_text, scheduled.asin),
         }
 
     async def _report_unclosable(self, scheduled_id: str) -> None:
@@ -475,7 +476,12 @@ class ScheduledPublicationWorker:
             scheduled.discount_percentage = self._discount(
                 current_price, scheduled.regular_price
             )
-            scheduled.telegram_text = self.generator.generate_text(
+            # El texto del dueño se conserva: solo cambian las líneas de precio.
+            scheduled.telegram_text = reprice_for_new_price(
+                scheduled.telegram_text, old_price=old_price, price=current_price,
+                previous_price=scheduled.regular_price, discount_pct=scheduled.discount_percentage,
+                expires_at=scheduled.deal.expires_at, now=now, recommended=_recommended(scheduled),
+            ) or self.generator.generate_text(
                 title=scheduled.title,
                 current_price=float(current_price),
                 previous_price=float(scheduled.regular_price) if scheduled.regular_price else None,

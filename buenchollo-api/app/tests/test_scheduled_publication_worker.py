@@ -188,11 +188,44 @@ async def test_actualiza_precio_descuento_y_texto_si_variacion_es_hasta_diez_por
     assert scheduled.status == ScheduledDealStatus.PUBLISHED
     assert scheduled.offer_price == Decimal("108.00")
     assert scheduled.discount_percentage == 14
-    # El texto nuevo no lleva el precio (va en la tarjeta); este bot no envía
-    # tarjetas, así que el post sale con la foto original y el precio añadido.
-    assert "💶" not in scheduled.telegram_text
     assert len(bot.posts) == 1
-    assert "108,00" in bot.posts[0]["text"]
+    assert "108,00" in bot.posts[0]["text"] and "100" not in bot.posts[0]["text"]
+
+
+HAND_WRITTEN = (
+    "🍄 Producto, el que yo uso 🔥\n\n🚚 Llega mañana\n\n🛒 https://link.amazon/B0ABC\n\n✏️Escrito a mano\n\n"
+    "🔗 Todos los chollos en nuestra web\n\n#Hogar"
+)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("price", [95.0, 108.0])
+async def test_un_cambio_de_precio_no_borra_lo_escrito_a_mano(price):
+    scheduled = scheduled_deal()
+    scheduled.telegram_text = HAND_WRITTEN + "\n\n"
+    worker, bot = worker_for(scheduled, ProductPreview(current_price=price, in_stock=True))
+
+    await worker.process_due(datetime.now(timezone.utc))
+
+    assert scheduled.telegram_text == HAND_WRITTEN
+    sent = bot.posts[0]["text"]  # sin tarjeta, con el precio nuevo a la vista
+    assert f"{price:.0f},00" in sent
+    assert all(line in sent for line in HAND_WRITTEN.split("\n") if line)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("written, old", [
+    ("por 100 €", "100.00"), ("a 100,00€", "100.00"), ("solo 1.100,50 euros", "1100.50"), ("99.95 €", "99.95"),
+])
+async def test_si_el_precio_viejo_esta_escrito_en_la_frase_se_rehace_el_texto(written, old):
+    scheduled = scheduled_deal()
+    scheduled.offer_price, scheduled.regular_price = Decimal(old), Decimal("2000")
+    scheduled.telegram_text = HAND_WRITTEN.replace("Escrito a mano", f"Escrito a mano {written}")
+    worker, bot = worker_for(scheduled, ProductPreview(current_price=float(old) - 5, in_stock=True))
+
+    await worker.process_due(datetime.now(timezone.utc))
+
+    assert written not in bot.posts[0]["text"]
 
 
 @pytest.mark.asyncio

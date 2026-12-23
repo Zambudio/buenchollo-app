@@ -28,6 +28,7 @@ import { telegramApi, type TelegramChannel } from "@/services/api/telegram";
 import type { Category } from "@/services/api/categories";
 import type { Store } from "@/services/api/stores";
 import { adminInputCls as inputCls } from "../deal-form";
+import { captionProblem, channelLabel } from "@/features/telegram/channels";
 
 const STATUS_COLORS: Record<ScheduledDealStatus, string> = {
   programado: "#22D3EE",
@@ -76,6 +77,9 @@ interface EditorState {
   show_keepa_chart: boolean;
   scheduled_at: string;
 }
+
+const DEFAULT_CHANNEL = "Canal principal (por defecto)";
+const KEPT_CHANNEL = "Otro canal (se conserva)";
 
 function editorFromDeal(deal: ScheduledDealData): EditorState {
   return {
@@ -126,6 +130,15 @@ export function ScheduledDealsCalendar({
     () => subcats.filter((subcategory) => subcategory.parent_id === editor?.category_id),
     [editor?.category_id, subcats],
   );
+
+  const channel = channels.find((item) => item.id === editor?.telegram_channel_id);
+  // Sin esto el desplegable enseñaría otro canal: el suyo ya no existe o no ha cargado.
+  const unknownChannel = Boolean(editor?.telegram_channel_id) && !channel;
+  const destination = channel
+    ? channelLabel(channel)
+    : unknownChannel
+      ? KEPT_CHANNEL
+      : DEFAULT_CHANNEL;
 
   const load = useCallback(async (activeRange?: { start: string; end: string }) => {
     const targetRange = activeRange ?? rangeRef.current;
@@ -280,6 +293,11 @@ export function ScheduledDealsCalendar({
     }
     if (!editor.category_id) {
       toast.error("Selecciona una categoría web");
+      return;
+    }
+    const tooLong = captionProblem(editor.telegram_text, Boolean(editor.image_url));
+    if (tooLong) {
+      toast.error(tooLong);
       return;
     }
     if (Number.isNaN(scheduledAt.getTime()) || scheduledAt <= new Date()) {
@@ -589,10 +607,13 @@ export function ScheduledDealsCalendar({
                     onChange={(e) => setEditor({ ...editor, telegram_channel_id: e.target.value })}
                     className={inputCls + " mt-1"}
                   >
-                    <option value="">Canal principal (programación anterior)</option>
+                    {!editor.telegram_channel_id && <option value="">{DEFAULT_CHANNEL}</option>}
+                    {unknownChannel && (
+                      <option value={editor.telegram_channel_id}>{KEPT_CHANNEL}</option>
+                    )}
                     {channels.map((channel) => (
                       <option key={channel.id} value={channel.id}>
-                        {channel.name}
+                        {channelLabel(channel)}
                       </option>
                     ))}
                   </select>
@@ -692,8 +713,11 @@ export function ScheduledDealsCalendar({
               />
             </label>
 
+            <p role="status" className="mt-5 text-sm">
+              Destino: <strong className="text-cyan-glow">{destination}</strong>
+            </p>
             {editable && (
-              <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2 mt-5">
+              <div className="flex flex-col-reverse sm:flex-row sm:justify-between gap-2 mt-3">
                 <button
                   disabled={saving}
                   onClick={remove}
