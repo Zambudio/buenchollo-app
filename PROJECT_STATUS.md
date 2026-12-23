@@ -47,7 +47,8 @@
 - **Comprobado**: salud, contenedores sin reinicios, registros sin errores, quitafondos con su tope de 1000 MB y un recorte de prueba correcto con cada modelo.
   La programada de las 20:00 salió una sola vez en Telegram (20:00:05) y una en el Canal de WhatsApp (20:04:00).
 - **Sin comprobar en producción**: el propio fallo de la BD, que solo se ha provocado en las pruebas con PostgreSQL real.
-- **Vuelta atrás**: volver el share a `7357d1c` y repetir los dos reinicios.
+- **Vuelta atrás**: en `develop`, revertir `1fc5b6c` (#224, solo pruebas de este cambio) y después `34eef5d`; pasarlo a `main`, actualizar el share y repetir los
+  dos reinicios. Comprobado: solo choca `PROJECT_STATUS.md`. No sirve volver el share a `7357d1c`: quitaría también la #221. Sin migración que deshacer.
 
 ## 2026-12-23 · El porcentaje de descuento va solo, sin «sobre PVP» (PR #222, desplegado a las 18:19)
 
