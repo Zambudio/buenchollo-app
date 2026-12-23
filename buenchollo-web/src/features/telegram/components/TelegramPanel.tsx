@@ -20,6 +20,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { captionProblem, channelLabel, defaultChannelId } from "../channels";
 import { whatsappNotice } from "../whatsapp-notice";
 import { toast } from "sonner";
 import {
@@ -121,6 +122,7 @@ export function TelegramPanel({
   // Canales
   const [channels, setChannels] = useState<TelegramChannel[]>([]);
   const [channelId, setChannelId] = useState("");
+  const channel = channels.find((item) => item.id === channelId);
 
   // Categorías
   const [categories, setCategories] = useState<string[]>([]);
@@ -195,9 +197,7 @@ export function TelegramPanel({
     Promise.all([telegramApi.getChannels(), telegramApi.getCategories()])
       .then(([chs, cats]) => {
         setChannels(chs);
-        // Por defecto: primer canal (Admin si existe)
-        const firstCh = chs[0];
-        if (firstCh) setChannelId(firstCh.id);
+        setChannelId(defaultChannelId(chs));
         setCategories(cats);
         const firstCat = cats[0];
         if (firstCat) setSelectedCat(firstCat);
@@ -349,6 +349,12 @@ export function TelegramPanel({
       return;
     }
 
+    const tooLong = captionProblem(text, images.length > 0);
+    if (tooLong) {
+      toast.error(tooLong);
+      return;
+    }
+
     if (repeat) publicationKey.current = crypto.randomUUID();
     setPublishing(true);
     try {
@@ -400,6 +406,11 @@ export function TelegramPanel({
     if (!onSchedule || !text.trim()) return;
     if (text.length > 4096) {
       toast.error("El mensaje de Telegram supera los 4096 caracteres");
+      return;
+    }
+    const tooLong = captionProblem(text, images.length > 0);
+    if (tooLong) {
+      toast.error(tooLong);
       return;
     }
     if (!channelId) {
@@ -689,18 +700,23 @@ export function TelegramPanel({
 
           {/* ── Canal destino ────────────────────────────────────────────── */}
           <div>
-            <label className="font-mono text-[10px] uppercase text-muted-foreground block mb-1">
+            <label
+              htmlFor="telegram-channel"
+              className="font-mono text-[10px] uppercase text-muted-foreground block mb-1"
+            >
               Canal destino
             </label>
             <select
+              id="telegram-channel"
               value={channelId}
               onChange={(e) => setChannelId(e.target.value)}
               className={inputCls}
             >
               {channels.length === 0 && <option value="">Sin canales configurados</option>}
+              {channels.length > 0 && !channelId && <option value="">Elige un canal</option>}
               {channels.map((ch) => (
                 <option key={ch.id} value={ch.id}>
-                  {ch.name}
+                  {channelLabel(ch)}
                 </option>
               ))}
             </select>
@@ -789,6 +805,12 @@ export function TelegramPanel({
 
         {/* Footer fijo */}
         <div className="shrink-0 px-5 py-4 border-t border-surface-700 space-y-3">
+          <p role="status" className="text-sm">
+            Destino:{" "}
+            <strong className="text-cyan-glow">
+              {channel ? channelLabel(channel) : "elige un canal"}
+            </strong>
+          </p>
           {onSchedule && (
             <div className="border border-cyan-glow/40 bg-cyan-glow/5 p-3 space-y-2">
               <label className="font-mono text-[10px] uppercase text-cyan-glow block">
@@ -805,11 +827,9 @@ export function TelegramPanel({
                 className={inputCls}
               />
               <p className="font-mono text-[10px] text-muted-foreground">
-                Se publicará en{" "}
-                {channels.find((channel) => channel.id === channelId)?.name ??
-                  "el canal seleccionado"}{" "}
-                tras verificar precio y stock cuando sea posible. La web se programará si sus datos
-                están completos; si faltan datos podrás corregirlos después en Planificación.
+                Se publicará en {channel?.name ?? "el canal seleccionado"} tras verificar precio y
+                stock cuando sea posible. La web se programará si sus datos están completos; si
+                faltan datos podrás corregirlos después en Planificación.
               </p>
               <button
                 type="button"

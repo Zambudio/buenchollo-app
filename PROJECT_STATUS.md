@@ -3,6 +3,18 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Los chollos manuales salen directos al canal principal (sin desplegar)
+
+- **Problema**: el panel proponía el canal Admin, por el bot, y el dueño reenviaba a mano para conservar los iconos. Con el mensajero ya no hace falta.
+- **Cambio**: el panel propone el canal principal por su tipo (`kind` en `GET /v1/telegram/channels`) y enseña el destino junto a los botones, también
+  al editar una programación. Admin sigue disponible y cada programación conserva su canal. Cierra la TD-96.
+- **Corregido al revisar el recorrido**: si el precio cambiaba antes de la hora, el texto escrito a mano se sustituía siempre por uno genérico, sin sus
+  etiquetas (ahora solo si puede llevar un precio, ahorro o porcentaje viejos); un texto de más de 1024 caracteres con foto se dejaba programar y luego el bot no podía enviarlo; un enlace corto (`link.amazon`) no se
+  reconocía como el mismo producto al evitar repeticiones.
+- **Comprobado** en el canal privado de prueba, con un texto escrito a mano: texto, iconos, formato, enlaces y foto, sin remitente.
+- **Ya programadas**: `scripts/manuals_to_main.py`, con simulación, copia y vuelta atrás. Guía: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md).
+- **Desplegar**: API y scheduler primero (reinicio, sin migraciones) y después la web.
+
 ## 2026-12-23 · Más catálogos en «Buscar en otras tiendas» (#221, desplegado; Samsung y Carrefour activas)
 
 - **Desplegado** (release #226, `594e273` en `main`): API y scheduler reiniciados a las 19:28, sin migraciones (sigue `20261223180000`).

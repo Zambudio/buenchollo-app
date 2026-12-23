@@ -89,7 +89,7 @@ Cada sección lleva el resultado esperado entre paréntesis. Marca con
 - [ ] Crear chollo desde admin → aparece en home pública.
 - [ ] Editar chollo → cambios visibles.
 - [ ] Borrar chollo → desaparece.
-- [ ] Promoción a Telegram desde panel funciona (TelegramPanel).
+- [ ] Promoción a Telegram desde panel funciona (TelegramPanel). El destino propuesto es «Canal General (principal…)» y se ve junto a los botones.
 - [ ] El panel muestra la «Versión WhatsApp» (sin 🍄, con la web visible), se actualiza al editar el texto de Telegram y «Copiar» / «Compartir en WhatsApp» funcionan (en móvil, imagen + texto). Al publicar llega al canal Admin un segundo mensaje con la versión WhatsApp (enlace `/whatsapp`).
 - [ ] `https://buenchollotech.com/whatsapp` redirige a la portada con `utm_source=whatsapp` y la visita sale como «WhatsApp» en Admin → Analítica.
 - [ ] `/admin/categorias`, `/admin/tiendas`, `/admin/usuarios` cargan.

@@ -4,6 +4,7 @@ import { ApiError, apiClient } from "./client";
 export interface TelegramChannel {
   id: string;
   name: string;
+  kind: "main" | "admin";
 }
 
 export interface TelegramGenerateRequest {
@@ -107,9 +108,9 @@ export const telegramApi = {
   },
 
   /**
-   * Último envío registrado del chollo, en cualquier canal: se publica en el
-   * canal Admin y desde allí se reenvía al oficial. La lista llega ordenada
-   * de más reciente a más antigua.
+   * Último envío registrado del chollo, en cualquier canal (los antiguos salían en
+   * el canal Admin y se reenviaban). La lista llega ordenada de más reciente a más
+   * antigua.
    */
   async latestPublication(dealId: string): Promise<TelegramPublication | null> {
     const items = await this.listPublications(dealId);

@@ -35,3 +35,5 @@ del 2026-12-23 conservó iconos, formato y enlaces, sin remitente. El dueño qui
 - Un contenedor más, con 192 MB como máximo, y una sesión que Telegram puede cerrar: entonces avisa una vez y sigue el bot.
 - Quien administre el NAS controla la cuenta. Telegram puede limitar cuentas automatizadas; el ritmo es bajo, sin garantía.
 - Publicar en el canal principal un chollo que salió hace menos de 10 minutos pide confirmación.
+- **Las manuales salen directas al canal principal** (2026-12-23): el paso por Admin y el reenvío a mano solo servían para los iconos. Admin queda para
+  revisar algo antes.

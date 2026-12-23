@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field, ConfigDict
 class TelegramChannel(BaseModel):
     id: str
     name: str
+    kind: Literal["main", "admin"]
 
 
 # ── Generación de post ────────────────────────────────────────────────────────
