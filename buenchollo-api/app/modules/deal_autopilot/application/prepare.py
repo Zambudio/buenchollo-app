@@ -277,7 +277,10 @@ class PrepareDeal:
         today = now.astimezone(MADRID).date()
         seen = await self.repo.seen_prices(offers, today)
         nodes = await self.repo.categories()
+        fallback: Prepared | None = None
         for item in best:
+            if fallback and repeats_type(item.kind, near) >= repeats_type(fallback.kind, near):
+                break  # este y los que siguen repiten lo mismo que el que ya está listo
             offer = offers.get(item.asin)
             problems = [GONE] if offer is None else offer_problems(
                 offer, self.rules, None, now, seen.get(item.asin)
@@ -305,17 +308,19 @@ class PrepareDeal:
             kind = Kind(candidate.brand, product_types(slug, candidate.target))
             if self._similar_to_near(kind):
                 continue
-            # Con esa categoría repite tipo con lo de al lado y hay otro que no: ya
-            # tiene sus textos, así que en la próxima pasada se ordena donde le toca.
+            prepared = Prepared(
+                candidate, offer, {**copy, "title": title}, kind, reference_type(offer, seen.get(item.asin))
+            )
+            # Con esa categoría repite tipo con lo de al lado y puede haber otro que no.
+            # Si al final no lo hay, sale este: no se pierde el hueco.
             if repeats_type(kind, near) > repeats_type(item.kind, near) and any(
                 repeats_type(other.kind, near) < repeats_type(kind, near) for other in queue if other is not item
             ):
+                fallback = fallback or prepared
                 continue
-            return Prepared(
-                candidate, offer, {**copy, "title": title}, kind, reference_type(offer, seen.get(item.asin))
-            )
+            return prepared
         await self.repo.commit()
-        return None
+        return fallback
 
     async def _discard(self, candidate_id: str, reason: str, until: datetime) -> None:
         logger.info("Candidato %s descartado: %s", candidate_id, reason)

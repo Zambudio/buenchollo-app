@@ -1352,29 +1352,44 @@ async def test_evita_el_tipo_de_la_ultima_aunque_su_ficha_sea_de_otra_familia(wo
 
 
 @pytest.mark.parametrize("mode", ["test", "live"])
-@pytest.mark.parametrize("alternative", [True, False])
-async def test_si_los_textos_lo_ponen_en_el_tipo_de_al_lado_prefiere_otro(world, mode, alternative):
+@pytest.mark.parametrize("alternative,expected", [
+    ("buena", "Lenovo"), ("ninguna", "JBL"),
+    # La alternativa falla en la misma pasada: sale el primero, sin perder el hueco.
+    ("agotada", "JBL"), ("cambia", "JBL"), ("ya_repetia", "JBL"),
+])
+async def test_si_los_textos_lo_ponen_en_el_tipo_de_al_lado_prefiere_otro(world, mode, alternative, expected):
     await world.mode(mode)
     # Se buscó un teclado, pero la IA dice que son auriculares.
     await world.seed_queue(*[
         offer(1, brand="JBL", title="JBL Wave 1, producto", price=60.0),
         offer(2, brand="Lenovo", title="Lenovo Legion 2, monitor", price=75.0),
-    ][:2 if alternative else 1])
+    ][:1 if alternative == "ninguna" else 2])
     async with world.session() as s:
-        await s.execute(update(AutopilotCandidate).where(AutopilotCandidate.brand == "JBL").values(target="teclado-mecanico", family="pc"))
+        await s.execute(update(AutopilotCandidate).where(AutopilotCandidate.brand == "JBL").values(target="teclado-mecanico", family="pc", score=99))
+        if alternative == "ya_repetia":                    # y un tercero que ya se sabía que repite
+            await AutopilotRepository(s).upsert_candidate(dict(
+                asin="B0TEST0003", title_keys=["clave3"], title="Sony 3", raw_title="Sony 3, auriculares", brand="Sony",
+                target="auriculares-anc", family="audio", price=70, previous_price=100, discount_pct=30, score=98,
+                seller_id=AMAZON_ES_MERCHANT_ID,
+            ), world.now)
+            world.amazon.offers["B0TEST0003"] = offer(3, title="Sony 3, auriculares")
         headphones = (await s.execute(select(Category).where(Category.slug == "auriculares-bluetooth"))).scalar_one()
         await s.commit()
-    write = world.writer.write
+    if alternative in ("agotada", "ya_repetia"):
+        world.amazon.offers.pop("B0TEST0002")
+    write, written = world.writer.write, []
 
     async def as_headphones(offer, title, target, nodes):
+        written.append(title.split()[0])
         copy = await write(offer, title, target, nodes)
-        if "JBL" in title:
+        if "JBL" in title or alternative == "cambia":
             copy |= {"category_id": str(headphones.parent_id), "subcategory_id": str(headphones.id)}
         return copy
 
     world.writer.write = as_headphones
-    await owners_headphones(world, minutes=29)
-    assert await chosen(world, mode) == ("Lenovo" if alternative else "JBL")
+    await owners_headphones(world, minutes=19)            # en la pasada siguiente ya chocaría con ella
+    assert await chosen(world, mode) == expected
+    assert written == (["JBL", "Lenovo"] if alternative in ("buena", "cambia") else ["JBL"])
 
 
 async def test_modo_prueba_tope_por_activacion_y_canal_obligatorio(world):
