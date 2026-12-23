@@ -139,3 +139,17 @@ async def test_archiving_and_publishing_again_keeps_the_edit_date(session, servi
     saved = await _saved(session, post)
     assert saved.status == "published"
     assert (saved.published_at, saved.updated_at) == (published_at, updated_at)
+
+
+@pytest.mark.parametrize("with_edit", [False, True])
+async def test_only_the_featured_box_is_not_an_edit(session, service, post, with_edit):
+    await service.publish_post(post.id)
+    await session.commit()
+
+    await service.update_post(
+        post.id, {"title": "Título corregido" if with_edit else post.title, "tags": [], "is_featured": True}
+    )
+
+    saved = await _saved(session, post)
+    assert saved.is_featured is True
+    assert (saved.updated_at > saved.published_at) is with_edit

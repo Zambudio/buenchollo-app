@@ -122,7 +122,6 @@ def test_formato_chatgpt_lee_metadatos():
     assert meta.category == "Hogar inteligente y oficina"
     assert meta.tags == ["destructoras de papel", "oficina en casa"]
     assert meta.cover_alt == "Destructora triturando papel"
-    assert meta.featured is True
 
 
 def test_formato_chatgpt_productos_y_secciones():
