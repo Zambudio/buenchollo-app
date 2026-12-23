@@ -138,10 +138,10 @@
   versión, y a la división y el módulo de `ImageMath`. Ni la API ni sus dependencias, ni `buenchollo-rembg`, lo usan
   (comprobado en los contenedores). El propietario autorizó ignorar solo ese aviso en `.github/workflows/ci.yml`.
   Cuando haya versión corregida: subir Pillow y quitar `--ignore-vuln`.
-- **TD-75 — `OPENAI_MODEL=gpt-4o` se apaga el 2027-01-14** ([lista de OpenAI](https://developers.openai.com/api/docs/deprecations),
-  sustituto `gpt-6-luna`). Lo usa `llm_client.py` como respaldo de los modelos gratuitos (textos de Telegram, fichas de
-  producto) y en las llamadas con `provider="openai"`. El cliente ya admite `gpt-6-luna`
-  (PR #188). **Falta**, con la PR desplegada: cambiar `OPENAI_MODEL` en el `.env` del NAS antes de esa fecha y recrear API y scheduler.
+- **TD-75 — `gpt-4o` se apaga el 2027-01-14** ([lista de OpenAI](https://developers.openai.com/api/docs/deprecations),
+  sustituto `gpt-6-luna`). Era el valor por defecto de `OPENAI_MODEL`: respaldo de los modelos gratuitos y motor «OpenAI» del panel
+  (fichas, categorías, textos y hashtags de Telegram). Desde el 2026-12-23 el valor por defecto en el código es `gpt-6-luna`. El `.env`
+  del NAS no define `OPENAI_MODEL`, así que **solo falta desplegar** API y scheduler antes de esa fecha y comprobar una ficha con el motor «OpenAI».
 
 ## 🟢 Baja — publicación automática y envíos a Telegram (2026-12-23)
 

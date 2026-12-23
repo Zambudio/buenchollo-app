@@ -2,7 +2,7 @@
  *  Para añadir uno, basta con sumarlo aquí y en el Literal del backend. */
 export const AI_PROVIDER_OPTIONS = [
   { value: "omniroute", label: "OmniRoute (Modelos Gratuitos)" },
-  { value: "openai", label: "OpenAI (GPT-4o Oficial)" },
+  { value: "openai", label: "OpenAI (oficial)" },
   { value: "auto", label: "Automático (OmniRoute + Fallback)" },
 ] as const;
 

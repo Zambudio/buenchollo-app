@@ -130,7 +130,7 @@ class Settings(BaseSettings):
     tradedoubler_products_token: str = ""
 
     openai_api_key: str = ""
-    openai_model: str = "gpt-4o"
+    openai_model: str = "gpt-6-luna"
 
     # ── Motor unificado de IA (OmniRoute / OpenCode / Modelos Gratuitos / Fallback) ──
     # Proveedor de IA: "omniroute", "opencode", "groq", "openrouter", "ollama", "openai", "custom"

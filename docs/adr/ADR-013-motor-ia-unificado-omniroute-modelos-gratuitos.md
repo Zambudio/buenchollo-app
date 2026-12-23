@@ -31,7 +31,7 @@ Mantener dependencias directas con proveedores de pago para estas tareas genera 
 
 3. **Sistema de Fallback Multi-Modelo en Cascada y Enrutamiento a OpenAI Oficial**:
    - Si el modelo gratuito principal devuelve un error `429 Too Many Requests` (límite de cuota/rate limit), `503 Service Unavailable`, `404 Not Found`, timeout o contenido vacío, el cliente prueba secuencialmente los modelos de respaldo definidos en `AI_FALLBACK_MODELS`.
-   - **Umbral de fallos/vacíos (`AI_MAX_EMPTY_RESPONSES=3`)**: Si se acumulan 3 respuestas vacías o fallos consecutivos en los modelos gratuitos, el cliente interrumpe la cascada y enruta de forma automática hacia la API oficial de OpenAI (`https://api.openai.com/v1`) con `OPENAI_API_KEY` y `OPENAI_MODEL` (`gpt-4o`).
+   - **Umbral de fallos/vacíos (`AI_MAX_EMPTY_RESPONSES=3`)**: Si se acumulan 3 respuestas vacías o fallos consecutivos en los modelos gratuitos, el cliente interrumpe la cascada y enruta de forma automática hacia la API oficial de OpenAI (`https://api.openai.com/v1`) con `OPENAI_API_KEY` y `OPENAI_MODEL` (`gpt-6-luna` desde 2026-12-23; antes `gpt-4o`, que OpenAI apaga el 2027-01-14).
    - **Timeouts rápidos para modelos gratuitos (`fast_free_timeout = min(ai_timeout_seconds, 6.0)`, `max_retries=0`)**: Evita que peticiones colgadas en el router local bloqueen el hilo o agoten el timeout de Cloudflare (524), saltando a OpenAI oficial en milisegundos si hay errores.
 
 4. **Parser JSON Defensivo (`extract_json_payload`) y Rescate de Datos**:
