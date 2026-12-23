@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-23** (TD-94, hidratación en tema claro; TD-93, fechas de modificación; TD-92, visto al comprobar el despliegue de la PR #191; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-23** (TD-93, fechas de modificación; TD-92, visto al comprobar el despliegue de la PR #191; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -194,12 +194,9 @@
 
 - **TD-95 — Aviso de React #418 al abrir la web.** La portada y los artículos dan en consola un error de hidratación: el HTML del servidor no
   coincide con el que espera el navegador y React lo vuelve a pintar. Ya pasaba antes de la #206. Las páginas se ven bien; falta la causa.
-
-## 🟢 Baja — hidratación en tema claro (2026-12-23)
-
-- **TD-94 — React avisa de un error de hidratación (#418) en tema claro** en todas las páginas, también en producción (`/contacto`,
-  `/blog`). Visto al probar el carrusel del blog, que no lo causa: con tema oscuro no sale. React descarta el HTML del servidor y vuelve a
-  pintar la página en el navegador. Buscar la causa en el script de tema de `__root.tsx`.
+  Visto con el carrusel del blog, que no lo causa: sale en tema claro en todas las páginas probadas (`/`, `/blog`, `/contacto`) y no en oscuro
+  con datos estables. Dos sitios donde mirar: el script de tema de `__root.tsx` y el `QueryClient` único de `src/lib/query-client.ts`, que en el
+  Worker guarda datos entre peticiones: tras publicar un artículo, el HTML puede traer la lista anterior y el aviso sale también en oscuro.
 
 ## 🟢 Baja — buscador (2026-12-23)
 

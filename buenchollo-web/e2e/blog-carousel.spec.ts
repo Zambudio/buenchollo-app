@@ -117,7 +117,8 @@ test.describe("Carrusel del blog", () => {
     await mockApi(page);
     await openBlog(page);
 
-    await page.clock.runFor(30_000);
+    // Menos de una vuelta entera (4 × 7 s): si pasara solo, no estaría otra vez en el primero.
+    await page.clock.runFor(10_000);
     await expectCurrent(page, 1);
     await expect(page.getByRole("button", { name: /paso automático/ })).toBeHidden();
     await page.getByRole("button", { name: "Artículo destacado siguiente" }).click();
