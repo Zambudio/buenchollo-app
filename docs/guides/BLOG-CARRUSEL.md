@@ -32,6 +32,8 @@ primera portada está en el HTML, con prioridad; la siguiente se pide al acabar 
 
 ## Limpieza de los destacados antiguos (una vez)
 
+Hecha el 2026-12-23; resultado en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md).
+
 `scripts/blog_featured.py` deja marcados solo WiFi Mesh 7, destructoras de papel y altavoces Bluetooth, y desmarca los demás, también
 borradores y programados. No cambia `updated_at`. Ejecutarlo **después** de desplegar la API y reiniciar el scheduler: con el código
 anterior, el publicador seguiría marcando artículos nuevos.

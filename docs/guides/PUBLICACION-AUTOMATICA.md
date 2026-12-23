@@ -1,5 +1,7 @@
 # Publicación automática de chollos
 
+**Estado (2026-12-23): en marcha desde las 19:52.** El primero salió a las 20:15.
+
 Busca chollos en Amazon, los filtra, redacta el texto y los publica en el canal principal, la web, WhatsApp, Facebook e
 Instagram. **Se instala apagada** y se maneja desde `/admin/automatico`. Por qué es así:
 [ADR-029](../adr/ADR-029-publicacion-automatica-chollos.md). Variables:

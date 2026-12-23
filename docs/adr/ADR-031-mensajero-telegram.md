@@ -1,6 +1,6 @@
 # ADR-031: Publicar en el canal principal con la cuenta del dueño
 
-**Fecha**: 2026-12-23 · **Estado**: aceptado, sin instalar
+**Fecha**: 2026-12-23 · **Estado**: aceptado, instalado y encendido el 2026-12-23
 
 ## Contexto
 
