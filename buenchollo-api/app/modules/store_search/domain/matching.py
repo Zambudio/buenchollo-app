@@ -43,6 +43,8 @@ _CONSOLE = r"(?:ps[2-5]|play ?station ?[2-5]|nintendo switch|xbox series|steam d
 _NAMES_CONSOLE = re.compile(rf"\b{_CONSOLE}")
 _CONSOLE_START = re.compile(rf"(?:(?:consola|microsoft|sony|valve) )*{_CONSOLE}")
 _NOT_CONSOLE = re.compile(r"\b(?:dualsense|dualshock|joy con|mandos?|portal|volante|vr2?)\b")
+# Muchas tiendas dan por nuevo lo reacondicionado y solo lo dice el título.
+_REFURBISHED = re.compile(r"\b(?:reacondicionad[oa]s?|renewed|refurbished)\b")
 # Ningún juego llega; ninguna consola actual baja.
 CONSOLE_MIN_PRICE = Decimal(150)
 
@@ -71,7 +73,8 @@ class _Query:
         everything = f"{title} {brand} {category.replace('hdd y ssd', '')}"
         for token, pattern in self.terms:
             # La categoría no arregla otra versión: «PlayStation 5 Pro» está en «Playstation 5».
-            text = title if pattern.search(title) else everything
+            # Ni otra variante: «Galaxy S26 | S26+ | S26 FE» es la categoría de los tres.
+            text = title if token in VARIANTS or pattern.search(title) else everything
             if not any(self._same_version(token, text, m.end()) for m in pattern.finditer(text)):
                 return False
 
@@ -80,7 +83,8 @@ class _Query:
             return True  # solo han buscado la marca
         name = _without(title, brand)
         if not self._wants_accessory:
-            if _ACCESSORY_CATEGORY.match(category) or is_accessory(article.title.split(" con ")[0]):
+            last_category = normalize(article.category.rstrip(" >").split(">")[-1])
+            if _ACCESSORY_CATEGORY.match(last_category) or is_accessory(article.title.split(" con ")[0]):
                 return False
             if self._is_spare(title, name, brand):
                 return False
@@ -137,6 +141,10 @@ def search_terms(text: str, corrections: dict[str, list[str]] | None = None) -> 
             pattern = f"(?<![a-z])(?:{pattern})"
         result.append((token, pattern))
     return result
+
+
+def is_refurbished(title: str) -> bool:
+    return bool(_REFURBISHED.search(normalize(title)))
 
 
 def names_console(query: str) -> bool:

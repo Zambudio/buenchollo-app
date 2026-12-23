@@ -23,8 +23,8 @@ from app.modules.store_search.application.amazon_source import AmazonSource
 from app.modules.store_search.application.search import search_stores
 from app.modules.store_search.domain.matching import Article
 from app.modules.store_search.domain.models import StoreSearchCache, StoreSearchClick
-from app.modules.store_search.domain.ports import StoreOffer
-from app.modules.store_search.infrastructure.awin_source import AwinCatalogSource
+from app.modules.store_search.domain.ports import StoreOffer, StoreResult
+from app.modules.store_search.infrastructure.awin_source import MAX_CONCURRENT, AwinCatalogSource
 from app.modules.store_search.infrastructure.repository import (
     BUSY,
     OVER_LIMIT,
@@ -255,7 +255,7 @@ async def _catalog(factory, *, updated_at=None, **program_values):
         await s.commit()
         program_id = program.id
     try:
-        yield AwinCatalogSource(advertiser, factory)
+        yield AwinCatalogSource(advertiser, factory, asyncio.Semaphore(MAX_CONCURRENT))
     finally:
         async with factory() as s:
             await s.execute(delete(AffiliateProgram).where(AffiliateProgram.id == program_id))
@@ -342,7 +342,7 @@ async def test_la_consola_va_antes_que_veinte_juegos_mas_baratos(factory, query)
 
 
 @pytest.mark.asyncio
-async def test_como_mucho_dos_consultas_al_catalogo_a_la_vez(factory):
+async def test_como_mucho_dos_consultas_a_la_vez_entre_todos_los_catalogos(factory):
     open_now = most = 0
 
     @asynccontextmanager
@@ -356,11 +356,58 @@ async def test_como_mucho_dos_consultas_al_catalogo_a_la_vez(factory):
         finally:
             open_now -= 1
 
-    async with _catalog(factory) as source:
-        source._open_session = counting
-        results = await asyncio.gather(*(source.search("galaxy s25") for _ in range(10)))
+    async with _catalog(factory) as source, _catalog(factory) as another:
+        another._slots = source._slots  # como en `factory.other_sources`
+        source._open_session = another._open_session = counting
+        results = await asyncio.gather(*(s.search("galaxy s25") for s in (source, another) for _ in range(5)))
     assert {r.status for r in results} == {"ok"}
     assert most == 2
+
+
+@pytest.mark.asyncio
+async def test_regresion_los_volantes_caros_no_tapan_la_consola(factory):
+    async with _catalog(factory) as source:
+        await _add(factory, source, [
+            *[(f"v{i}", f"Volante Thrustmaster T{i} PS5", "Thrustmaster", "Volantes", 160 + i) for i in range(14)],
+            ("c", "Sony PlayStation 5 Slim 1TB", "Sony", "Playstation 5", 549),
+        ])
+        result = await source.search("ps5")
+    assert result.offers[0].title == "Sony PlayStation 5 Slim 1TB"
+
+
+@pytest.mark.asyncio
+async def test_regresion_miles_de_articulos_que_no_valen_no_se_leen_enteros(factory, monkeypatch):
+    reads, search_feed = [], AffiliateRepository.search_feed
+
+    async def counting(self, *args, **kwargs):
+        reads.append(kwargs["offset"])
+        return await search_feed(self, *args, **kwargs)
+
+    monkeypatch.setattr(AffiliateRepository, "search_feed", counting)
+    async with _catalog(factory) as source:
+        await _add(factory, source, [
+            (f"p{i}", f"COOLPC Gamer {i} - Ryzen 7 / GeForce RTX 5070", "COOLPC", "COOLPC Gaming", 1500) for i in range(2500)
+        ])
+        result = await source.search("rtx 5070")
+    assert (result.status, len(reads)) == ("empty", 10)
+
+
+@pytest.mark.asyncio
+async def test_catalogo_de_samsung_sin_correas_seguros_ni_enlaces_a_la_portada(factory):
+    web = "https://www.samsung.com/es/"
+    async with _catalog(factory) as source:
+        await _add(factory, source, [
+            ("b", "Samsung Galaxy Watch8 | Watch8 Classic Sport Band (S/M)", "Samsung", "Watches", 35.43,
+             {"merchant_url": f"{web}mobile-accessories/galaxy-watch8-sport-band/"}),
+            ("s", "Samsung Galaxy Watch8 Plan Mensual", "Samsung", "Care", 3.99, {"merchant_url": web}),
+            ("w", "Samsung Galaxy Watch8 (Bluetooth, 40 mm)", "Samsung", "Watches", 299,
+             {"merchant_url": f"{web}watches/galaxy-watch/galaxy-watch8-40mm/buy/", "delivery_cost": "0"}),
+            ("r", "Samsung Galaxy Watch8 Reacondicionado", "Samsung", "Watches", 310, {"delivery_cost": "5 EUR"}),
+        ])
+        result = await source.search("galaxy watch8")
+    assert [(o.price, o.shipping, o.refurbished) for o in result.offers] == [
+        (Decimal("299"), Decimal(0), False), (Decimal("310"), Decimal(5), True),
+    ]
 
 
 # ── Limpieza y clics ────────────────────────────────────────────────────────
@@ -388,15 +435,15 @@ def test_http_busqueda_y_clic(integration_client, monkeypatch):
         key, name = "amazon", "Amazon"
 
         async def search(self, query):
-            from app.modules.store_search.domain.ports import StoreResult
             return StoreResult("amazon", "Amazon", "ok", NOW, [_found()[1]])
 
     class Awin(Fixed):
         key, name = "awin-2", "Otra"
 
         async def search(self, query):
-            from app.modules.store_search.domain.ports import StoreResult
-            offer = StoreOffer("Sony WH-1000XM5", "https://www.awin1.com/pclick.php?p=9", Decimal("300"), updated_at=OLD)
+            offer = StoreOffer(
+                "Sony WH-1000XM5", "https://www.awin1.com/pclick.php?p=9", Decimal("300"), shipping=Decimal("3.94"), updated_at=OLD
+            )
             return StoreResult("awin-2", "Otra", "ok", NOW, [offer])
 
     class Broken(Fixed):
@@ -413,6 +460,7 @@ def test_http_busqueda_y_clic(integration_client, monkeypatch):
     body = integration_client.post("/v1/store-search", json={"query": "Sony WH-1000XM5"}, headers=headers).json()
     assert body["stores"][0] == {"key": "awin-1", "name": "Coolmod", "status": "unavailable", "updated_at": None}
     assert datetime.fromisoformat(body["offers"][0]["updated_at"]) == OLD
+    assert (body["offers"][0]["price"], body["offers"][0]["shipping"]) == ("300", "3.94")
     offer = body["amazon"]["offers"][0]
     assert (offer["new_price"], offer["used_price"], offer["refurbished"]) == ("227.00", "186.13", False)
 

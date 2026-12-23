@@ -49,6 +49,7 @@ const RESULT: StoreSearchResult = {
       url: "https://www.awin1.com/pclick.php?p=1",
       click_token: "tc",
       price: "259.94",
+      shipping: "3.94",
       in_stock: false,
       refurbished: true,
       updated_at: "2026-12-22T07:03:00Z",
@@ -152,6 +153,17 @@ describe("StoreSearch", () => {
     const others = await screen.findByRole("region", { name: "Otras tiendas" });
     expect(within(others).getByText(/20 de diciembre.*13:15/)).toBeInTheDocument();
     expect(within(others).getByText(/22 de diciembre.*8:03/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["3.94", /\+ 3,94\s€ de envío aparte/],
+    ["0.00", "Envío gratis"],
+    [null, "Envío no indicado"],
+  ])("dice qué pasa con el envío (%s)", async (shipping, text) => {
+    api.search.mockResolvedValue(result({ offers: [{ ...RESULT.offers[0]!, shipping }] }));
+    await open();
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByText(/con el envío incluido si la tienda lo indica/)).toBeInTheDocument();
   });
 
   it("la hora común es la de los artículos, no la del catálogo", async () => {

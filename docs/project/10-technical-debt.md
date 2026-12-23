@@ -155,6 +155,8 @@
   - Los lotes («7800X3D + placa») salen con su título, y también algún accesorio de marca poco conocida que no diga qué es.
   - La consola solo va delante si el título empieza por su nombre y cuesta 150 € o más (`is_console`). Si la tienda no la tiene, salen
     sus juegos y mandos.
+  - Con más de 2.000 artículos que no valen por delante, una búsqueda puede decir que no hay nada aunque lo haya: es el tope de lecturas.
+  - Los avisos «Disponible» y el precio son los del catálogo diario. En Carrefour, 2 de 14 fichas miradas estaban agotadas.
   - Un enlace firmado se puede reenviar 30 veces por minuto e IP durante dos días: solo infla el recuento de clics.
   - Con unas 8 publicaciones a la vez, las últimas llamarían juntas a Amazon, porque el turno espera 5 s como mucho
     (`amazon_pace.py`).

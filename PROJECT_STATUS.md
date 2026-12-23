@@ -3,6 +3,16 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Más catálogos en «Buscar en otras tiendas» (en PR, sin desplegar ni activar)
+
+- **Estado real de las altas**: aprobadas Samsung, Carrefour y Xiaomi; PcComponentes, pendiente; AliExpress, rechazada; Alternate y
+  Powerplanet no constan como solicitadas; Tradedoubler no da ningún catálogo. Tabla en el
+  [runbook](docs/guides/AFFILIATE-ACTIVATION-RUNBOOK.md).
+- **Samsung, listo para activar**; Carrefour, apto con reservas por su tamaño (+117 MB); Xiaomi, fuera hasta confirmar que admite comparadores.
+- **Código**: capacidad y categoría de Samsung, sin correas ni seguros; envío a la vista y contado al ordenar; tope de 10 lecturas por
+  búsqueda; los accesorios caros ya no tapan la consola; las consultas simultáneas se comparten entre catálogos.
+- **Despliegue**: API y web, en cualquier orden. Sin migraciones. Activar es aparte (runbook, § 9 bis).
+
 ## 2026-12-23 · Mensajero de Telegram: iconos animados en el canal principal (PR #204, sin desplegar)
 
 - **Por qué**: un bot pierde los iconos animados en un canal; la cuenta Premium del dueño, no. La prueba real salió bien.

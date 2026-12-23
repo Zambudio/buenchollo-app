@@ -25,6 +25,7 @@ const COOLMOD = {
   url: "https://www.awin1.com/pclick.php?p=1",
   click_token: "tc",
   price: "259.94",
+  shipping: "3.94",
   in_stock: true,
   refurbished: false,
   updated_at: "2026-12-22T07:03:00Z",
@@ -110,6 +111,7 @@ for (const viewport of [
     const others = page.getByRole("region", { name: "Otras tiendas" });
     await expect(amazon.getByText(/227/)).toBeVisible();
     await expect(others.getByText(/259,94/)).toBeVisible();
+    await expect(others.getByText(/3,94.*envío aparte/)).toBeVisible();
     await expect(others.getByText(/amazon/i)).toHaveCount(0);
     expect(calls.search).toEqual([JSON.stringify({ query: "sony wh-1000xm5" })]);
 
@@ -180,6 +182,7 @@ for (const width of [320, 375, 640, 1024]) {
         ...COOLMOD,
         url: "https://www.awin1.com/pclick.php?p=2",
         price: "12345.95",
+        shipping: "1234.95",
         updated_at: "2026-12-20T07:03:00Z",
       },
     ];

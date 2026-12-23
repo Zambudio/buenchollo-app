@@ -18,6 +18,7 @@ from __future__ import annotations
 import csv
 import gzip
 import io
+import re
 import zipfile
 from collections.abc import Iterator
 from datetime import datetime, timezone
@@ -262,6 +263,23 @@ def _https_or_none(url: str | None) -> str | None:
     return url[:2048] if parts.scheme == "https" and parts.hostname else None
 
 
+_CAPACITY = re.compile(r"\d+ ?[GT]B", re.I)
+
+
+def _with_capacity(title: str, row: dict) -> str:
+    """Samsung no pone la capacidad en el nombre, sino en `delivery_weight` («256 GB»)."""
+    capacity = _first(row, "delivery_weight") or ""
+    return f"{title} ({capacity})" if _CAPACITY.fullmatch(capacity) and not _CAPACITY.search(title) else title
+
+
+def _category(row: dict) -> str | None:
+    """La ruta de la propia tienda, si son palabras: Samsung clasifica sus móviles como relojes en la otra
+    columna y Xiaomi pone ahí un número."""
+    path = _first(row, "merchant_product_category_path") or ""
+    category = path if any(char.isalpha() for char in path) else _first(row, "merchant_category", "category_name")
+    return (category or "")[:200] or None
+
+
 def map_feed_row(row: dict) -> dict | None:
     """Fila CSV del feed → campos de `AffiliateFeedProduct`. Los nombres de
     columna admiten las variantes conocidas; lo ausente queda en None."""
@@ -278,7 +296,7 @@ def map_feed_row(row: dict) -> dict | None:
         "normalized_url": normalize_product_url(merchant_url),
         "merchant_url": merchant_url,
         "tracking_url": _https_or_none(_first(row, "aw_deep_link")),
-        "title": title,
+        "title": _with_capacity(title, row),
         "brand": (_first(row, "brand_name") or "")[:120] or None,
         "model": (_first(row, "model_number", "product_model") or "")[:120] or None,
         "description": fix_split_terms(html_to_text(_first(row, "description", "product_short_description"), 4000)),
@@ -292,7 +310,7 @@ def map_feed_row(row: dict) -> dict | None:
         "delivery_cost": (_first(row, "delivery_cost") or "")[:64] or None,
         "in_stock": _parse_stock(row),
         "image_url": _https_or_none(_first(row, "merchant_image_url", "large_image", "aw_image_url")),
-        "category": (_first(row, "merchant_category", "category_name") or "")[:200] or None,
+        "category": _category(row),
         "specs": specs,
         "provider_updated_at": _parse_dt(_first(row, "last_updated")),
     }

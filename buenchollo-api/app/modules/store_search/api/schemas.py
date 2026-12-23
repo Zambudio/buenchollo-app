@@ -52,6 +52,8 @@ class OtherOffer(BaseModel):
     url: str
     click_token: str
     price: Decimal
+    # Se suma al precio: 0 si es gratis, null si la tienda no lo dice.
+    shipping: Decimal | None
     in_stock: bool | None
     refurbished: bool
     updated_at: datetime | None
@@ -61,5 +63,5 @@ class StoreSearchResponse(BaseModel):
     query: str
     amazon: AmazonBlock
     stores: list[OtherStore]
-    # Por precio, primero lo disponible. Nunca incluye nada de Amazon.
+    # Por precio con envío, primero lo disponible. Nunca incluye nada de Amazon.
     offers: list[OtherOffer]

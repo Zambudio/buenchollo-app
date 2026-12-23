@@ -1,6 +1,10 @@
+from decimal import Decimal
+
 import pytest
 
+from app.modules.store_search.application.search import search_stores
 from app.modules.store_search.domain.click_token import sign, verify
+from app.modules.store_search.domain.ports import StoreOffer, StoreResult
 from app.modules.store_search.domain.query import InvalidSearchError, clean_query
 
 
@@ -32,3 +36,22 @@ def test_solo_vale_el_enlace_firmado_para_esa_tienda():
     assert not verify("s3cr3t", "amazon", "https://malo.com", token, day)
     assert not verify("otro", "amazon", url, token, day)
     assert not verify("s3cr3t", "amazon", url, "ñ", day)
+
+
+@pytest.mark.asyncio
+async def test_se_ordena_por_lo_que_se_paga_con_el_envio_y_una_tienda_caida_no_afecta():
+    class Shop:
+        def __init__(self, name, *offers):
+            self.key = self.name = name
+            self.offers = [StoreOffer(name, "https://x", Decimal(p), shipping=s) for p, s in offers]
+
+        async def search(self, query):
+            if not self.offers:
+                raise RuntimeError("caída")
+            return StoreResult(self.key, self.name, "ok", None, self.offers)
+
+    result = await search_stores("x", Shop("amazon"), [
+        Shop("aparte", ("98", Decimal("3.94"))), Shop("gratis", ("100", Decimal(0))), Shop("no lo dice", ("99", None)), Shop("rota"),
+    ])
+    assert [store.name for store, _ in result.offers] == ["no lo dice", "gratis", "aparte"]
+    assert [store.status for store in result.stores] == ["ok", "ok", "ok", "unavailable"]

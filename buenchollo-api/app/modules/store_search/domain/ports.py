@@ -17,6 +17,8 @@ class StoreOffer:
     price: Decimal | None = None
     used_price: Decimal | None = None
     in_stock: bool | None = None
+    # Gastos de envío que se suman al precio: 0 si es gratis, None si la tienda no lo dice.
+    shipping: Decimal | None = None
     refurbished: bool = False
     image_url: str | None = None
     # Hora del precio de este artículo, si la tienda la da por artículo.

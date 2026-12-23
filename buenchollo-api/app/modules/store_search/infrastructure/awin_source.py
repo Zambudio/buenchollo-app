@@ -1,6 +1,7 @@
-"""Catálogos de Awin que ya se descargan cada día (hoy, Coolmod)."""
+"""Catálogos de Awin que ya se descargan cada día."""
 
 import asyncio
+import re
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import datetime, timedelta, timezone
@@ -8,7 +9,7 @@ from decimal import Decimal
 
 from app.core.text import normalize
 from app.modules.affiliates.domain.models import MEMBERSHIP_JOINED, NETWORK_AWIN, AffiliateProgram
-from app.modules.affiliates.domain.offers import is_network_tracking_url
+from app.modules.affiliates.domain.offers import is_network_tracking_url, parse_money
 from app.modules.affiliates.infrastructure.repository import AffiliateRepository
 from app.modules.deal_autopilot.domain.rules import is_accessory
 from app.modules.deals.domain.text_search import correctable_words, suggest_corrections
@@ -17,6 +18,7 @@ from app.modules.store_search.domain.matching import (
     CONSOLE_MIN_PRICE,
     Article,
     is_console,
+    is_refurbished,
     matching_articles,
     names_console,
     search_terms,
@@ -25,8 +27,10 @@ from app.modules.store_search.domain.ports import StoreOffer, StoreResult
 
 MAX_OFFERS = 12
 _ROWS_PER_READ = 200
-# Consultas a la vez por proceso: el resto de la web comparte las conexiones.
-_MAX_CONCURRENT = 2
+# Una búsqueda con miles de artículos que no valen no puede ocupar la base de datos.
+_MAX_READS = 10
+# Consultas a la vez por proceso, entre todos los catálogos: el resto de la web comparte las conexiones.
+MAX_CONCURRENT = 2
 # Awin publica el catálogo una vez al día: con más de tres sin renovarse, el precio ya no vale.
 MAX_CATALOG_AGE = timedelta(hours=72)
 # El catálogo no dice «móvil» en el título: la pista está en su categoría.
@@ -34,6 +38,10 @@ _CATEGORY_WORDS = {
     "movil": "smartphone", "moviles": "smartphone", "telefono": "smartphone", "cascos": "auriculares",
     "reloj": "smartwatch", "tele": "televisor", "television": "televisor", "tv": "televisor",
 }
+# Samsung no traduce las correas («Sport Band») ni las clasifica: solo lo dice su dirección.
+_ACCESSORY_URL = re.compile(r"/(?:[a-z]+-)*accessories/")
+# Seguros y lotes retirados que llevan a la portada: ahí no se compra ese artículo.
+_HOME_PAGE = re.compile(r"https://[^/]+/?(?:[a-z]{2}/?)?")
 
 
 class AwinCatalogSource:
@@ -41,6 +49,7 @@ class AwinCatalogSource:
         self,
         advertiser_id: str,
         open_session: Callable[[], AbstractAsyncContextManager],
+        slots: asyncio.Semaphore,
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
     ) -> None:
@@ -49,7 +58,7 @@ class AwinCatalogSource:
         self._advertiser_id = advertiser_id
         self._open_session = open_session
         self._clock = clock
-        self._slots = asyncio.Semaphore(_MAX_CONCURRENT)
+        self._slots = slots
 
     async def search(self, query: str) -> StoreResult:
         async with self._slots, self._open_session() as session:
@@ -72,31 +81,30 @@ class AwinCatalogSource:
             consoles = []
             if names_console(query):
                 # Por precio, los juegos llenarían la lista antes de llegar a la consola.
-                expensive = await read(corrections, CONSOLE_MIN_PRICE)
-                consoles = [offer for offer in expensive if is_console(offer.title, offer.price)]
+                consoles = await read(corrections, only_consoles=True)
             shown = {offer.url for offer in consoles}
             rest = [offer for offer in await read(corrections) if offer.url not in shown]
             return [*consoles, *rest][:MAX_OFFERS]
 
-        async def read(corrections: dict[str, list[str]] | None, min_price: Decimal = Decimal(0)) -> list[StoreOffer]:
+        async def read(corrections: dict[str, list[str]] | None, only_consoles: bool = False) -> list[StoreOffer]:
             """Sigue leyendo hasta llenar la lista: lo más barato suelen ser las fundas."""
             patterns = [pattern for _, pattern in search_terms(normalize(query), corrections)]
             offers: list[StoreOffer] = []
-            offset = 0
-            while len(offers) < MAX_OFFERS:
+            for number in range(_MAX_READS):
                 rows = await repo.search_feed(
-                    program, patterns, updated_after=updated_after, min_price=min_price,
-                    limit=_ROWS_PER_READ, offset=offset,
+                    program, patterns, updated_after=updated_after, limit=_ROWS_PER_READ,
+                    offset=number * _ROWS_PER_READ, min_price=CONSOLE_MIN_PRICE if only_consoles else Decimal(0),
                 )
-                articles = [Article(r.title, r.brand or "", r.category or "") for r in rows]
+                articles = [_article(row) for row in rows]
                 accepted = set(map(id, matching_articles(query, articles, corrections)))
                 offers += [
                     _offer(row) for row, article in zip(rows, articles)
                     if id(article) in accepted and is_network_tracking_url(row.tracking_url)
+                    and not _HOME_PAGE.fullmatch(row.merchant_url or "")
+                    and (not only_consoles or is_console(row.title, row.price))
                 ]
-                if len(rows) < _ROWS_PER_READ:
+                if len(rows) < _ROWS_PER_READ or len(offers) >= MAX_OFFERS:
                     break
-                offset += _ROWS_PER_READ
             return offers[:MAX_OFFERS]
 
         offers = await find()
@@ -113,12 +121,20 @@ def _in_catalog_words(query: str) -> str:
     return " ".join(_CATEGORY_WORDS.get(word, word) for word in query.split())
 
 
+def _article(row) -> Article:
+    category = row.category or ""
+    if _ACCESSORY_URL.search(row.merchant_url or ""):
+        category += " > Accesorios"
+    return Article(row.title, row.brand or "", category)
+
+
 def _offer(row) -> StoreOffer:
     return StoreOffer(
         title=row.title,
         url=row.tracking_url,
         price=row.price,
+        shipping=parse_money(row.delivery_cost),
         in_stock=row.in_stock,
-        refurbished=(row.condition or "").lower() not in ("", "new"),
+        refurbished=(row.condition or "").lower() not in ("", "new") or is_refurbished(row.title),
         updated_at=row.provider_updated_at,
     )

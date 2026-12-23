@@ -45,6 +45,9 @@ def _found(query: str, *articles: Article, correct: bool = False) -> list[Articl
     ("cargador iphone 15", Article("Cargador iPhone 15 20W USB-C", "Genérico", "")),
     ("anker 737", Article("Cargador Anker 737 120W", "Anker", "")),
     ("ipad", Article("Apple iPad 11 128GB", "Apple", "Tablets")),
+    # Con la categoría en forma de ruta manda el último tramo: aquí Carrefour tiene las gráficas.
+    ("rtx 5070", Article("Gigabyte Geforce Rtx 5070 Eagle", "Gigabyte", "Informática > Accesorios Informática > Componentes")),
+    ("televisor samsung 55", Article('TV 55" OLED S95H 4K', "Samsung", "Productos > TV/Audio > Televisores")),
     ("logitech", Article("Logitech K480 Teclado para PC, Tablet y Móvil", "Logitech", "")),
 ])
 def test_encuentra_lo_que_se_busca(query, article):
@@ -71,6 +74,11 @@ def test_encuentra_lo_que_se_busca(query, article):
     ("galaxy s25 256gb", S25),
     ("samsung 990 pro 1tb", Article("Samsung 990 PRO 2TB PCIe x4 NVMe", "Samsung", "Almacenamiento HDD y SSD")),
     ("ssd 1tb", Article('Western Digital Blue 1TB 3.5" SATA3 64MB', "Western Digital", "Almacenamiento HDD y SSD")),
+    # La categoría de Samsung junta tres modelos
+    ("galaxy s26 fe", Article(
+        "Samsung Galaxy S26 - Negro, Negro (256 GB)", "Samsung", "Home > Mobile > Smartphones > Galaxy S26 | S26+ | S26 FE")),
+    ("galaxy watch8", Article(
+        "Samsung Galaxy Watch8 | Watch8 Classic Sport Band", "Samsung", "Clothing & Accessories > Watches > Accesorios")),
     # Fundas, accesorios y cosas «para» lo que se busca
     ("galaxy s25", Article("Nevox Samsung Galaxy S25 Con Tapa Negro", "Nevox", "Fundas y Protectores de Pantalla")),
     ("iphone 16", Article("Funda para iPhone 16 transparente", "Spigen", "")),

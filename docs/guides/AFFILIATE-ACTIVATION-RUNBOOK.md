@@ -5,26 +5,33 @@
 > [`AFFILIATE-NETWORKS.md`](AFFILIATE-NETWORKS.md) y [ADR-019](../adr/ADR-019-redes-afiliacion-awin-tradedoubler.md).
 > Acceso al NAS: [`NAS-SSH.md`](NAS-SSH.md).
 
-## 0. Punto de partida (2026-11-08; actualizado 2026-11-22)
+## 0. Punto de partida (2026-11-08; actualizado 2026-12-23)
 
 - Código **en producción**: la integración entró con la PR #78 (merge `c47269c`, migración
   `20261108120000`). Producción va ya por Alembic `20261122120000`, que vacía el aviso de
   afiliación genérico sembrado entonces (ver §3, punto 3). El job diario `run_awin_feed_sync` (05:17) está registrado.
 - **Credenciales configuradas** en `buenchollo-api/.env` del NAS (las cinco variables;
   ver `AFFILIATE-NETWORKS.md` §3). No hace falta pedirlas otra vez.
-- Estado de los programas (consultado en la red y en la BD; última revisión 2026-11-21):
+- Estado de los programas (consultado en la red y en la BD el 2026-12-23):
 
 | Red | ID | Tienda | Adhesión en la red | En la BD |
 |---|---|---|---|---|
 | Awin | 20982 | PcComponentes | `pending` | `unknown`, deshabilitado |
 | Awin | 124624 | Coolmod | **`joined`** (12-nov) | **habilitado** el 21-nov; feed 114170 «Predeterminado» (es, 12.995 productos); espacios web + Telegram; imágenes web + Telegram marcadas por Pedro (las condiciones no dicen nada de imágenes) |
 | Awin | 77630 | Fnac ES | **`rejected`** (21-nov) | deshabilitado, sin tienda vinculada |
-| Awin | 21707 | Samsung ES | **`joined`** (21-nov) | deshabilitado; feed 53975 (912 productos) disponible |
-| Awin | 37166 | Miravia (influencers/redes) | `pending` | `unknown`, deshabilitado |
-| Awin | 37168 | Miravia (otros modelos) | `notjoined` | `unknown`, deshabilitado |
+| Awin | 21707 | Samsung ES | **`joined`** (21-nov) | deshabilitado; feed 53975 (809 productos). **Listo para activar** en el comparador (§9 bis) |
+| Awin | 25399 | Carrefour | **`joined`** | no está en la BD; feed 76395 (75.107 productos). Apto con reservas (§9 bis) |
+| Awin | 23677 | Xiaomi ES | **`joined`** | no está en la BD; feed 65439 (1.101). Su ficha no menciona comparadores: fuera hasta confirmarlo |
+| Awin | 9294 | Alternate ES | `notjoined`: **no consta la solicitud** | no está en la BD |
+| Awin | 77138 | Powerplanet | `notjoined`: **no consta la solicitud** | no está en la BD |
+| Awin | 11640 | AliExpress ES | **`rejected`** | no está en la BD |
+| Awin | 37166 | Miravia (influencers/redes) | **`rejected`** | deshabilitado |
+| Awin | 37168 | Miravia (otros modelos) | no visible en ninguna lista | deshabilitado |
 | Tradedoubler | 270504 | MediaMarkt ES | sin feeds accesibles | `unknown`, deshabilitado |
+| Tradedoubler | 341632 / 347347 | PCBox / Beep | sin feeds accesibles | no están en la BD |
 
-- Awin `feedList` devolvía 944 feeds, **ninguno** de estas tiendas; Tradedoubler, 0 feeds.
+- El script del §2 solo mira los programas que están en la BD: Carrefour y Xiaomi estaban aprobados y no salían.
+- Tradedoubler devuelve 0 feeds con una clave válida. Con esa clave no se ve si una solicitud está pendiente o rechazada: hay que mirarlo en su panel.
   Un feed de producto solo aparece cuando la tienda acepta.
 - El parser del feed Awin **ya está validado en vivo** con Coolmod (2026-11-21, TD-46); sus
   términos partidos («PC Ie», «NV Me»…) los recompone `fix_split_terms`. La respuesta de la
@@ -211,6 +218,38 @@ Por cada tienda activada:
   cerrarla cuando lo estén Awin **y** Tradedoubler.
 - `PROJECT_STATUS.md`: entrada con fecha.
 - Commit en `develop` (no dejar ficheros pendientes) y PR a `main` si hubo cambios de código.
+
+## 9 bis. «Buscar en otras tiendas»: medir y activar
+
+Antes de activar un catálogo, descargarlo a un PC y comprobar precio, existencias, envío, fecha, categorías, reacondicionados, enlace y
+tamaño; pasar búsquedas reales por `AwinCatalogSource` y comparar unas fichas con la web, **sin** usar el enlace de afiliado.
+
+| Medido el 2026-12-23 | Samsung (53975) | Carrefour (76395) |
+|---|---|---|
+| Comparadores | confirmado por Pedro | los pide en su ficha pública de Awin |
+| Precio contra la web | 7 de 7 | 13 de 14; una PS5, 71 € más barata que en la web |
+| Existencias | 8 de 8 | 12 de 14: dos agotadas figuraban en stock (el catálogo siempre dice que hay) |
+| Envío | 0 €; su ficha dice «Envíos gratuitos siempre» | no lo indica |
+| Reacondicionados | ninguno | 1.507 marcados y 34 que solo lo dicen en el título |
+| Vendedor | Samsung | 98 % vendedores externos |
+| Base de datos | +1,2 MB | +117 MB, y el doble mientras se renueva |
+| Límites | seguros y lotes retirados llevan a la portada: no se enseñan | nada por debajo de 50 €; sin iPhone 17 ni Galaxy S26 |
+
+**Activar Samsung** (con la versión que incluye este apartado ya desplegada; si se sincroniza antes, los títulos salen sin capacidad y hay
+que volver a sincronizar con `--force`):
+
+1. Copia de la base de datos ([`BACKUP-RESTORE.md`](BACKUP-RESTORE.md)).
+2. En `/admin/afiliacion`: COMPROBAR ADHESIÓN; en Samsung ES, marcar **Habilitado** y GUARDAR. No marcar permisos de imagen.
+3. SINCRONIZAR FEEDS AWIN, marcar el feed **53975**, GUARDAR y SINCRONIZAR ESTE PROGRAMA.
+4. Con el script del §2, comprobar `last_status: ok` y unas 809 filas.
+5. En el `.env` del NAS, `STORE_SEARCH_AWIN_ADVERTISERS=124624,21707`. Recrear `buenchollo-api` para que lo lea ([`NAS-SSH.md`](NAS-SSH.md)).
+6. En la web, buscar «galaxy s26 256gb» en otras tiendas: Samsung sale con «(256 GB)» y «Envío gratis».
+
+Marcha atrás: quitar `21707` de la variable y recrear la API.
+
+**Carrefour**, solo si Pedro acepta el tamaño: la base de datos pasaría de 73 a unos 190 MB, con picos de unos 310 durante la renovación
+diaria, de los 500 del plan gratuito. Hay que darlo de alta con `POST /v1/affiliates/programs` (red `awin`, id `25399`, dominio
+`carrefour.es`) y elegir solo el feed **76395**: el 98228 tiene 819.197 productos y supera el tope. El resto, igual que Samsung.
 
 ## 10. Marcha atrás
 

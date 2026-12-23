@@ -20,6 +20,8 @@ export interface OtherOffer {
   url: string;
   click_token: string;
   price: string;
+  /** Se suma al precio: "0" si es gratis, null si la tienda no lo dice. */
+  shipping: string | null;
   /** null: la tienda no informa de si le queda. */
   in_stock: boolean | null;
   refurbished: boolean;

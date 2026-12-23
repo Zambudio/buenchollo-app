@@ -189,6 +189,9 @@ function Results({ result: { amazon, stores, offers } }: { result: StoreSearchRe
             </ul>
           )}
           <div className="space-y-1">
+            {offers.length > 0 && (
+              <Notice>Ordenados por precio, con el envío incluido si la tienda lo indica.</Notice>
+            )}
             {stores.map((store) => (
               <Notice key={store.key}>
                 {storeNotice(store.name, store.status, [...hoursOf(store.key)])}
@@ -274,13 +277,20 @@ function OtherRow({ offer, showHour }: { offer: OtherOffer; showHour: boolean })
         </p>
       </div>
       <div className={PRICE_AND_LINK}>
-        <span className="text-lg font-bold whitespace-nowrap">
-          {formatPrice(Number(offer.price))}
-        </span>
+        <div>
+          <p className="text-lg font-bold whitespace-nowrap">{formatPrice(Number(offer.price))}</p>
+          <p className="text-xs text-muted-foreground">{shippingText(offer.shipping)}</p>
+        </div>
         <StoreLink store={offer.store} name={offer.store_name} offer={offer} />
       </div>
     </li>
   );
+}
+
+function shippingText(shipping: string | null | undefined): string {
+  if (shipping == null) return "Envío no indicado";
+  const cost = Number(shipping);
+  return cost > 0 ? `+ ${formatPrice(cost)} de envío aparte` : "Envío gratis";
 }
 
 function Price({ label, value, strong }: { label: string; value: string; strong: boolean }) {
