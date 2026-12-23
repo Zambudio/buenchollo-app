@@ -2,7 +2,6 @@ import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Boolean, String, Integer, BigInteger, SmallInteger, ForeignKey, DateTime, JSON, Uuid, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
-from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.sql import func
 from app.core.database import Base
 
@@ -77,9 +76,10 @@ class BlogPost(Base):
 
     def keep_edit_date(self) -> None:
         """Cambiar el estado de un artículo que ya se publicó no es editarlo: se
-        reescribe la misma fecha para que no salte el `onupdate`."""
-        if self.published_at is not None and self.updated_at is not None:
-            flag_modified(self, "updated_at")
+        conserva la fecha para que no salte el `onupdate`. La de la fila, no la
+        leída: otra petición puede haber guardado una edición entre medias."""
+        if self.published_at is not None:
+            self.updated_at = BlogPost.updated_at
 
 
 class BlogPostVote(Base):
