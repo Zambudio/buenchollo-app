@@ -1,6 +1,7 @@
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from fastapi import BackgroundTasks
 from sqlalchemy.dialects import postgresql
 
 from app.modules.deals.api.router import get_deals_page
@@ -90,7 +91,7 @@ async def test_count_active_applies_the_same_filters_as_the_results():
 
     assert total == 7
     assert "deals.category_id =" in sql
-    assert "deals.title ILIKE '%%usb%%'" in sql
+    assert "deals.search_text ~ ALL (ARRAY['usb'])" in sql
     assert "deals.current_price >= 10" in sql
     assert "deals.discount_percentage >= 20" in sql
 
@@ -112,6 +113,7 @@ async def test_deals_page_returns_total_and_clamps_an_out_of_range_page():
         min_price=None,
         max_price=None,
         min_discount=None,
+        background_tasks=BackgroundTasks(),
         repo=repo,
     )
 

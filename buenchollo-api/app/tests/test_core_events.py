@@ -76,6 +76,9 @@ def test_bootstrap_conecta_instagram_whatsapp_facebook_y_los_avisos_al_admin(cle
 
     assert events.subscribers(events.WhatsAppPostRequested) == [on_whatsapp_post_requested]
     assert events.subscribers(events.AdminAlert) == [send_admin_alert]
+    from app.modules.analytics.application.search_misses import on_search_missed
+
+    assert events.subscribers(events.SearchMissed) == [on_search_missed]
 
 
 @pytest.mark.parametrize("module", ["app.main", "app.run_scheduler"])
