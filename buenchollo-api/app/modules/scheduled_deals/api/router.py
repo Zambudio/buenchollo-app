@@ -16,6 +16,7 @@ from app.modules.scheduled_deals.api.schemas import (
     ScheduledDealResponse,
     ScheduledDealUpdate,
 )
+from app.modules.scheduled_deals.application.auto_release import AutoScheduleCoordinator
 from app.modules.scheduled_deals.application.schedule_service import ScheduleService
 from app.modules.scheduled_deals.infrastructure.repository import ScheduledDealRepository
 
@@ -23,10 +24,9 @@ router = APIRouter(prefix="/scheduled-deals", tags=["scheduled-deals"])
 
 
 def get_schedule_service(db: AsyncSession = Depends(get_db)) -> ScheduleService:
-    return ScheduleService(
-        ScheduledDealRepository(db),
-        DealService(DealRepository(db), catalog=CatalogRepository(db)),
-    )
+    repo = ScheduledDealRepository(db)
+    deal_service = DealService(DealRepository(db), catalog=CatalogRepository(db))
+    return ScheduleService(repo, deal_service, AutoScheduleCoordinator(repo, deal_service))
 
 
 @router.get("/admin", response_model=list[ScheduledDealResponse])

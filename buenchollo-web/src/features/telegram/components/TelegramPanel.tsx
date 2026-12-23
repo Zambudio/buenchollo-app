@@ -365,8 +365,11 @@ export function TelegramPanel({
         discount_percentage: dealData.discount_percentage ?? null,
         store_name: dealData.store_name ?? null,
       });
-      toast.success("✅ Publicado en Telegram", {
-        description: whatsappNotice(result),
+      const notify = result.unconfirmed ? toast.warning : toast.success;
+      notify(result.unconfirmed ? "Envío sin confirmar" : "✅ Publicado en Telegram", {
+        description: result.unconfirmed
+          ? "Telegram no respondió. Comprueba en el canal si salió antes de volver a publicarlo."
+          : whatsappNotice(result),
         duration: 15_000,
         action: whatsapp
           ? { label: "Copiar WhatsApp", onClick: () => void handleCopyWhatsAppText(whatsapp) }

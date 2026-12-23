@@ -515,3 +515,37 @@ async def test_sin_notify_los_avisos_van_al_bus(monkeypatch):
 
     assert [type(a).__name__ for a in alerts] == ["AdminAlert"] and "Webcam" in alerts[0].text
     assert post.status == "error" and post.image is None  # el JPEG no se guarda para siempre
+
+
+# ── Reinicio a mitad de publicar ─────────────────────────────────────────────
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status,published,sent", [
+    ("PUBLISHED", True, 0),    # había salido
+    ("FINISHED", True, 1),     # no llegó a salir: se publica ahora
+    ("IN_PROGRESS", False, 0),
+])
+async def test_tras_un_reinicio_pregunta_a_instagram_si_salio(status, published, sent):
+    post = _post(container_id="c1", sending_at=NOW - timedelta(minutes=11))
+    client = _Client(statuses=(status,))
+    publisher, notices = _publisher(_Repo([post], _account()), client)
+
+    assert await publisher.run(NOW) == int(published)
+    assert (post.status == "published") is published
+    assert client.calls.count(("publish", "c1")) == sent
+    assert notices == []
+
+
+@pytest.mark.asyncio
+async def test_tras_un_reinicio_si_instagram_no_contesta_no_publica_y_al_final_avisa():
+    post = _post(container_id="c1", sending_at=NOW - timedelta(minutes=11))
+    client = _Client()
+    client.container_status = MagicMock(side_effect=InstagramApiError("caído", transient=True))
+    publisher, notices = _publisher(_Repo([post], _account()), client)
+
+    for _ in range(pub.MAX_ATTEMPTS + 2):
+        assert await publisher.run(NOW) == 0
+    assert post.status == "pending" and post.sending_at is not None and notices == []
+    await publisher.run(NOW + timedelta(hours=25))
+    assert post.status == "published" and len(notices) == 1
+    assert ("publish", "c1") not in client.calls

@@ -148,6 +148,8 @@ class ReactivationNotifier:
             if not should_notify(deal.admin_notified_at, deal.admin_notified_price, deal.current_price, now):
                 continue
             await self.matcher.notify_matching_alerts(deal)
+            if getattr(deal, "source", None) == "auto":
+                continue  # lo automático ya vuelve a publicarlo solo si merece la pena
             if not self.admin_chat_id:
                 logger.info("Cambio de oferta de %s sin canal Admin configurado: no se avisa", deal.slug)
                 continue

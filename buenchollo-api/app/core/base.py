@@ -34,6 +34,7 @@ from app.modules.comments.domain.models import DealComment, CommentVote  # noqa:
 from app.modules.scheduled_deals.domain.models import ScheduledDeal  # noqa: F401
 from app.modules.blog.domain.models import BlogCategory, BlogPost, BlogPostVote  # noqa: F401
 from app.modules.blog_autopublish.domain.models import BlogDriveImport  # noqa: F401
+from app.modules.deal_autopilot.domain.models import AutopilotCandidate, AutopilotProduct, AutopilotState  # noqa: F401
 from app.modules.analytics.domain.models import AnalyticsEvent, AnalyticsBlogDailyView  # noqa: F401
 from app.modules.blog_comments.domain.models import BlogComment, BlogCommentVote  # noqa: F401
 from app.modules.submissions.domain.models import DealSubmission  # noqa: F401

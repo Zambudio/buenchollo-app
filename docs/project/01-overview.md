@@ -55,6 +55,7 @@ y comentan, y el sistema notifica vía **alertas personalizadas** y un
 | 📊 `analytics` | Analítica first-party, atribución por sesión, contador de blog y exclusión de dispositivo |
 | 📝 `blog` / `blog_comments` | Artículos, categorías editoriales, votos y comentarios del blog |
 | 🗂️ `blog_autopublish` | Publicador automático del blog desde Drive: Amazon, quitafondos `buenchollo-rembg`, portada fotográfica (generada con IA si falta) y programación a las 21:00 ([ADR-027](../adr/ADR-027-publicador-automatico-blog.md), [`BLOG-AUTOPUBLICADOR.md`](../guides/BLOG-AUTOPUBLICADOR.md)) |
+| 🎯 `deal_autopilot` | Publicación automática de chollos de Amazon: búsqueda, filtros, cola y ritmo; se instala apagada ([ADR-029](../adr/ADR-029-publicacion-automatica-chollos.md)) |
 | 📦 `products` | Preview de URL Amazon (extracción ASIN + enriquecimiento IA con copywriting y categorías) |
 | ✈️ `telegram` | Publicación al canal con formato emoji premium, hashtags IA y programación de deals; versión para el Canal de WhatsApp (copia al canal Admin solo si no sale sola en el Canal) |
 | 📸 `instagram` | Publicación automática en el feed de Instagram: cola y job del scheduler ([ADR-022](../adr/ADR-022-publicacion-instagram.md)) |
