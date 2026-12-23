@@ -179,7 +179,8 @@ El permiso es `drive` completo, porque hay que leer las carpetas y moverlas entr
   vayan ahí. Para no hacerlo en la primera pasada: `docker exec buenchollo-rembg rembg d isnet-general-use u2net`.
 - **Un proceso por máscara** (`scripts/rembg_server.py`, montado en el contenedor): `rembg s` mantiene el modelo cargado y, aun con
   `--max-sessions 1`, carga el nuevo antes de soltar el anterior. El servidor propio lanza un proceso por petición, de uno en uno, que
-  termina al acabar. En reposo no hay ningún modelo en memoria y arranca al momento.
+  termina al acabar. En reposo no hay ningún modelo en memoria y arranca al momento. Una foto de más de 20 MB recibe un 400: lee y
+  descarta hasta 100 MB para que llegue el motivo. Si solo cambia este script, basta con `restart` de `buenchollo-rembg`.
 - **Desplegar y volver atrás**: recrea `buenchollo-rembg` y el scheduler a la vez (`up -d`, no `restart`), porque desde la PR #187 usan otra
   dirección (`/mask` en vez de `/api/remove`). Al volver atrás es obligatorio: con el rembg nuevo, el código anterior toma cada
   foto por fallida y deja hasta 3 borradores por hora.

@@ -107,7 +107,9 @@ Amazon da un precio de referencia y dice de qué tipo es. Casi siempre es `LIST_
 |---|---|
 | `WAS_PRICE` (Amazon dice haberlo cobrado) | «ANTES» y «Ahorras X €» |
 | `LIST_PRICE`, pero nuestro historial ha visto ese precio o uno mayor | «ANTES» y «Ahorras X €» |
-| `LIST_PRICE` sin nada que lo respalde, o tipo desconocido | «PVP RECOMENDADO», «X € menos que el PVP» y «-N % sobre PVP» |
+| `LIST_PRICE` sin nada que lo respalde, o tipo desconocido | «PVP RECOMENDADO» y «X € menos que el PVP» |
+
+El porcentaje va siempre solo, igual que en lo manual («-43%»): no lleva «sobre PVP» en ningún sitio.
 
 - **Inflados, fuera**: si seguimos el producto desde hace 14 días o más, con al menos 3 días vistos, y nunca ha estado a menos de un 15 %
   del precio de referencia, se descarta. Es la regla de Chollorreria, con sus mismos valores (aquí el 15 % justo también se descarta: es
@@ -139,6 +141,8 @@ Amazon da un precio de referencia y dice de qué tipo es. Casi siempre es `LIST_
 | Llega el aviso de que está parada | El panel dice la causa: Amazon, OpenAI o Telegram. Avisa una vez por avería |
 | No publica y no avisa | Lo normal es que no haya chollos que cumplan los filtros. Mirar «Qué limita la cantidad» |
 | Aviso «sin confirmar» de una manual | Telegram no respondió o hubo una caída a mitad de envío. Mirar si el mensaje llegó; no se repite solo |
+| Aviso «Salió en Telegram, pero falló al guardarla» | Queda como publicada. No la repitas: puede faltar en Instagram, Facebook o WhatsApp |
+| Error «Fallo de la base de datos» en una manual | No llegó a salir. Se puede volver a programar; el detalle está en el log del scheduler |
 
 ## Volver atrás
 

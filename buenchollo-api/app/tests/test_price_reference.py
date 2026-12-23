@@ -51,7 +51,8 @@ def _words(monkeypatch, data):
 
 def test_tarjeta_recomendado(monkeypatch):
     words = _words(monkeypatch, card_data(75, 100, "Amazon", 25, recommended=True, clear_badge=True))
-    assert {"PVP RECOMENDADO", "sobre PVP", "25 € menos que el PVP"} <= set(words)
+    assert {"-25%", "PVP RECOMENDADO", "25 € menos que el PVP"} <= set(words)
+    assert not any("sobre" in w for w in words)
     assert "ANTES" not in words and not any("Ahorras" in w for w in words)
 
 
@@ -69,8 +70,17 @@ def test_la_insignia_no_tapa_el_producto_en_lo_automatico(size, recommended):
     card = Image.open(io.BytesIO(build_deal_card(
         card_data(75, 100, "Amazon", 25, recommended=recommended, clear_badge=True), _photo(size))))
     dark = [y for y in range(32, 768) if max(card.getpixel((380, y))) < 60]
-    bottom = 56 + 84 + (30 if recommended else 0)
-    assert bottom < min(dark) and max(dark) < 768
+    assert 56 + 84 < min(dark) and max(dark) < 768
+
+
+@pytest.mark.parametrize("percent", [5, 25, 43])
+def test_la_insignia_automatica_es_identica_a_la_manual(percent):
+    """Mismo texto, tamaño y sitio: píxel a píxel, con su sombra."""
+    def badge(**automatic):
+        data = card_data(75, 100, "Amazon", percent, **automatic)
+        product = Image.new("RGBA", (400, 400), (255, 255, 255, 255))
+        return deal_card._compose(data, product, percent, 25).crop((32, 32, 400, 240)).tobytes()
+    assert badge(recommended=True, clear_badge=True) == badge(clear_badge=True) == badge()
 
 
 def test_texto_con_precio():
@@ -84,17 +94,17 @@ def test_texto_con_precio():
 
 def test_resumen_semanal():
     assert "-25 % | antes: 100,00 €" in _deal_block(1, deal(), "https://b")
-    assert "-25 % sobre PVP | PVP: 100,00 €" in _deal_block(1, deal("amazon_list_price"), "https://b")
+    assert "-25 % | PVP: 100,00 €" in _deal_block(1, deal("amazon_list_price"), "https://b")
 
 
-def test_la_imagen_semanal_dice_sobre_pvp_solo_en_lo_recomendado(monkeypatch):
+def test_la_imagen_semanal_lleva_solo_el_porcentaje(monkeypatch):
     monkeypatch.setattr(weekly_collage, "_product_image", lambda *_: None)
     words = []
     draw = weekly_collage._text_center
     monkeypatch.setattr(weekly_collage, "_text_center", lambda d, at, text, *rest: words.append(text) or draw(d, at, text, *rest))
     weekly_collage.build_collage(collage_items([deal("amazon_list_price"), deal()], lambda url: None), "Top", "")
     chips = [word for word in words if word.startswith("-")]
-    assert len(chips) == 2 and chips[0] == f"{chips[1]} sobre PVP"
+    assert chips == ["-25 %", "-25 %"]
 
 
 def test_correo_de_alertas_no_suma_el_pvp_como_ahorro():
