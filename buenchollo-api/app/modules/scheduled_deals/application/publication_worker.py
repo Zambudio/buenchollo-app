@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core import events
 from app.core.channels import whatsapp_publishes
 from app.core.config import Settings
+from app.core.discount import DiscountTooLow, ensure_discount, shown_discount
 from app.core.jobs import job_session
 from app.modules.deals.domain.price_reference import AMAZON_LIST_PRICE, has_recommended_price, is_recommended
 from app.modules.deals.infrastructure.repository import DealRepository
@@ -433,7 +434,7 @@ class ScheduledPublicationWorker:
         if not scheduled.asin or scheduled.offer_price <= 0:
             if scheduled.web_ready:
                 raise RuntimeError("Programación web sin ASIN o precio válido")
-            if scheduled.scheduled_at > now:
+            if await self._reject_low_discount(scheduled, scheduled.offer_price) or scheduled.scheduled_at > now:
                 return
             await self._send_telegram_only(scheduled, now)
             return
@@ -465,6 +466,12 @@ class ScheduledPublicationWorker:
                 f"⚠️ Oferta cancelada automáticamente: {scheduled.title} "
                 f"ha subido de {old_price:.2f}€ a {current_price:.2f}€."
             )
+            return
+
+        if await self._reject_low_discount(scheduled, current_price):
+            return
+        # Sin la web lista sale con el precio guardado, así que también tiene que llegar.
+        if not scheduled.web_ready and await self._reject_low_discount(scheduled, scheduled.offer_price):
             return
 
         destination_channel_id = scheduled.telegram_channel_id or self.main_channel_id
@@ -518,6 +525,22 @@ class ScheduledPublicationWorker:
             raise RuntimeError(f"Telegram rechazo la publicacion{detail}")
         await self._mark_published(scheduled, destination_channel_id, current_price, product, now)
 
+    async def _reject_low_discount(self, scheduled: ScheduledDeal, price: Decimal) -> bool:
+        """Con el precio de ahora no llega al mínimo: se cancela sin salir en ningún sitio.
+        El motivo queda en el panel y se avisa al canal Admin. La ficha vuelve a borrador normal, no
+        aparcado: así la revisión diaria no la publica por su cuenta."""
+        try:
+            ensure_discount(price, scheduled.regular_price)
+        except DiscountTooLow as exc:
+            logger.info("Programación %s cancelada: %s", scheduled.id, exc)
+            scheduled.status = ScheduledDealStatus.CANCELLED_PRICE
+            scheduled.cancellation_reason = f"{exc} (precio al comprobarlo: {price:.2f} €)"
+            self._park_deal(scheduled, None)
+            await self.repo.update(scheduled)
+            self._notify_admin(f"⚠️ Oferta cancelada automáticamente: {scheduled.title}. {scheduled.cancellation_reason}.")
+            return True
+        return False
+
     async def _mark_published(
         self, scheduled: ScheduledDeal, destination_channel_id: str, current_price: Decimal,
         product: ProductPreview, now: datetime,
@@ -535,7 +558,7 @@ class ScheduledPublicationWorker:
         await self._finish(scheduled)
 
     @staticmethod
-    def _park_deal(scheduled: ScheduledDeal, reason: str) -> None:
+    def _park_deal(scheduled: ScheduledDeal, reason: str | None) -> None:
         """Programación cancelada: su ficha web nunca llegó a publicarse, así que
         vuelve a borrador (como al cancelar a mano en ScheduleService). Si se
         quedase en «scheduled» con la hora ya pasada, no la activa nadie y
@@ -661,9 +684,7 @@ class ScheduledPublicationWorker:
 
     @staticmethod
     def _discount(current: Decimal, regular: Decimal | None) -> int:
-        if not regular or regular <= current:
-            return 0
-        return int(((regular - current) / regular * 100).quantize(Decimal("1")))
+        return shown_discount(current, regular)
 
     @staticmethod
     def _savings(current: Decimal, regular: Decimal | None) -> Decimal | None:
