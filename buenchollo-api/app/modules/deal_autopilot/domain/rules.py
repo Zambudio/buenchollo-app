@@ -6,7 +6,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from app.modules.deal_autopilot.domain.brands import BrandList
 from app.modules.deal_autopilot.domain.targets import Target
@@ -58,17 +58,16 @@ class Offer:
     ends_at: datetime | None = None
     affiliate_url: str = ""
 
-    def discount_over(self, percentage: float) -> int:
-        """-1, 0 o 1: si el descuento queda por debajo, justo o por encima de
-        `percentage`. Exacto, sin redondear: 50,04 % es más que 50 %."""
+    @property
+    def exact_discount(self) -> Decimal:
+        """Porcentaje sin redondear, para comparar con los límites."""
         previous, price = Decimal(str(self.previous_price)), Decimal(str(self.price))
-        gap = (previous - price) * 100 - Decimal(str(percentage)) * previous
-        return (gap > 0) - (gap < 0)
+        return (previous - price) * 100 / previous
 
     @property
     def discount(self) -> float | None:
         """Porcentaje calculado con los precios reales, con un decimal (para
-        mostrar y puntuar; los límites se comparan con `discount_over`)."""
+        mostrar y puntuar; los límites usan `exact_discount`)."""
         if not self.price or not self.previous_price or self.previous_price <= self.price:
             return None
         return round((self.previous_price - self.price) / self.previous_price * 100, 1)
@@ -163,9 +162,10 @@ def offer_problems(offer: Offer, rules: Rules, stats: PriceStats | None, now: da
     if not offer.previous_price or offer.previous_price <= offer.price:
         return [*problems, NO_REFERENCE]
     discount = offer.discount or 0.0
-    if offer.discount_over(rules.minimum_for(offer.previous_price)) < 0:
+    if offer.exact_discount < Decimal(str(rules.minimum_for(offer.previous_price))):
         problems.append(LOW_DISCOUNT)
-    if offer.discount_over(rules.max_discount) > 0:
+    # Con un decimal: 24,99 € frente a 49,99 € (50,01 %) es mitad de precio, no un descuento inflado.
+    if offer.exact_discount.quantize(Decimal("0.1"), ROUND_HALF_UP) > Decimal(str(rules.max_discount)):
         problems.append(HIGH_DISCOUNT)
     if offer.amazon_discount is not None and abs(offer.amazon_discount - discount) > 5:
         problems.append(INCONSISTENT)

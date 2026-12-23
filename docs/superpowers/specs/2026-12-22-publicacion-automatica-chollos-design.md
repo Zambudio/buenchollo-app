@@ -15,7 +15,7 @@ En este documento **[V]** es un dato comprobado (código, API o consulta de solo
 | Tema | Queda así |
 |---|---|
 | Enlace | `👉 Ver en Amazon` con la URL dentro, como Chollorreria, siempre con nuestro tag. WhatsApp, Facebook e Instagram, como hoy. Solo en lo automático |
-| Descuento | **Mínimo 20 %** (15 % si el precio anterior es ≥300 €) y **máximo 50 %**, los dos incluidos y comparados sin redondear: 50,04 % y 19,95 % se descartan. Sustituye a § 5.5, puntos 3-5 |
+| Descuento | **Mínimo 20 %** (15 % si el precio anterior es ≥300 €) y **máximo 50 %**, los dos incluidos. El mínimo se compara exacto (19,95 % se descarta) y el máximo, redondeado a un decimal: 50,04 % entra y 50,1 % no, para no perder ofertas a mitad de precio como 24,99 € frente a 49,99 €. Sustituye a § 5.5, puntos 3-5 |
 | Calidad | Lista de marcas revisada y editable en el panel, con destacadas (`*`) que puntúan más. Sustituye a § 5.5, punto 7 |
 | Ritmo | **15, 30 o 60 min.** 15 con ≥16 listos de ≥4 familias; 30 con ≥8 de ≥2; si no, 60. Para volver a subir hace falta un 25 % más. Los filtros no se relajan nunca |
 | Lo manual | Sigue igual y va a Admin. Cierra § 11 |
@@ -63,12 +63,14 @@ Solo en caso de avería: un error pasajero de Amazon se reintenta hasta 30 min e
 | Sin precio | 9 | 1 |
 | Título en otro idioma | 4 | 1 |
 
-El vendedor no aparece porque la búsqueda ya pide solo lo que envía Amazon. 25 candidatos, el mejor de cada búsqueda y como mucho tres por marca:
+El vendedor no aparece porque la búsqueda ya pide solo lo que envía Amazon. 28 candidatos, el mejor de cada búsqueda y como mucho tres por marca:
 
 | Producto | Marca | Precio | Antes | Dto. | Búsqueda |
 |---|---|---|---|---|---|
+| Amazon Echo Show 8 (última generación) | Amazon | 109,99 € | 219,99 € | 50,0 % | altavoz-wifi |
 | roborock Q10 S5+ Set Robot Aspirador y Fregasuelo 2 en 1 10000 Pa | roborock | 249,99 € | 439,99 € | 43,2 % | robot-aspirador |
 | Corsair MP600 Core XT 1TB M.2 PCIe Gen4 NVMe SSD | Corsair | 216,99 € | 389,99 € | 44,4 % | ssd |
+| Logitech G G305 Lightspeed Ratón Gaming Inalámbrico | Logitech G | 29,99 € | 59,99 € | 50,0 % | raton-gaming |
 | Amazon eero 6+ Router | eero | 179,99 € | 329,99 € | 45,5 % | mesh |
 | Corsair HS55 SURROUND Auriculares con Cable para Juegos | Corsair | 39,99 € | 68,99 € | 42,0 % | auriculares-gaming |
 | Logitech G G413 TKL SE Teclado Mecánico Gaming | Logitech G | 37,11 € | 69,99 € | 47,0 % | teclado-mecanico |
@@ -91,9 +93,8 @@ El vendedor no aparece porque la búsqueda ya pide solo lo que envía Amazon. 25
 | JBL Sense Lite, Auriculares Inalámbricos Abiertos True Wireless | JBL | 67,50 € | 99,99 € | 32,5 % | auriculares-deporte |
 | HyperX Quadcast 2 Frost | HyperX | 99,99 € | 149,99 € | 33,3 % | microfono |
 | Belkin BoostCharge Pro Cargador USB C GaN 70W 3 Puertos Kit de Adaptadores | Belkin | 27,99 € | 44,99 € | 37,8 % | cargador |
+| The Crew Motorfest (Nintendo Switch 2) | Ubisoft | 24,99 € | 49,99 € | 50,0 % | nintendo |
 | Thermalright TR Levita Vision 360 UB ARGB White | Thermalright | 133,57 € | 231,90 € | 42,4 % | refrigeracion |
-
-De los 28 originales se han quitado tres que rondaban el 50,0 % y lo pasaban por céntimos: con el límite exacto quedan fuera (por ejemplo, 24,99 € frente a 49,99 € es un 50,01 %). Los totales de arriba son anteriores a ese cambio.
 
 **135 es la reserva de una vuelta, no la oferta diaria.** Cuántos chollos nuevos aparecen al día se sabrá en los primeros días.
 
