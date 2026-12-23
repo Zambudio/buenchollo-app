@@ -17,7 +17,7 @@ MAX_UNKNOWN_WORDS = 3
 
 _STOPWORDS = frozenset("a al con de del el en la las los o para pulgadas por un una y".split())
 # Distinguen un modelo de otro: solo como palabra completa («pro» no es «procesador»).
-_VARIANTS = frozenset("air fe lite max mini plus pro se super ti ultra xl".split())
+VARIANTS = frozenset("air fe lite max mini plus pro se super ti ultra xl".split())
 _UNITS = frozenset("cm g gb hz k kg mah mb mm mp tb w".split())
 _NOT_CAPACITY = r"(?! ?(?:gb|tb|mb|g)(?![a-z0-9]))"
 _MEASURE = r"(?=$|[^a-z]|(?:w|hz|mm|cm|kg|mp|mah)(?![a-z]))"
@@ -93,7 +93,7 @@ def _pattern(tokens: list[str], index: int) -> str:
     if not token.isalpha():
         return f"{_left_guard(token)}{_compact(token)}{_right_guard(token)}"
 
-    if token in _VARIANTS or len(token) == 1:
+    if token in VARIANTS or len(token) == 1:
         options = [f"{_left_guard(token)}{token}{_right_guard(token)}"]
         if previous:
             options.append(_joined(previous, token) + r"(?![a-z])")
@@ -106,16 +106,21 @@ def _pattern(tokens: list[str], index: int) -> str:
 
 def term_patterns(query: str, corrections: dict[str, list[str]] | None = None) -> list[str]:
     """Una expresión por palabra; el título normalizado debe cumplirlas todas."""
+    return [pattern for _, pattern in terms(query, corrections)]
+
+
+def terms(query: str, corrections: dict[str, list[str]] | None = None) -> list[tuple[str, str]]:
+    """Cada palabra que cuenta de la consulta, con su expresión."""
     tokens = _tokens(query)
     indexes = [i for i, token in enumerate(tokens) if token not in _STOPWORDS] or range(len(tokens))
-    patterns = []
+    result = []
     for i in indexes:
         pattern = _pattern(tokens, i)
         words = (corrections or {}).get(tokens[i])
         if words:
             pattern = f"{pattern}|(?<![a-z])(?:{'|'.join(words)})(?![a-z])"
-        patterns.append(pattern)
-    return patterns
+        result.append((tokens[i], pattern))
+    return result
 
 
 def _tolerance(word: str) -> int:
@@ -128,7 +133,7 @@ def correctable_words(query: str) -> list[str]:
     return [
         token
         for token in dict.fromkeys(_tokens(query))
-        if token.isalpha() and _tolerance(token) and token not in _VARIANTS and token not in _STOPWORDS
+        if token.isalpha() and _tolerance(token) and token not in VARIANTS and token not in _STOPWORDS
     ]
 
 

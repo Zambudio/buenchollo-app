@@ -9,11 +9,21 @@
 - **Qué hace**: el servicio `buenchollo-mensajero` publica en el canal principal lo automático, lo programado y lo del panel. Si no puede, publica
   el bot sin animación, y nunca los dos ([ADR-031](docs/adr/ADR-031-mensajero-telegram.md)).
 - **Panel**: publicar en el principal algo que salió hace menos de 10 minutos pide confirmación. Solo con el interruptor encendido.
-- **Instalar**: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md). Migración `20261223120000` (dos tablas nuevas). `TELEGRAM_RELAY_ENABLED`, apagado por defecto.
+- **Instalar**: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md). Migración `20261223180000` (dos tablas nuevas). `TELEGRAM_RELAY_ENABLED`, apagado por defecto.
 - **Envíos dudosos**: el mensajero los busca en el canal y, si faltan, los publica una vez. Lo que no salió o no se sabe se marca en el panel y va en un
   solo aviso privado, también lo automático. Una programación que choca con el mismo chollo recién publicado ya no queda en error. Cierra TD-84.
   Mientras el mensajero pueda repetir un dudoso, nadie más publica ese producto.
 - **Pendiente**: revisión, comprobación previa con un chollo real con foto en el canal de prueba, e instalación.
+
+## 2026-12-23 · Buscar en otras tiendas (fase 2 del comparador, en PR, sin desplegar)
+
+- **Qué es**: en `/explorar`, un botón consulta Amazon y el catálogo de Coolmod. Destacado si no tenemos el producto y discreto si hay
+  resultados. Nunca se lanza solo. Decisiones y topes en [ADR-032](docs/adr/ADR-032-buscar-en-otras-tiendas.md).
+- **Amazon compartido**: turno común entre procesos, 150 búsquedas al día y prioridad para las publicaciones.
+- **Migración** `20261223150000`: aplicar **antes** que el código. La `20261223180000` (PR #204) va detrás.
+- **Despliegue**: copia de seguridad, migración, share, reinicio de `buenchollo-api`, `buenchollo-scheduler` y `buenchollo-db-backup`, y después
+  la web. Sin cambios obligatorios de `.env`.
+- **Fase siguiente**: proveedor de precios de pago, pendiente de la cuenta del propietario.
 
 ## 2026-12-23 · Blog: «Actualizado el» solo si hubo una edición (PR #206, desplegada el 2026-12-23)
 

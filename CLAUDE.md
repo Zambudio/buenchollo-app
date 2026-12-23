@@ -70,6 +70,7 @@ app/
     ├── blog/ · blog_comments/  # CMS del blog (ADR-011) y sus comentarios
     ├── blog_autopublish/  # publicador automático del blog desde Drive: Amazon, quitafondos rembg, portada IA (ADR-027)
     ├── deal_autopilot/    # publicación automática de chollos de Amazon: apagado, prueba o en marcha desde /admin/automatico (ADR-029)
+    ├── store_search/      # «Buscar en otras tiendas»: Amazon y catálogo de Awin a petición, con tope y caché (ADR-032)
     ├── analytics/         # analítica first-party (ADR-014) y búsquedas sin resultado (ADR-030)
     ├── scheduled_deals/   # publicaciones programadas (web + Telegram)
     ├── scheduled_tasks/   # motor de tareas programadas: revisión diaria de precios (ADR-012)

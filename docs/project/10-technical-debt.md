@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-23** (PR #204, mensajero de Telegram: TD-84 cerrada y nuevas TD-94 y TD-96 a TD-99; TD-93, fechas de modificación; TD-92, visto al comprobar el despliegue de la PR #191; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-23** (PR #204, mensajero de Telegram: TD-84 cerrada y nuevas TD-94, TD-96 a TD-98 y TD-100; TD-93, fechas de modificación; TD-92, visto al comprobar el despliegue de la PR #191; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -153,6 +153,17 @@
   cuyo bucle ya había terminado. Causa probable, sin reproducir: cada tarea usa su propio `asyncio.run()` y `llm_client.py` no cierra sus
   clientes `AsyncOpenAI`. No falló ningún envío, pero ensucia el log con `ERROR`. Cerrar el cliente al acabar cada tarea.
 
+## 🟢 Baja — buscar en otras tiendas (2026-12-23)
+
+- **TD-99 — Límites conocidos de «Buscar en otras tiendas».** Ninguno enseña un precio equivocado:
+  - Los lotes («7800X3D + placa») salen con su título, y también algún accesorio de marca poco conocida que no diga qué es.
+  - La consola solo va delante si el título empieza por su nombre y cuesta 150 € o más (`is_console`). Si la tienda no la tiene, salen
+    sus juegos y mandos.
+  - Un enlace firmado se puede reenviar 30 veces por minuto e IP durante dos días: solo infla el recuento de clics.
+  - Con unas 8 publicaciones a la vez, las últimas llamarían juntas a Amazon, porque el turno espera 5 s como mucho
+    (`amazon_pace.py`).
+  - Dos IP pueden gastar las 150 búsquedas del día (el límite por IP es por proceso). Las publicaciones no lo notan.
+
 ## 🟢 Baja — publicación automática y envíos a Telegram (2026-12-23)
 
 - **TD-85 — Una automática que no se puede cerrar para el publicador.** Si tras una caída a mitad de envío sus datos no se pueden
@@ -170,7 +181,7 @@
   el canal. Ya pasaba con las demás claves. Es un cambio del compose de producción: hacerlo aparte, dando a cada uno solo sus variables.
 - **TD-96 — El panel propone «Canal Admin» por defecto**, que va por el bot y sin iconos. Cambiarlo a «Canal General» al encender el mensajero es
   decisión del dueño: hoy revisa en Admin y reenvía a mano.
-- **TD-99 — El número de mensaje de un envío resuelto más tarde no llega a `telegram_publications`**, solo a `telegram_relays`. Y si alguien copia a
+- **TD-100 — El número de mensaje de un envío resuelto más tarde no llega a `telegram_publications`**, solo a `telegram_relays`. Y si alguien copia a
   mano el mismo texto en el canal, puede apuntarse el suyo. Hoy nada lee ese número: hacerlo cuando haga falta.
 - **TD-97 — La imagen base del mensajero está fijada por huella** y no recibe parches sola. Revisarla al actualizar Telethon.
 

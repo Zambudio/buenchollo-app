@@ -27,6 +27,8 @@ from app.modules.blog_autopublish.application.job import run_blog_autopublisher
 from app.modules.deal_autopilot.application.discover import run_autopilot_discovery
 from app.modules.deal_autopilot.application.prepare import run_autopilot_prepare
 
+from app.modules.store_search.application.cleanup import run_store_search_cleanup
+
 from app.core.jobs import SCHEDULER_TIMEZONE
 
 
@@ -216,6 +218,17 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute="7,37",
         args=[settings],
         id="autopilot_discovery",
+        max_instances=1,
+        coalesce=True,
+    )
+    # Caché y clics antiguos del buscador en otras tiendas (ADR-032).
+    scheduler.add_job(
+        run_store_search_cleanup,
+        "cron",
+        hour=3,
+        minute=35,
+        args=[settings],
+        id="cleanup_store_search",
         max_instances=1,
         coalesce=True,
     )

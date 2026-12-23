@@ -2,15 +2,15 @@
 
 Tablas nuevas y vacías: no tocan datos y pueden quedarse si se vuelve atrás.
 
-Revision ID: 20261223120000
-Revises: 20261222180000
+Revision ID: 20261223180000
+Revises: 20261223150000
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "20261223120000"
-down_revision = "20261222180000"
+revision = "20261223180000"
+down_revision = "20261223150000"
 branch_labels = None
 depends_on = None
 

@@ -92,7 +92,7 @@ a mano desde Admin: el chollo saldría dos veces.
 2. **Quitar el servicio**: `compose down`. Para borrar también la sesión: Telegram > Ajustes > Dispositivos > *BuenCholloTech mensajero* > Cerrar
    sesión, y `docker volume rm buenchollo-mensajero-sesion`.
 3. **Volver a la API anterior**. Antes de cambiar el código hay que deshacer la migración; si no, la API antigua no arranca porque no la conoce:
-   `docker exec buenchollo-api alembic downgrade 20261222180000`.
+   `docker exec buenchollo-api alembic downgrade 20261223150000`.
 
 ## Si se cierra la sesión
 
