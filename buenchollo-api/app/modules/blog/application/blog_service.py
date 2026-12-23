@@ -109,10 +109,7 @@ class BlogPostService:
         missing = await self._publishability_errors(post)
         if missing:
             raise PostNotPublishableError(missing)
-        post.status = "published"
-        if post.published_at is None:
-            post.published_at = datetime.now(timezone.utc)
-        post.scheduled_for = None
+        post.mark_published(datetime.now(timezone.utc))
         await self.repo.update(post)
         return await self.repo.get_by_id(post_id)
 
@@ -130,6 +127,7 @@ class BlogPostService:
             raise PostNotPublishableError(missing)
         post.status = "scheduled"
         post.scheduled_for = scheduled_for
+        post.keep_edit_date()
         await self.repo.update(post)
         return await self.repo.get_by_id(post_id)
 
@@ -138,6 +136,7 @@ class BlogPostService:
         if not post:
             raise BlogPostNotFound(post_id)
         post.status = "archived"
+        post.keep_edit_date()
         await self.repo.update(post)
         return await self.repo.get_by_id(post_id)
 

@@ -186,11 +186,9 @@
 
 ## 🟢 Baja — fechas de modificación (2026-12-23)
 
-- **TD-93 — Otras fechas de modificación que no son ediciones** (vistas al arreglar la del contador de visitas del blog).
-  (a) La revisión diaria de precios escribe `last_price_check_at` en cada ficha y eso cambia `deals.updated_at`, aunque el precio sea el
-  mismo. El sitemap da esa fecha como última modificación de casi todas las fichas y de sus categorías. (b) La web enseña «Actualizado el» en
-  todos los artículos, también en los que nunca se han editado: compara `updated_at` con `published_at` al milisegundo, y al publicar se
-  guardan con unas décimas de diferencia.
+- **TD-93 — La revisión de precios cambia la fecha de modificación de las fichas** (vista al arreglar las fechas del blog). Escribe
+  `last_price_check_at` en cada ficha y eso cambia `deals.updated_at`, aunque el precio sea el mismo. El sitemap da esa fecha como última
+  modificación de casi todas las fichas y de sus categorías.
 
 ## 🟢 Baja — buscador (2026-12-23)
 

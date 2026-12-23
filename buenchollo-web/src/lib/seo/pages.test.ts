@@ -156,6 +156,15 @@ describe("blogPostSeo", () => {
     expect(seo.extraMeta).toContainEqual({ property: "article:section", content: "Guías" });
   });
 
+  it.each([
+    ["sin ediciones", "2026-12-18T20:00:01.003Z", "2026-12-18T20:00:01.498Z"],
+    ["editado", "2026-12-23T09:06:51.000Z", "2026-12-23T09:06:51.000Z"],
+  ])("fecha de modificación coherente con la que se ve: %s", (_, updated_at, modified) => {
+    const seo = blogPostSeo(post({ published_at: "2026-12-18T20:00:01.498Z", updated_at }));
+    expect(plain(seo.jsonLd![0]).dateModified).toBe(modified);
+    expect(seo.extraMeta).toContainEqual({ property: "article:modified_time", content: modified });
+  });
+
   it("un canonical que es solo un slug se ignora y se usa la URL del artículo", () => {
     expect(blogPostSeo(post({ canonical_url: "mejores-auriculares-2026" })).path).toBe(
       "/blog/mejores-auriculares",
