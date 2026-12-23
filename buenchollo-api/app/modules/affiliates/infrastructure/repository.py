@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-from sqlalchemy import and_, delete, insert, or_, select, tuple_
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import Row, all_, and_, delete, func, insert, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.affiliates.domain.models import AffiliateFeedProduct, AffiliateProgram
@@ -30,6 +34,14 @@ class AffiliateRepository:
 
     async def get_program(self, program_id: str) -> AffiliateProgram | None:
         return await self.session.get(AffiliateProgram, program_id)
+
+    async def program_by_advertiser(self, network: str, advertiser_id: str) -> AffiliateProgram | None:
+        result = await self.session.execute(
+            select(AffiliateProgram).where(
+                AffiliateProgram.network == network, AffiliateProgram.advertiser_id == advertiser_id
+            )
+        )
+        return result.scalars().first()
 
     async def programs_for_url(self, url: str) -> list[AffiliateProgram]:
         return [p for p in await self.list_programs() if url_matches(url, p.domains or [])]
@@ -86,6 +98,61 @@ class AffiliateRepository:
         conds = [AffiliateFeedProduct.title.ilike(f"%{w.replace('%', '').replace('_', '')}%") for w in words[:6]]
         result = await self.session.execute(select(AffiliateFeedProduct).where(base, or_(*conds)).limit(limit))
         return list(result.scalars().all())
+
+    async def feed_updated_at(self, program: AffiliateProgram) -> datetime | None:
+        """Hora que la red da a los precios del catálogo activo."""
+        base = self._active_filter(program)
+        if base is None:
+            return None
+        return (await self.session.execute(select(func.max(AffiliateFeedProduct.provider_updated_at)).where(base))).scalar()
+
+    async def search_feed(
+        self,
+        program: AffiliateProgram,
+        patterns: list[str],
+        *,
+        updated_after: datetime,
+        limit: int,
+        offset: int = 0,
+        min_price: Decimal = Decimal(0),
+    ) -> list[Row]:
+        """Artículos con precio que cumplen todas las expresiones: primero lo disponible
+        y, dentro, lo más barato."""
+        base = self._active_filter(program)
+        if base is None or not patterns:
+            return []
+        p = AffiliateFeedProduct
+        result = await self.session.execute(
+            select(p.title, p.brand, p.category, p.price, p.in_stock, p.condition, p.tracking_url, p.provider_updated_at)
+            .where(
+                base,
+                p.search_text.op("~")(all_(array(patterns))),
+                p.price > 0,
+                p.price >= min_price,
+                p.currency == "EUR",
+                p.provider_updated_at >= updated_after,
+            )
+            .order_by(p.in_stock.is_(False), p.price, p.title, p.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(result.all())
+
+    async def feed_words(self, program: AffiliateProgram, like: list[str]) -> set[str]:
+        """Palabras del catálogo que empiezan igual que alguna de `like` y miden casi lo
+        mismo, para corregir erratas sin traerse el vocabulario entero."""
+        base = self._active_filter(program)
+        if base is None or not like:
+            return set()
+        words = (
+            select(func.unnest(func.string_to_array(AffiliateFeedProduct.search_text, " ")).label("word"))
+            .where(base).subquery()
+        )
+        close = [
+            and_(words.c.word.startswith(w[0]), func.length(words.c.word).between(len(w) - 2, len(w) + 2)) for w in like
+        ]
+        query = select(words.c.word).distinct().where(words.c.word.op("~")("^[a-z]+$"), or_(*close))
+        return set((await self.session.execute(query)).scalars().all())
 
     async def insert_feed_rows(self, rows: list[dict]) -> None:
         if rows:
