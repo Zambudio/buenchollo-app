@@ -181,14 +181,14 @@ class FakeImports:
         self.known.discard(folder_id)
         self.released.append(folder_id)
 
-    async def claim_ai_alert(self, reason, now, interval):
+    async def claim_alert(self, what, reason, now, interval):
         # La regla real (persistente y serializada) se prueba con PostgreSQL.
         if self.alerted_at and now - self.alerted_at < interval:
             return False
         self.alerted_at = now
         return True
 
-    async def clear_ai_alert(self):
+    async def clear_alert(self):
         self.alerted_at = None
 
     async def commit(self):

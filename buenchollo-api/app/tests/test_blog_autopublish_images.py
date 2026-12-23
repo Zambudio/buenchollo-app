@@ -13,12 +13,10 @@ from app.modules.blog_autopublish.infrastructure.image_tools import (
 )
 
 
-def _cutout(size: tuple[int, int], box: tuple[int, int, int, int]) -> bytes:
+def _cutout(size: tuple[int, int], box: tuple[int, int, int, int]) -> Image.Image:
     image = Image.new("RGBA", size, (0, 0, 0, 0))
     image.paste((200, 30, 30, 255), box)
-    out = io.BytesIO()
-    image.save(out, "PNG")
-    return out.getvalue()
+    return image
 
 
 @pytest.mark.parametrize(

@@ -3,6 +3,23 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-22 · Recorte de productos blancos (en `develop`, sin desplegar)
+
+- **Síntoma**: al QNAP TS-233 y a otros productos les faltaba parte de la foto en el blog. De 75 fotos del publicador, 22 estaban claramente
+  mal y 4 con fallos leves; 7 de esas 26, en artículos programados.
+- **Causa**: isnet da por fondo partes del producto (la carcasa de 248-254 sobre fondo 255, pero también cristal negro y pantallas), nada lo
+  comprobaba, y el lienzo aplicaba la transparencia varias veces, lo que oscurecía el interior.
+- **Cambio**: `cutout.py` contrasta lo que quita el modelo con el color del fondo y, si falta producto, rehace el recorte o usa la foto entera
+  en tarjeta clara. También va a la tarjeta si el borde saldría a escalones. Con las 74 fotos que tienen original en Amazon: 50 con
+  el contorno de siempre, 21 rehechas y 3 en tarjeta (TS-233, Deco BE65 y Thunrlge).
+  Validado sin reajustar con otras 40 fotos de la cola: 27 normales, 8 rehechas y 5 en tarjeta; una sale algo peor (Fanttik E1 Max).
+  Cuatro de las 75 siguen con defectos visibles (Ecowitt, RingConn, RENPHO con pantalla grande y Sainlogic).
+- **Quitafondos**: `buenchollo-rembg` pasa a un proceso por máscara (`scripts/rembg_server.py`) con tope de 1000 MB. Medido en el NAS: 795 MB
+  de pico y menos de 20 MB en reposo; antes ocupaba unos 2 GB entre RAM y swap. Si falla, la pasada se para sin borradores y con un aviso.
+- **Herramienta**: `blog_autopublish.py recut` rehace los publicados y programados con simulación, copia y vuelta atrás. No ejecutada en producción.
+- **Dependencia nueva**: `numpy==2.4.6` (hay que reconstruir la imagen). Los modelos pasan al volumen (`U2NET_HOME`).
+- **Pendiente**: desplegar y rehacer los recortes (TD-77).
+
 ## 2026-12-22 · Publicador del blog: la IA caída ya no crea borradores ni enlaza accesorios (PR #178 y #183, desplegado)
 
 - **Causa**: OpenAI apagó `gpt-5-nano` el 2026-12-11 (`HTTP 404 model_not_found`). La cola estaba programada hasta el 21-dic, así que
@@ -17,6 +34,8 @@
 - **Accesorios** (PR #183): una fuente «compatible con WORX M700» y un estuche «para Razer …» se tomaban por el producto. Ya no
   pasan como coincidencia exacta ni como sustitutos; en los artículos cuyo tema es un accesorio no se descartan. Medido con 269
   productos de la cola: en los originales solo se descartan accesorios; en los sustitutos, 4 de los 17 descartados eran localizadores buenos.
+- **Libros** (sin desplegar): para «DWARF 3» ganaba una guía de usuario al telescopio. La búsqueda descarta lo que Amazon clasifica
+  como libro, audiolibro, música, película, software o tarjeta regalo.
 - **CI**: vite 7.3.8 por un aviso crítico (#181) y excepción autorizada de un aviso de Pillow sin corrección (#182, TD-76).
 - **Desplegado** el 2026-12-22, con el CI completo en verde y sin migraciones (Alembic sigue en `20261210120000`):
   - 17:19 (hora de Madrid), `5d0cf40` (#180), y 18:23, `b66d172` (#184). Share del NAS por fast-forward y `docker restart buenchollo-api
