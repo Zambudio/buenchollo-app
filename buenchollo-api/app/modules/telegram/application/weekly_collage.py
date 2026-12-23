@@ -49,7 +49,6 @@ class CollageItem:
     price: str
     discount: int | None
     title: str = ""
-    recommended: bool = False  # el descuento es sobre el PVP recomendado
 
 
 _FONT_PATH = Path(__file__).resolve().parents[3] / "assets" / "fonts" / "SpaceGrotesk-latin.woff2"
@@ -158,8 +157,6 @@ def build_collage(items: list[CollageItem], title: str, subtitle: str) -> bytes:
             size -= 2
             price_font = _font(size)
         chip = f"-{item.discount} %" if item.discount else ""
-        if chip and item.recommended:
-            chip += " sobre PVP"
         chip_h, chip_size = 42, 30
         block_h = size + (8 + chip_h if chip else 0)
         center_x = x + tile_w / 2

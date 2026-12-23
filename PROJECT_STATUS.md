@@ -25,6 +25,12 @@
   (recrear API y scheduler, y su migración). Esta no añade migración, sin dependencias, sin cambios de `.env` y sin reconstruir nada, tampoco la pasarela de WhatsApp.
 - **Vuelta atrás**: volver al commit anterior y los mismos reinicios.
 
+## 2026-12-23 · El porcentaje de descuento va solo, sin «sobre PVP» (en PR, sin desplegar)
+
+- Lo pidió el dueño: el añadido hacía menos legible la insignia de las automáticas. Ahora es idéntica a la de las manuales.
+- Quitado también del resumen y la imagen semanales, «Top de la semana» de la web, el título para buscadores y el RSS.
+- Siguen igual «PVP recomendado» en el precio tachado, «X € menos que el PVP» y el descarte de inflados. Sin migración ni ajustes.
+
 ## 2026-12-23 · Publicación automática: no van seguidos dos del mismo tipo (en PR, sin desplegar)
 
 - **Por qué**: podía salir una automática de auriculares justo antes de una manual de auriculares de otra marca. Solo se miraba hacia atrás, y
