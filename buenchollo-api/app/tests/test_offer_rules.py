@@ -95,8 +95,8 @@ def test_expired_por_subida_solo_se_reactiva_al_volver_a_su_precio():
 
 def test_expired_por_no_rebajado_se_reactiva_si_vuelve_el_descuento():
     state = _state("expired", offer="80", reason="no_longer_deal")
-    assert decide(state, _obs("85", discount=5), CFG) == ("reactivate", None)
-    assert decide(state, _obs("85", discount=4), CFG) == ("none", None)
+    assert decide(state, _obs("85", discount=10), CFG) == ("reactivate", None)
+    assert decide(state, _obs("85", discount=9), CFG) == ("none", None)
     assert decide(state, _obs("85"), CFG) == ("none", None)
     # Fuera de la tolerancia (80 × 1,10 = 88) no vale ni con descuento alto
     assert decide(state, _obs("88.01", discount=30), CFG) == ("none", None)
@@ -131,18 +131,15 @@ def test_draft_y_scheduled_nunca_cambian(status):
 
 
 def test_rules_config_from_valores_por_defecto():
-    assert rules_config_from({}) == RulesConfig(Decimal("10"), 5)
+    assert rules_config_from({}) == RulesConfig(Decimal("10"))
 
 
 @pytest.mark.parametrize(
     "config, expected",
     [
-        ({"price_tolerance_percent": 150}, RulesConfig(Decimal("10"), 5)),
-        ({"price_tolerance_percent": "abc"}, RulesConfig(Decimal("10"), 5)),
-        ({"price_tolerance_percent": 5}, RulesConfig(Decimal("5"), 5)),
-        ({"min_discount_percent": -1}, RulesConfig(Decimal("10"), 5)),
-        ({"min_discount_percent": "x"}, RulesConfig(Decimal("10"), 5)),
-        ({"min_discount_percent": 15}, RulesConfig(Decimal("10"), 15)),
+        ({"price_tolerance_percent": 150}, RulesConfig(Decimal("10"))),
+        ({"price_tolerance_percent": "abc"}, RulesConfig(Decimal("10"))),
+        ({"price_tolerance_percent": 5}, RulesConfig(Decimal("5"))),
     ],
 )
 def test_rules_config_from_valores_invalidos(config, expected):
@@ -202,3 +199,22 @@ def test_bajada_se_mide_contra_el_ultimo_aviso_sin_mover_el_precio_de_oferta():
     assert decide(notified_at_90, _obs("100"), CFG) == ("keep", None)
     assert decide(notified_at_90, _obs("88"), CFG) == ("keep", None)  # < 5 % bajo el último aviso
     assert decide(notified_at_90, _obs("85.50"), CFG) == ("drop", "price_drop")
+
+
+@pytest.mark.parametrize("reason", ["price_increase", "no_longer_deal", "out_of_stock", "not_found"])
+@pytest.mark.parametrize("price, reference, previous, discount, back", [
+    ("90.50", "100", None, 10, True),  # 9,5 %: se enseña 10 %
+    ("90.60", "100", None, 9, False),
+    ("95", "100", None, 5, False),  # con el mínimo de antes (5 %) volvía
+    ("95", None, "100", None, False),  # la tienda no dice nada: cuenta el precio anterior de la ficha
+    ("95", "120", "100", 21, True),  # la tienda da otro precio anterior, y es el que se enseñaría
+    ("95", None, None, 9, False),
+])
+def test_solo_vuelve_a_la_web_desde_el_minimo(reason, price, reference, previous, discount, back):
+    state = _state("expired", offer=price, previous=previous, reason=reason)
+    expected = ("reactivate", None) if back else ("none", None)
+    assert decide(state, _obs(price, reference=reference, discount=discount), CFG) == expected
+
+
+def test_una_oferta_activa_no_termina_por_no_llegar_al_minimo():
+    assert decide(_state(offer="95", previous="100"), _obs("95", reference="100", discount=5), CFG) == ("keep", None)

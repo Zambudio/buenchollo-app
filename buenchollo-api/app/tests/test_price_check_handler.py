@@ -15,7 +15,7 @@ from app.modules.products.infrastructure.amazon_client import MAX_ITEMS_PER_REQU
 from app.modules.scheduled_tasks.application.price_check_handler import ListingCheck, PriceCheckHandler
 
 NOW = datetime(2026, 11, 5, 4, 0, tzinfo=timezone.utc)
-CONFIG = {"price_tolerance_percent": 10, "min_discount_percent": 5, "purge_after_days": 30}
+CONFIG = {"price_tolerance_percent": 10, "purge_after_days": 30}
 
 
 def _listing(**overrides):

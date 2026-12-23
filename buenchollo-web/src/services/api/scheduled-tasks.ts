@@ -20,7 +20,6 @@ export interface ScheduledTaskConfig {
   run_hour: number;
   config: {
     price_tolerance_percent?: number;
-    min_discount_percent?: number;
     purge_after_days?: number;
     price_drop_percent?: number;
     [key: string]: unknown;

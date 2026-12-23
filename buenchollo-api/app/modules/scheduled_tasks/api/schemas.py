@@ -16,7 +16,6 @@ _Transition = Literal[
 # Rangos admitidos para las claves conocidas de la config de price_check.
 _CONFIG_RANGES = {
     "price_tolerance_percent": (0, 100),
-    "min_discount_percent": (0, 90),
     "purge_after_days": (7, 365),
     "price_drop_percent": (1, 90),
 }

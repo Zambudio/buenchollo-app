@@ -1,5 +1,5 @@
 """El porcentaje de descuento que ve la gente, y el mínimo para publicar un chollo manual
-(regla del dueño, 2026-12-23). Los automáticos tienen el suyo, más alto."""
+o para que la revisión diaria lo devuelva a la web (regla del dueño, 2026-12-23). Los automáticos tienen el suyo, más alto."""
 
 from decimal import ROUND_HALF_UP, Decimal
 

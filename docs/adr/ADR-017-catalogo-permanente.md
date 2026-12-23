@@ -33,6 +33,9 @@ permanente y multitienda, con la sección de chollos y Telegram como capa rápid
    rebajado → si la tienda vuelve a marcar descuento ≥ `min_discount_percent` dentro de la
    tolerancia. Nunca se reactiva algo que la misma revisión terminaría. El descuento que
    informa Amazon es frente a su propia referencia y, por sí solo, no prueba una bajada.
+   *Cambiado el 2026-12-23:* `min_discount_percent` ya no existe. Ninguna oferta vuelve a la
+   web por debajo del 10 % (`MIN_DISCOUNT`, `app/core/discount.py`), el mismo mínimo que al
+   publicar a mano, sea cual sea el motivo de fin.
 4. **Aviso al canal Admin** (nunca al oficial) tras el commit de cada ejecución, como mucho
    uno por deal cada 7 días salvo que el precio baje más; las alertas de usuario se
    disparan con el mismo antispam. La web reactiva sin aprobación. *Ampliado el

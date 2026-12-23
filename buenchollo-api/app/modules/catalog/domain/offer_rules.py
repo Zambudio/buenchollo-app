@@ -7,8 +7,12 @@ terminó (para no alternar terminar/reactivar cada día):
 
 - subió de precio → solo si vuelve a su precio de oferta (`offer_price`);
 - agotado / retirado → si vuelve con stock dentro de la tolerancia;
-- dejó de estar rebajado → si la tienda vuelve a marcar descuento ≥
-  `min_discount_percent` y el precio está dentro de la tolerancia.
+- dejó de estar rebajado → si la tienda vuelve a marcar descuento y el precio
+  está dentro de la tolerancia.
+
+En todos los casos, el descuento que enseñaría la web tiene que llegar a
+`MIN_DISCOUNT`, el mismo mínimo que al publicar a mano. Una oferta que ya está
+activa no termina por no llegar.
 
 El descuento que informa la tienda es frente a SU precio de referencia: por sí
 solo no prueba que el precio haya vuelto a bajar (datos reales: un producto
@@ -20,12 +24,12 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Literal
 
+from app.core.discount import MIN_DISCOUNT, shown_discount
 from app.modules.catalog.domain.models import AVAILABLE, NOT_FOUND, UNAVAILABLE
 
 Decision = Literal["keep", "end", "reactivate", "drop", "none"]
 
 DEFAULT_TOLERANCE_PERCENT = Decimal("10")
-DEFAULT_MIN_DISCOUNT_PERCENT = 5
 # Bajada mínima, frente al precio de la oferta, para avisar al canal Admin.
 DEFAULT_PRICE_DROP_PERCENT = 5
 
@@ -65,7 +69,6 @@ class OfferState:
 @dataclass(frozen=True)
 class RulesConfig:
     tolerance_percent: Decimal = DEFAULT_TOLERANCE_PERCENT
-    min_discount_percent: int = DEFAULT_MIN_DISCOUNT_PERCENT
     price_drop_percent: int = DEFAULT_PRICE_DROP_PERCENT
 
 
@@ -77,18 +80,12 @@ def rules_config_from(config: dict) -> RulesConfig:
     except (InvalidOperation, ValueError):
         tolerance = DEFAULT_TOLERANCE_PERCENT
     try:
-        min_discount = int(config.get("min_discount_percent", DEFAULT_MIN_DISCOUNT_PERCENT))
-        if not 0 <= min_discount <= 100:
-            min_discount = DEFAULT_MIN_DISCOUNT_PERCENT
-    except (TypeError, ValueError):
-        min_discount = DEFAULT_MIN_DISCOUNT_PERCENT
-    try:
         price_drop = int(config.get("price_drop_percent", DEFAULT_PRICE_DROP_PERCENT))
         if not 1 <= price_drop <= 90:
             price_drop = DEFAULT_PRICE_DROP_PERCENT
     except (TypeError, ValueError):
         price_drop = DEFAULT_PRICE_DROP_PERCENT
-    return RulesConfig(tolerance, min_discount, price_drop)
+    return RulesConfig(tolerance, price_drop)
 
 
 def availability_of(obs: Observation) -> str:
@@ -149,7 +146,12 @@ def _dropped(state: OfferState, obs: Observation, cfg: RulesConfig) -> bool:
 def _is_deal_again(state: OfferState, obs: Observation, cfg: RulesConfig) -> bool:
     if not (obs.found and obs.in_stock) or obs.price is None:
         return False
-    discounted = obs.discount_percentage is not None and obs.discount_percentage >= cfg.min_discount_percent
+    # El precio anterior que quedaría en la ficha; sin ninguno, vale lo que diga la tienda.
+    previous = obs.reference_price or state.previous_price
+    discount = shown_discount(obs.price, previous) if previous else obs.discount_percentage
+    if discount is not None and discount < MIN_DISCOUNT:
+        return False
+    discounted = obs.discount_percentage is not None
     if state.offer_price is None:
         return discounted
     if _end_reason(state, obs, cfg) is not None:

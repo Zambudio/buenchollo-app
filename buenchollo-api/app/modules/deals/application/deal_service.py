@@ -1,5 +1,7 @@
 import logging
 from datetime import datetime, timezone
+
+from app.core.discount import MIN_DISCOUNT, ensure_discount, shown_discount
 from app.modules.affiliates.domain.links import InvalidLinkError, canonicalize
 from app.modules.deals.domain.exceptions import DuplicateDealError
 from app.modules.deals.domain.models import Deal
@@ -16,6 +18,10 @@ logger = logging.getLogger(__name__)
 # no se arrastran los de la oferta anterior (p. ej. un expires_at ya pasado lo
 # volvería a caducar en minutos) salvo que el alta los traiga.
 _OFFER_FIELDS = ("expires_at", "scheduled_for", "coupon_code", "previous_price", "discount_percentage", "savings_amount")
+
+
+# Está en la web, o saldrá sola a su hora.
+_PUBLIC_STATUSES = ("active", "scheduled")
 
 
 _GUARD_FIELDS = (
@@ -99,6 +105,11 @@ class DealService:
                     existing_title=existing.title,
                 )
 
+        # Los automáticos tienen su propio mínimo, más alto.
+        if deal_data.get("status", "active") in _PUBLIC_STATUSES and not is_automatic_reference(
+            deal_data.get("price_reference_type")
+        ):
+            ensure_discount(deal_data.get("current_price"), deal_data.get("previous_price"))
         if self.publication_guard is not None:
             await self.publication_guard.ensure_publishable(deal_data)
 
@@ -166,6 +177,19 @@ class DealService:
         if is_automatic_reference(getattr(deal, "price_reference_type", None)):
             deal.price_reference_type = None
 
+    @staticmethod
+    def _ensure_min_discount(deal: Deal, changes: dict) -> None:
+        """Al publicar un chollo o cambiarle el precio. Uno que ya estaba en la web por
+        debajo del mínimo se puede seguir editando: no se retira por esta regla."""
+        if changes.get("status", deal.status) not in _PUBLIC_STATUSES:
+            return
+        if deal.status == "active" and deal.previous_price:
+            if shown_discount(deal.current_price, deal.previous_price) < MIN_DISCOUNT:
+                return
+        ensure_discount(
+            changes.get("current_price", deal.current_price), changes.get("previous_price", deal.previous_price)
+        )
+
     async def update_deal(self, deal_id: str, update_data: dict) -> Deal | None:
         deal = await self.repo.get_by_id(deal_id)
         if not deal:
@@ -178,6 +202,7 @@ class DealService:
             await self._check_external_id_unique(
                 update_data["external_id"], exclude_id=deal_id
             )
+        self._ensure_min_discount(deal, update_data)
         if self.publication_guard is not None:
             merged = {column: getattr(deal, column) for column in _GUARD_FIELDS}
             merged.update({k: v for k, v in update_data.items() if k in _GUARD_FIELDS})
