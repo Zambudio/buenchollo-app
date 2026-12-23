@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 
 import { expect, test, type Page } from "@playwright/test";
+import { seedSession } from "./support/session";
 
 const localEnv = existsSync(".env") ? readFileSync(".env", "utf8") : "";
 const supabaseUrl =
@@ -163,13 +164,7 @@ async function setup(page: Page) {
     }),
   );
   await page.goto("/");
-  await page.evaluate(
-    async ({ token }) => {
-      const { supabase } = await import("/src/integrations/supabase/client.ts");
-      await supabase.auth.setSession({ access_token: token, refresh_token: "test-refresh-token" });
-    },
-    { token: accessToken },
-  );
+  await seedSession(page, supabaseUrl, accessToken);
   return calls;
 }
 

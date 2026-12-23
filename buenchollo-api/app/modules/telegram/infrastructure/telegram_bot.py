@@ -121,6 +121,13 @@ class TelegramBot:
         # si no tiene sentido reintentar.
         self.last_retry_after: float | None = None
 
+    def record_delivery(self, message_id: int | None, *, unknown: bool = False) -> None:
+        """Deja el resultado de un envío hecho por otra vía (el mensajero) donde lo
+        busca quien publica: registro, avisos y demás redes no notan la diferencia."""
+        self._reset_result()
+        self.last_message_id = message_id
+        self.last_delivery_unknown = unknown
+
     def _post(self, method: str, what: str, **request) -> bool:
         """Una sola petición de envío: deja en `last_*` si salió, si se rechazó
         o si no se sabe."""

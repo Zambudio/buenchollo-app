@@ -12,10 +12,10 @@ from app.core.config import Settings
 from app.modules.deals.application.scheduler import build_deals_scheduler
 
 
-def test_builder_registra_los_dieciseis_jobs_sin_arrancar():
+def test_builder_registra_los_jobs_sin_arrancar():
     scheduler, cleaner = build_deals_scheduler(Settings())
     jobs = scheduler.get_jobs()
-    assert len(jobs) == 16
+    assert len(jobs) == 18
     names = {job.func.__name__ for job in jobs}
     assert names == {
         "mark_expired_deals",
@@ -29,6 +29,8 @@ def test_builder_registra_los_dieciseis_jobs_sin_arrancar():
         "run_instagram_queue",
         "run_whatsapp_queue",
         "run_facebook_queue",
+        "run_doubt_check",
+        "run_relay_watch",
         "run_category_cover_refresh",
         "run_blog_autopublisher",
         "run_autopilot_prepare",

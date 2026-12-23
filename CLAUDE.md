@@ -59,7 +59,7 @@ app/
     ├── catalog/           # catálogo permanente: products + product_listings, reglas de oferta, aviso de reactivación (ADR-017), histórico de precios (ADR-020)
     ├── submissions/       # propuestas de chollos de usuarios: check-link, imágenes (Pillow→WebP), moderación admin
     ├── affiliates/        # canonicalización/reescritores de URL + Awin/Tradedoubler: registro de programas, feeds, importación al editor y reglas de publicación (ADR-019)
-    ├── telegram/          # publicación al canal, formato emoji premium, hashtags IA
+    ├── telegram/          # publicación al canal, formato emoji premium, hashtags IA; canal principal con el mensajero o el bot (ADR-031)
     ├── instagram/         # publicación en el feed (cola + job del scheduler), token renovado solo (ADR-022)
     ├── whatsapp/          # publicación en el Canal de WhatsApp vía whatsapp-gateway (cola con ritmo + job, ADR-024)
     ├── facebook/          # publicación en la página de Facebook (cola + job del scheduler, token de página, ADR-025)
@@ -203,7 +203,7 @@ Cuando una tienda de **Awin o Tradedoubler** apruebe la solicitud de afiliación
 - **Awin / Tradedoubler**: Coolmod (Awin) activo con autocompletado con IA al importar; el aviso del post lo decide el servidor y el aviso genérico se retiró (migración `20261122120000`). Activar otra tienda: [`docs/guides/AFFILIATE-ACTIVATION-RUNBOOK.md`](docs/guides/AFFILIATE-ACTIVATION-RUNBOOK.md).
 - **Publicador del blog** (#178 y #183, desplegados el 2026-12-22): `gpt-6-luna`; si OpenAI está caída para la pasada sin crear borradores y avisa; los accesorios no se toman por el producto. Comandos `requeue` y `restore` en la guía. Desde el 2026-12-23 (#187 y #189) comprueba que el recorte no pierde producto, descarta libros y para la pasada si falla el quitafondos (`buenchollo-rembg`, un proceso por máscara, tope de 1000 MB); `recut` rehace fotos ya publicadas.
 - **Publicación automática de chollos** (#188 y #200, desplegadas el 2026-12-23; en modo **prueba**): se maneja en `/admin/automatico`; guía [`docs/guides/PUBLICACION-AUTOMATICA.md`](docs/guides/PUBLICACION-AUTOMATICA.md).
-- **Operación** (#175 y #176, desplegados el 2026-12-10 y el 2026-12-13): logs `json-file` y cola de logs que no bloquea, vigilante de programaciones atrasadas en la API (`TELEGRAM_OPS_CHAT_ID` sin configurar en producción a 2026-12-13: avisa solo en el log), copia de la BD cada 3 días y colas de redes cada 5 min (ADR-028). Alembic `20261223150000` en `main` y en producción.
+- **Operación** (#175 y #176, desplegados el 2026-12-10 y el 2026-12-13): logs `json-file` y cola de logs que no bloquea, vigilante de programaciones atrasadas en la API (`TELEGRAM_OPS_CHAT_ID` sin configurar en producción a 2026-12-13: avisa solo en el log), copia de la BD cada 3 días y colas de redes cada 5 min (ADR-028). Cabeza de Alembic en `main`: `20261223180000` (#204).
 - **Deuda técnica**: registro vivo y completo en [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md). Lo más urgente: rotar el token del Cloudflare Tunnel (TD-21) y que el NAS ejecute la copia de trabajo del share (TD-31: mantenerla en `main`).
 
 ---

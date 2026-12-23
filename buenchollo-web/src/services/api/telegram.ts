@@ -1,5 +1,5 @@
 import type { AiProvider } from "@/lib/ai-providers";
-import { apiClient } from "./client";
+import { ApiError, apiClient } from "./client";
 
 export interface TelegramChannel {
   id: string;
@@ -52,6 +52,10 @@ export interface TelegramNotifyRequest {
   whatsapp_text?: string | null;
   /** Tarjeta de oferta (imagen): tienda; con `current_price` y `previous_price`. */
   store_name?: string | null;
+  /** La misma en un doble clic o un reintento: el canal principal no la publica dos veces. */
+  publication_key?: string;
+  /** Publicar otra vez, a propósito, algo que acaba de salir. */
+  confirm_repeat?: boolean;
   // Flujo rápido (checkbox al guardar)
   title?: string;
   current_price?: number;
@@ -78,6 +82,23 @@ export interface TelegramPublication {
   repriced_text?: string | null;
 }
 
+/** Publicación que no salió o que no se sabe si salió. */
+export interface TelegramDoubt {
+  key: string;
+  title: string;
+  source: "panel" | "scheduled" | "auto";
+  state: "dudoso" | "no_salio" | "sin_confirmar";
+  created_at: string;
+}
+
+/** La API espera a que Telegram confirme; Cloudflare corta a los 100 s. */
+const NOTIFY_TIMEOUT_MS = 100_000;
+
+/** El chollo acaba de salir (o puede que haya salido): solo se repite si se confirma. */
+export function isAlreadyPublished(error: unknown): boolean {
+  return error instanceof ApiError && error.data?.code === "ALREADY_PUBLISHED";
+}
+
 export const telegramApi = {
   listPublications(dealId: string): Promise<TelegramPublication[]> {
     return apiClient.get<TelegramPublication[]>(
@@ -93,6 +114,14 @@ export const telegramApi = {
   async latestPublication(dealId: string): Promise<TelegramPublication | null> {
     const items = await this.listPublications(dealId);
     return items[0] ?? null;
+  },
+
+  listDoubts(): Promise<TelegramDoubt[]> {
+    return apiClient.get<TelegramDoubt[]>("/telegram/doubts");
+  },
+
+  reviewDoubt(key: string): Promise<void> {
+    return apiClient.post<void>(`/telegram/doubts/${encodeURIComponent(key)}/reviewed`, {});
   },
 
   getChannels(): Promise<TelegramChannel[]> {
@@ -127,6 +156,8 @@ export const telegramApi = {
    * `whatsapp_sent`: la copia «versión WhatsApp» llegó al canal Admin.
    */
   notify(data: TelegramNotifyRequest): Promise<TelegramNotifyResponse> {
-    return apiClient.post<TelegramNotifyResponse>("/telegram/notify", data);
+    return apiClient.post<TelegramNotifyResponse>("/telegram/notify", data, {
+      signal: AbortSignal.timeout(NOTIFY_TIMEOUT_MS),
+    });
   },
 };
