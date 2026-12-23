@@ -159,6 +159,8 @@
   - Con unas 8 publicaciones a la vez, las últimas llamarían juntas a Amazon, porque el turno espera 5 s como mucho
     (`amazon_pace.py`).
   - Dos IP pueden gastar las 150 búsquedas del día (el límite por IP es por proceso). Las publicaciones no lo notan.
+  - En la primera visita desde el móvil, el aviso de cookies tapa el botón hasta que se cierra o se baja la página.
+  - Coolmod puede salir «Agotado» y tener ya existencias, o al revés: el dato es el del catálogo del día.
 
 ## 🟢 Baja — publicación automática y envíos a Telegram (2026-12-23)
 
