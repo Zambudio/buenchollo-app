@@ -42,6 +42,7 @@ from app.modules.products.application.preview_product_from_url import ProductPro
 from app.modules.products.domain.entities import ProductPreview
 from app.modules.scheduled_deals.api.schemas import ScheduledDealResponse
 from app.modules.scheduled_deals.application.auto_release import AutoScheduleCoordinator
+from app.modules.scheduled_deals.application import publication_worker
 from app.modules.scheduled_deals.application.publication_worker import UNCONFIRMED, ScheduledPublicationWorker
 from app.modules.scheduled_deals.application.schedule_service import ScheduleService
 from app.modules.scheduled_deals.domain.exceptions import ScheduledDealBeingSent
@@ -894,7 +895,10 @@ async def test_caida_antes_de_enviar_no_pierde_ni_repite(world):
     assert len(world.bot.to(MAIN)) == 1
 
 
-async def test_dos_workers_a_la_vez_publican_una_vez(world):
+async def test_dos_workers_a_la_vez_publican_una_vez(world, monkeypatch):
+    # La reserva guarda la hora real y el reloj de la prueba va por mañana: sin esto, el segundo
+    # worker la tomaría por un envío a medias de hace horas y la cerraría durante el envío.
+    monkeypatch.setattr(publication_worker, "UNCONFIRMED_AFTER", timedelta(days=3))
     await world.mode("live")
     await world.seed_queue(offer(1))
     await world.tick()
