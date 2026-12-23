@@ -54,7 +54,15 @@ sin navegador. Solo publica en el Canal: no lee ni contesta chats.
    | 503 | WhatsApp sin vincular | Sin intento; aviso como mucho cada 6 h |
    | 504 | Enviado, pero sin acuse en 20 s | Se da por publicada y se avisa para revisar el Canal (sin duplicados) |
    | 401 / 403 | Token distinto entre API y pasarela | Sin intento; aviso de configuración |
-   | sin respuesta tras enviar | Igual que 504 (la API espera hasta 120 s, más que la subida y el acuse juntos) | |
+   | sin respuesta tras enviar | Conexión cortada, respuesta a medias o más de 120 s de espera (más que la subida y el acuse juntos) | Igual que 504 |
+   | no se pudo conectar | La petición no llegó a salir | Sin intento; se repite en el siguiente paso, con aviso como mucho cada 6 h |
+
+   La pasarela no reconoce peticiones repetidas: un registro en memoria se perdería justo cuando se cae, que es cuando haría falta. Por eso
+   ante la duda no se repite.
+
+   Si salió pero la base de datos no pudo guardarlo, no se repite: se avisa y, pasados 10 min, se da por publicada. Si la pasarela contestó
+   que no, o la base de datos falló antes de llamarla, se vuelve a intentar: consta que no salió. Eso se recuerda en memoria; si el
+   scheduler se reinicia justo entonces, se da por publicada «sin confirmar» y se avisa. La que lleva más de una hora sin poder cerrarse pasa al final de la cola.
 4. El Canal (`WHATSAPP_CHANNEL`, JID o enlace) y el rol de la cuenta (propietaria o administradora) se comprueban al
    empezar y cada 6 h. Si no se encuentra o la cuenta no lo administra: no publica, no gasta intentos y avisa.
 

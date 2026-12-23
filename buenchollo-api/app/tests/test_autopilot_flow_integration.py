@@ -935,6 +935,36 @@ async def test_si_ya_habia_salido_por_otro_lado_no_es_un_error(world, monkeypatc
     assert world.bot.posts == world.bot.notices == world.published == [] and await world.count(TelegramRelay) == 0
 
 
+async def test_rechazada_por_telegram_sin_poder_guardarlo_no_acaba_como_publicada(world):
+    """Falla Telegram y, al anotarlo, también la BD: consta que no salió."""
+    await world.mode("live")
+    await world.seed_queue(offer(1))
+    await world.tick()
+    await world.next_step()
+    world.bot.ok = False
+    async with world.session() as s:
+        await s.execute(text(
+            "CREATE FUNCTION it_rechaza() RETURNS trigger LANGUAGE plpgsql AS "
+            "$$ BEGIN RAISE EXCEPTION 'it_fallo_simulado'; END $$"
+        ))
+        await s.execute(text(
+            "CREATE TRIGGER it_rechaza BEFORE UPDATE OR DELETE ON scheduled_deals FOR EACH ROW "
+            "WHEN (OLD.claimed_at IS NOT NULL) EXECUTE FUNCTION it_rechaza()"
+        ))
+        await s.commit()
+    await world.publish()
+    [row] = await world.rows(ScheduledDeal)
+    assert row.status == ScheduledDealStatus.SCHEDULED and row.claimed_at is not None
+    async with world.session() as s:
+        await s.execute(text("DROP TRIGGER it_rechaza ON scheduled_deals"))
+        await s.commit()
+
+    world.now += timedelta(minutes=15)
+    await world.publish()
+    assert await world.count(ScheduledDeal) == 0 and await world.count(Deal) == 0
+    assert world.bot.posts == [] and world.published == []
+
+
 async def test_caida_antes_de_enviar_no_pierde_ni_repite(world):
     await world.mode("live")
     await world.seed_queue(offer(1))

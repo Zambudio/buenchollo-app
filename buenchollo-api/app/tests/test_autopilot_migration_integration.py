@@ -140,8 +140,9 @@ async def test_si_la_tabla_esta_ocupada_falla_pronto_y_limpia(conn):
             await other.execute(text("SELECT 1 FROM scheduled_deals LIMIT 1"))  # transacción abierta
             savepoint = await conn.begin_nested()
             started = time.monotonic()
-            with pytest.raises(DBAPIError, match="lock timeout"):
+            with pytest.raises(DBAPIError) as failure:
                 await conn.run_sync(_apply, "downgrade")
+            assert failure.value.orig.sqlstate == "55P03"  # lock_not_available, en cualquier idioma
             assert time.monotonic() - started < 10
             await savepoint.rollback()
         # Se repite cuando queda libre.

@@ -3,6 +3,7 @@
 Dos reglas en todas las combinaciones: nunca más de un mensaje sin que el dueño lo pida
 expresamente, y nunca cero sin aviso."""
 
+from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import timedelta
 from itertools import product
 from types import SimpleNamespace
@@ -21,6 +22,7 @@ from app.modules.telegram.application.doubts import DoubtResolver
 from app.modules.telegram.application.main_channel import MainChannelPublisher
 from app.modules.telegram.domain.exceptions import (
     TelegramAlreadyPublished, TelegramPublicationConflict, TelegramPublicationInProgress, TelegramSendFailed,
+    TelegramUnresolvedDoubt,
 )
 from app.modules.telegram.domain.models import TelegramRelay
 from app.modules.telegram.infrastructure.doubt_repository import TelegramDoubtRepository
@@ -251,6 +253,130 @@ async def test_ni_dos_mensajes_ni_ninguno_en_silencio(scene, origin, via):
             assert scene.bot.notices or TelegramSendFailed in told or back_in_queue, case
         if cut[1] == HIDDEN:
             assert scene.bot.notices, case
+
+
+@asynccontextmanager
+async def rejecting(scene, *faults):
+    """La BD rechaza, dentro del bloque, los cambios `(operaciones, tabla, condición)`."""
+    async with scene.world.session() as s:
+        await s.execute(text(
+            "CREATE OR REPLACE FUNCTION it_rechaza() RETURNS trigger LANGUAGE plpgsql AS "
+            "$$ BEGIN RAISE EXCEPTION 'it_fallo_simulado'; END $$"
+        ))
+        for operations, table, condition in faults:
+            await s.execute(text(
+                f"CREATE TRIGGER it_rechaza BEFORE {operations} ON {table} FOR EACH ROW WHEN ({condition}) "
+                "EXECUTE FUNCTION it_rechaza()"
+            ))
+        await s.commit()
+    try:
+        yield
+    finally:
+        async with scene.world.session() as s:
+            for _, table, _ in faults:
+                await s.execute(text(f"DROP TRIGGER it_rechaza ON {table}"))
+            await s.commit()
+
+
+_CLOSING = ("UPDATE OR DELETE", "scheduled_deals", "OLD.claimed_at IS NOT NULL")
+_RELAY_MOVES = ("UPDATE", "telegram_relays", "true")
+DB_FAULTS = {
+    "al reservar": [("UPDATE", "scheduled_deals", "OLD.claimed_at IS NULL AND NEW.claimed_at IS NOT NULL")],
+    "al guardar el resultado": [("UPDATE", "scheduled_deals", "NEW.status = 'publicado' AND NEW.cancellation_reason IS NULL")],
+    "al guardar y al cerrar": [_CLOSING],
+    "al abrir el encargo": [("INSERT", "telegram_relays", "true")],
+    "al cerrar el encargo": [_RELAY_MOVES],
+    "en las dos tablas": [_CLOSING, _RELAY_MOVES],
+}
+
+
+@pytest.mark.parametrize("fault", DB_FAULTS)
+@pytest.mark.parametrize("via", CUTS)
+@pytest.mark.parametrize("origin", ["programada", "automática"])
+async def test_un_fallo_de_la_bd_ni_repite_ni_da_por_enviado(scene, origin, via, fault):
+    """Cada forma de acabar un envío, con cada escritura que puede fallar a la vez."""
+    for cut, (restart, down_for) in product(CUTS[via], ((False, 1), (True, 3))):
+        case = f"{cut}, reinicio={restart}, pasos sin BD={down_for}"
+        await scene.reset()
+        publication_worker._outcomes.clear()
+        scene.service.up = via == "mensajero"
+        (scene.service if via == "mensajero" else scene.bot).cut = None if cut[0] == "bien" else cut
+        async with AsyncExitStack() as down:
+            await down.enter_async_context(rejecting(scene, *DB_FAULTS[fault]))
+            await scene.start(origin)
+            if restart:  # del scheduler: se olvida cómo acabó
+                publication_worker._outcomes.clear()
+            for _ in range(down_for - 1):
+                scene.world.now += timedelta(minutes=5)  # solo el reloj: la BD no deja tocar los envíos
+                await scene.work()
+        scene.service.reachable = True
+        for _ in range(6):
+            await scene.pass_time(5)
+            await scene.check()
+            await scene.work()
+
+        assert scene.messages <= 1, case
+        assert {state for _, state in await scene.relays()} <= {"enviado", "fallido", "no_salio", "sin_confirmar"}, case
+        for row in await scene.world.rows(ScheduledDeal):
+            assert row.status != ScheduledDealStatus.SCHEDULED, case
+            if row.origin == "manual" and row.status == ScheduledDealStatus.PUBLISHED:
+                assert scene.messages == 1, case
+        if scene.messages == 0:
+            back_in_queue = [c.status for c in await scene.world.rows(AutopilotCandidate)] == ["ready"]
+            assert scene.bot.notices or back_in_queue, case
+        if cut[1] == HIDDEN and scene.messages:
+            assert scene.bot.notices, case
+
+
+_CHECKING = ("UPDATE", "scheduled_deals", f"NEW.cancellation_reason = '{publication_worker.CHECKING}'")
+
+
+@pytest.mark.parametrize("fault", [_CLOSING, _CHECKING], ids=["ni cerrarla", "solo el resultado"])
+@pytest.mark.parametrize("via", CUTS)
+async def test_una_en_duda_que_no_se_guarda_sigue_en_duda(scene, via, fault):
+    """Ni publicada ni en error hasta que se sepa, y entonces lo que haya pasado."""
+    async with rejecting(scene, fault):
+        await doubt(scene, "programada", via, SEEN)
+    [row] = await scene.world.rows(ScheduledDeal)
+    # Lo que envía el bot no se puede buscar: si la BD deja, se cierra ya como «no consta».
+    closed = via == "bot" and fault is _CHECKING
+    assert row.status == (ScheduledDealStatus.ERROR if closed else ScheduledDealStatus.SCHEDULED)
+    assert row.claimed_at is not None and row.id not in publication_worker._outcomes
+    for _ in range(3):
+        await scene.pass_time(5)
+        await scene.check()
+        await scene.work()
+    [row] = await scene.world.rows(ScheduledDeal)
+    # El bot no puede leer el canal: lo suyo no llega a saberse y lo mira el dueño.
+    known = via == "mensajero"
+    assert row.status == (ScheduledDealStatus.PUBLISHED if known else ScheduledDealStatus.ERROR)
+    assert scene.messages == 1 and bool(scene.bot.notices) != known
+
+
+@pytest.mark.parametrize("conflict, status", [
+    (TelegramAlreadyPublished, ScheduledDealStatus.PUBLISHED),
+    (TelegramUnresolvedDoubt, ScheduledDealStatus.ERROR),
+    (TelegramPublicationInProgress, ScheduledDealStatus.PUBLISHED),  # libre el turno, sale ella
+])
+async def test_un_choque_que_no_se_guarda_se_cierra_como_choque(scene, monkeypatch, conflict, status):
+    await scene.schedule()
+    publish = MainChannelPublisher.publish
+
+    async def clash(*args, **kwargs):
+        raise conflict()
+
+    monkeypatch.setattr(MainChannelPublisher, "publish", clash)
+    async with rejecting(scene, _CLOSING):
+        await scene.work()
+        [row] = await scene.world.rows(ScheduledDeal)
+        assert row.status == ScheduledDealStatus.SCHEDULED and row.claimed_at is not None
+    monkeypatch.setattr(MainChannelPublisher, "publish", publish)
+    for _ in range(4):
+        await scene.pass_time(5)
+        await scene.work()
+    [row] = await scene.world.rows(ScheduledDeal)
+    assert row.status == status
+    assert scene.messages == (conflict is TelegramPublicationInProgress)
 
 
 async def doubt(scene, origin, via, arrived=LOST):

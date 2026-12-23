@@ -3,6 +3,28 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Un fallo de la base de datos ya no descoloca a los programadores (PR #217, sin desplegar)
+
+- **Problema**: al fallar la BD se seguía usando la sesión rota. En WhatsApp se perdía el registro con su identificador; una programación
+  no quedaba en error ni avisaba, y en el resumen nocturno se quedaban sin correo los usuarios siguientes. Reproducidos los tres con
+  PostgreSQL real.
+- **Arreglo**: primero se deshace la transacción y después se registra, con el identificador. Los demás siguen.
+- **Sin duplicados ni falsos «publicado»** (sobre la #204): si consta que salió en Telegram y no se pudo guardar, queda como publicada, con el
+  motivo y un aviso. Si consta que no salió, acaba como tal: error, choque o de vuelta a la cola. Si está en duda, sigue en duda y
+  decide el registro de envíos ([ADR-031](docs/adr/ADR-031-mensajero-telegram.md)). Lo que consta se recuerda en memoria: si el scheduler se
+  reinicia justo entonces, también queda en duda.
+- **Cambio de comportamiento**: si la BD falla antes de enviar, la programación manual queda en error y avisa. Antes se reintentaba sola.
+- **WhatsApp** (TD-103 cerrada): solo se repite si consta que no llegó a la pasarela. Si la conexión se corta con la petición ya en camino,
+  no se repite: se da por publicada y se avisa para mirar el Canal. Si se pierde la respuesta de la BD al reservar, sale en un paso
+  posterior en vez de darse por publicada. Una caducada a mitad de envío ya no se anuncia como «no publicada», y la que la BD no deja
+  cerrar no frena la cola más de una hora.
+- **Quitafondos** (TD-102 cerrada): lee y descarta el cuerpo de lo que rechaza, a trozos de 64 KB, hasta 100 MB y con un tope de tiempo. Antes,
+  con una foto de más de 20 MB la conexión se cortaba y, en Windows o con `http.client`, el motivo no llegaba; `requests` en Linux, que es
+  lo que usa producción, ya lo recibía.
+- **Despliegue**: actualizar el share y reiniciar `buenchollo-scheduler` y `buenchollo-rembg`. Si la #204 aún no está desplegada, antes van sus pasos
+  (recrear API y scheduler, y su migración). Esta no añade migración, sin dependencias, sin cambios de `.env` y sin reconstruir nada, tampoco la pasarela de WhatsApp.
+- **Vuelta atrás**: volver al commit anterior y los mismos reinicios.
+
 ## 2026-12-23 · El porcentaje de descuento va solo, sin «sobre PVP» (en PR, sin desplegar)
 
 - Lo pidió el dueño: el añadido hacía menos legible la insignia de las automáticas. Ahora es idéntica a la de las manuales.
