@@ -192,8 +192,8 @@ El permiso es `drive` completo, porque hay que leer las carpetas y moverlas entr
 
   El tope no se tocó y al NAS le quedaron siempre más de 1,2 GB disponibles. El servidor anterior ocupaba 1 GB de RAM y 1,2 GB de swap
   (lo que se liberó al pararlo). No bajes el tope: con 700 MB isnet no cabe (probado en el PC).
-- **Tiempo por foto** en el NAS: unos 20 s con el recorte normal y 35 s con el rehecho, más el cálculo de `cutout.py`, sin medir allí
-  (en el PC, 0,9 s de mediana y hasta 5 s). La prueba inicial añade unos 20 s por artículo.
+- **Tiempo por foto** en el NAS: unos 20 s con el recorte normal y 35 s con el rehecho, más las descargas y el cálculo de
+  `cutout.py`: 37 s de media en la práctica. La prueba inicial añade unos 20 s por artículo.
 - La 2.0.89 devuelve 500 en cada petición con `rembg s` (FastAPI 0.165.1 con OpenTelemetry 1.46.0), y `rembg_server.py` usa piezas internas
   de la 2.0.88: antes de subir el tag, pruébalo con un contenedor temporal en la red del compose.
 - Migración `20261207120000` (tabla `blog_drive_imports`); se aplica sola al arrancar `buenchollo-api`.
@@ -234,11 +234,12 @@ Desde `buenchollo-api/`, con el `.env` cargado:
 ### Rehacer recortes ya publicados (`recut`)
 
 Solo toca las fotos que subió el publicador; las puestas a mano se dejan. Se ejecuta desde `buenchollo-scheduler` y **por tandas**: unos
-pocos artículos cada vez con `--slug`, cada tanda en su carpeta. Las 75 fotos seguidas serían más de media hora. Empieza después de cada
+pocos artículos cada vez con `--slug`, cada tanda en su carpeta. En el NAS salen a unos 37 s por foto (58 fotos en 36 min el 2026-12-23). Varios artículos van
+tras **un solo** `--slug`; si se repite la opción, solo cuenta la última. Empieza después de cada
 pasada del publicador (minuto 40) y acaba antes de la siguiente, y nunca entre las 20:45 y las 21:15: el quitafondos atiende de uno en uno
 y la pasada esperaría su turno hasta agotar el plazo.
 
-1. `recut --dir backups/recut-<fecha> --dry-run [--slug <slug> …] [--include <ASIN> …]`: baja cada foto de Amazon, la recorta y deja
+1. `recut --dir backups/recut-<fecha> --dry-run [--slug <slug> <slug> …] [--include <ASIN> …]`: baja cada foto de Amazon, la recorta y deja
    `original`, `actual.webp` y `nuevo.webp` de las que cambian, más `plan.json`. No escribe en la web. `--include` rehace también fotos
    cuyo contorno está bien (para quitar manchas). El plan se guarda foto a foto: si se corta, repite el mismo comando y sigue por donde iba
    (reintenta las que dieron error). Un plan ya aplicado no se puede ampliar: usa otra carpeta.
@@ -248,7 +249,8 @@ y la pasada esperaría su turno hasta agotar el plazo.
    actualización del artículo no cambia. Se puede repetir.
 4. `recut --dir backups/recut-<fecha> --undo`: vuelve a las fotos anteriores y respeta lo que se haya editado entre medias.
 
-Para los artículos del 2026-12-22: `--include B09BTTVJLX B0991GVBYK` (BenQ GS50 y Ecowitt, con manchas).
+Hecho el 2026-12-23 con las 26 fotos malas (`backups/recut-20261223-1` a `-14`; con `--include B09BTTVJLX B0991GVBYK` para BenQ GS50 y Ecowitt,
+que tenían manchas).
 
 ## Problemas conocidos
 
