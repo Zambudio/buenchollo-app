@@ -1,4 +1,5 @@
 import { createRouter, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
+import { createQueryClient } from "@/lib/query-client";
 import { routeTree } from "./routeTree.gen";
 
 function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
@@ -62,7 +63,7 @@ function DefaultErrorComponent({ error, reset }: ErrorComponentProps) {
 export const getRouter = () => {
   const router = createRouter({
     routeTree,
-    context: {},
+    context: { queryClient: createQueryClient() },
     scrollRestoration: true,
     defaultPreloadStaleTime: 0,
     defaultErrorComponent: DefaultErrorComponent,

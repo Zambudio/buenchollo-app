@@ -51,8 +51,7 @@
 - **TD-57 — Frontend: bundle inicial de 776 kB y componentes grandes (AUD-17, AUD-18).**
   Analizar el chunk inicial y separar por ruta; extraer hooks y subcomponentes de
   `chollo.$slug.tsx`, `RecommendedAlertsBlock`, `TelegramPanel`, `admin.chollos.tsx` y
-  `ScheduledDealsCalendar`; un único patrón de carga de datos (TanStack Query) y
-  `QueryClient` por petición en el Worker.
+  `ScheduledDealsCalendar`; un único patrón de carga de datos (TanStack Query).
 - **TD-58 — Accesibilidad (AUD-19).** Lightbox de la ficha y panel de Telegram con diálogos
   hechos a mano (sin foco ni Escape); ≈ 80 controles sin etiqueta asociada; textos de 10 px.
 - **TD-59 — Huecos de test (AUD-22).** Tests de contrato con respuestas grabadas de Amazon y
@@ -200,11 +199,6 @@
 - **TD-93 — La revisión de precios cambia la fecha de modificación de las fichas** (vista al arreglar las fechas del blog). Escribe
   `last_price_check_at` en cada ficha y eso cambia `deals.updated_at`, aunque el precio sea el mismo. El sitemap da esa fecha como última
   modificación de casi todas las fichas y de sus categorías.
-
-## 🟢 Baja — web (2026-12-23)
-
-- **TD-95 — Aviso de React #418 al abrir la web.** La portada y los artículos dan en consola un error de hidratación: el HTML del servidor no
-  coincide con el que espera el navegador y React lo vuelve a pintar. Ya pasaba antes de la #206. Las páginas se ven bien; falta la causa.
 
 ## 🟢 Baja — buscador (2026-12-23)
 

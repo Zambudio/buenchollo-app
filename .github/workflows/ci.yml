@@ -189,10 +189,10 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Setup Node 20
+      - name: Setup Node 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: "20"
+          node-version: "22"  # wrangler lo exige (SSR sobre el Worker)
           cache: npm
           cache-dependency-path: buenchollo-web/package-lock.json
 
@@ -214,6 +214,9 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: dummy-anon-key-for-tests
           VITE_API_URL: http://localhost:9999
         run: npm run test:e2e
+
+      - name: Ejecutar tests SSR sobre la compilación de producción
+        run: npm run test:e2e:prod -- ssr
 
       - name: Subir reporte HTML de Playwright
         if: failure()

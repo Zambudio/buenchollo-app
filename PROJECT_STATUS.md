@@ -3,6 +3,19 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Web: el servidor ya no guarda datos entre visitas (en PR, sin desplegar; cierra TD-95)
+
+- **Problema**: el `QueryClient` y el «Top de la semana» se guardaban en variables de módulo, que en el Worker comparten todas las visitas. El
+  HTML podía salir con datos viejos, por ejemplo la lista del blog sin el último artículo, y React daba el error #418.
+- **Sin mezcla de datos de usuarios**: en el servidor solo se guardaban datos públicos. Allí no hay sesión, y el perfil, los avisos, los votos y
+  el panel los pide el navegador.
+- **Arreglo**: `getRouter()` crea un `QueryClient` por petición y lo pasa en el contexto del router; en el navegador hay uno por pestaña. El
+  «Top de la semana» solo se guarda en el navegador.
+- **React #418**, otras dos causas: el botón de tema se pintaba oscuro en el servidor y claro en el navegador, y «hace N min» o «comprobado hace
+  N h» se calculaban dos veces, con horas distintas.
+- **Pruebas**: `npm run test:e2e:prod` pasa los E2E sobre la compilación de producción en wrangler, con `ssr.spec.ts` (también en CI).
+- **Despliegue**: solo la web. Sin cambios en la API, migraciones ni `.env`.
+
 ## 2026-12-23 · Buscar en otras tiendas (fase 2 del comparador, en PR, sin desplegar)
 
 - **Qué es**: en `/explorar`, un botón consulta Amazon y el catálogo de Coolmod. Destacado si no tenemos el producto y discreto si hay

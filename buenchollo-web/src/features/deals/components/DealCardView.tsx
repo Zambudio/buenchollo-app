@@ -171,7 +171,8 @@ export function DealCardView({
 
       <div className="deal-card-body flex flex-col flex-1">
         <div className="deal-card-top">
-          <span className="posted-date deal-card-posted">
+          {/* «hace N min» puede avanzar entre el HTML del servidor y la hidratación. */}
+          <span className="posted-date deal-card-posted" suppressHydrationWarning>
             Publicado {formatRelativeTime(deal.published_at)}
           </span>
         </div>
