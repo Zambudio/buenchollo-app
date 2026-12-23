@@ -189,8 +189,6 @@ def history():
 def test_real_clipboard_forgets_only_what_was_copied():
     from mensajero.keys import WindowsClipboard
 
-    key = r"HKCU\Software\Microsoft\Clipboard"
-    subprocess.run(["reg", "add", key, "/v", "EnableClipboardHistory", "/t", "REG_DWORD", "/d", "1", "/f"], check=True)
     clipboard = WindowsClipboard()
     page = "App api_id:\r\n12345\r\nApp api_hash:\r\n0123456789abcdef0123456789abcdef\r\nñ €"
     for text in ("otra cosa del usuario", page):

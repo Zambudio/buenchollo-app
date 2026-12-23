@@ -48,6 +48,19 @@ jobs:
       - name: Ruff
         run: ruff check .
 
+      - name: Activar el historial del portapapeles
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\System /v AllowClipboardHistory /t REG_DWORD /d 1 /f
+          reg add HKCU\Software\Microsoft\Clipboard /v EnableClipboardHistory /t REG_DWORD /d 1 /f
+          Get-Service cbdhsvc* | Format-Table Name, Status, StartType -AutoSize | Out-String
+          Get-Service cbdhsvc_* | Restart-Service -Force -ErrorAction Continue
+          Start-Sleep 3
+          Get-Service cbdhsvc* | Format-Table Name, Status, StartType -AutoSize | Out-String
+          $c = [Windows.ApplicationModel.DataTransfer.Clipboard, Windows.ApplicationModel.DataTransfer, ContentType=WindowsRuntime]
+          "Historial activo: $($c::IsHistoryEnabled())"
+
       - name: Tests (cliente simulado, sin red)
         run: pytest -q
 
