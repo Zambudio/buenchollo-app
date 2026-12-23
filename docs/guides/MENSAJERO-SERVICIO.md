@@ -3,10 +3,9 @@
 Publica en el canal principal con la cuenta del dueño, para que los posts conserven los **iconos animados**. Si no puede, publica el bot, sin
 animación. Nunca salen los dos. Por qué es así: [diseño](../superpowers/specs/2026-12-22-mensajero-telegram-design.md) y [ADR-031](../adr/ADR-031-mensajero-telegram.md).
 
-**Estado (2026-12-23): pasos 1 a 3 hechos con `91a6a4a`; parado en el 4.** El token está en el `.env`, con el interruptor apagado, y la imagen y la
-sesión, en el NAS. En el PC ya no hay sesión. El servicio no ha arrancado nunca. El primer intento no publicó nada: buscaba un chollo en
-el chat de admin y la cuenta no ve allí ninguna foto. Ahora el chollo lo compone la API. El segundo
-perdió solo la negrita, ya corregido. Hasta que diga SIRVE, todo sale por el bot.
+**Estado (2026-12-23): pasos 1 a 5 hechos con `9c115a9`; faltan el 6 y el 7.** La comprobación previa dijo SIRVE a las 16:03. El token está en
+el `.env`, con el interruptor apagado, y el servicio está arrancado en el NAS sin que nadie lo use. En el PC ya no hay sesión. Hasta encenderlo,
+todo sale por el bot.
 
 ## Apagarlo
 

@@ -13,10 +13,21 @@
 - **Envíos dudosos**: el mensajero los busca en el canal y nunca los repite. Si a los 10 minutos no se ven, marca en el panel y un solo aviso privado,
   también lo automático. Mientras tanto ese producto no sale por ninguna vía. Una programada del dueño solo cuenta como publicada si consta que salió.
   Cierra TD-84. Se quitó la repetición automática: tres revisiones seguidas encontraron fallos en ella.
-- **Estado**: aprobada en `91a6a4a`. Imagen, token y sesión ya en el NAS, con el servicio sin arrancar y el interruptor apagado.
-- **Pendiente**: la comprobación previa con foto. El primer intento no publicó nada: buscaba el chollo en el chat de admin, donde la cuenta no ve
-  ninguna foto. Ahora lo compone la API. El segundo conservó iconos, enlaces y foto, pero perdió la negrita: abarcaba las líneas en blanco del final.
-  Corregido en el envío; falta repetirla. Después, arrancar el servicio, desplegar la API y encender.
+- **Estado**: aprobada en `9c115a9`. La comprobación previa con foto dijo SIRVE el 2026-12-23 a las 16:03. El servicio está arrancado en el NAS
+  con esa versión, sin usar, y el interruptor sigue apagado. Falta desplegar la API y encender.
+
+## 2026-12-23 · Web: el servidor ya no guarda datos entre visitas (en PR, sin desplegar; cierra TD-95)
+
+- **Problema**: el `QueryClient` y el «Top de la semana» se guardaban en variables de módulo, que en el Worker comparten todas las visitas. El
+  HTML podía salir con datos viejos, por ejemplo la lista del blog sin el último artículo, y React daba el error #418.
+- **Sin mezcla de datos de usuarios**: en el servidor solo se guardaban datos públicos. Allí no hay sesión, y el perfil, los avisos, los votos y
+  el panel los pide el navegador.
+- **Arreglo**: `getRouter()` crea un `QueryClient` por petición y lo pasa en el contexto del router; en el navegador hay uno por pestaña. El
+  «Top de la semana» solo se guarda en el navegador.
+- **React #418**, otras dos causas: el botón de tema se pintaba oscuro en el servidor y claro en el navegador, y «hace N min» o «comprobado hace
+  N h» se calculaban dos veces, con horas distintas.
+- **Pruebas**: `npm run test:e2e:prod` pasa los E2E sobre la compilación de producción en wrangler, con `ssr.spec.ts` (también en CI).
+- **Despliegue**: solo la web. Sin cambios en la API, migraciones ni `.env`.
 
 ## 2026-12-23 · Blog: carrusel de destacados (sin desplegar)
 
