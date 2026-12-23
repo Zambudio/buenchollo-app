@@ -75,6 +75,16 @@ def clashes_with_manual(slot: datetime, manual_times: Sequence[datetime], policy
     return any(abs(slot - moment) < policy.manual_gap for moment in manual_times)
 
 
+def goes_next(manual: datetime, slot: datetime, interval: int, policy: RhythmPolicy) -> bool:
+    """¿Esa manual sale justo después de `slot`, sin que quepa otra automática en medio?"""
+    following = slot + timedelta(minutes=interval)
+    if not in_window(following, policy):  # ya no hay más hasta que se abra el horario
+        local = following.astimezone(MADRID)
+        opening = local.replace(hour=policy.start_hour, minute=0, second=0, microsecond=0)
+        following = opening if local < opening else opening + timedelta(days=1)
+    return manual < following + policy.manual_gap
+
+
 def day_start(now: datetime) -> datetime:
     """Las 00:00 de hoy en España."""
     return now.astimezone(MADRID).replace(hour=0, minute=0, second=0, microsecond=0)

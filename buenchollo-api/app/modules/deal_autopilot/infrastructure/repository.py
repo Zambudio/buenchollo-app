@@ -85,9 +85,11 @@ class QueueGroup:
 
 @dataclass(frozen=True)
 class Publication:
+    """Algo publicado o por publicar, con lo justo para no repetir."""
+
     at: datetime
     family: str | None
-    brand: str | None
+    kind: Kind
 
 
 class AutopilotRepository:
@@ -544,15 +546,31 @@ class AutopilotRepository:
         return [Kind(r.brand, product_types(r.slug, r.target)) for r in await self.session.execute(query)]
 
     async def recent_publications(self, limit: int) -> list[Publication]:
-        rows = await self.session.execute(
-            select(TelegramPublication.sent_at, Category.slug, Deal.brand)
-            .select_from(TelegramPublication)
-            .join(Deal, Deal.id == TelegramPublication.deal_id)
-            .outerjoin(Category, Category.id == Deal.category_id)
-            .order_by(TelegramPublication.sent_at.desc())
-            .limit(limit)
+        return await self._publications(
+            TelegramPublication, TelegramPublication.sent_at, order_by=TelegramPublication.sent_at.desc(), limit=limit
         )
-        return [Publication(r.sent_at, r.slug, r.brand) for r in rows]
+
+    async def next_manual(self, after: datetime) -> Publication | None:
+        """La primera manual programada después de esa hora."""
+        found = await self._publications(
+            ScheduledDeal, ScheduledDeal.scheduled_at,
+            ScheduledDeal.status == ScheduledDealStatus.SCHEDULED, ScheduledDeal.origin == ORIGIN_MANUAL,
+            ScheduledDeal.scheduled_at > after, order_by=ScheduledDeal.scheduled_at, limit=1,
+        )
+        return found[0] if found else None
+
+    async def _publications(self, source, at, *conditions, order_by, limit: int) -> list[Publication]:
+        Sub, C = aliased(Category), AutopilotCandidate
+        rows = await self.session.execute(
+            select(at.label("at"), Category.slug.label("family"), Deal.brand, Sub.slug, C.target)
+            .select_from(source)
+            .join(Deal, Deal.id == source.deal_id)
+            .outerjoin(Category, Category.id == Deal.category_id)
+            .outerjoin(Sub, Sub.id == Deal.subcategory_id)
+            .outerjoin(C, C.asin == func.upper(Deal.external_id))
+            .where(*conditions).order_by(order_by).limit(limit)
+        )
+        return [Publication(r.at, r.family, Kind(r.brand, product_types(r.slug, r.target))) for r in rows]
 
     async def manual_times(self, start: datetime, end: datetime) -> list[datetime]:
         rows = await self.session.execute(
