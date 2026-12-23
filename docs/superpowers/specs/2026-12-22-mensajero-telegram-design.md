@@ -1,7 +1,8 @@
 # Mensajero de Telegram con iconos animados
 
-Fecha: 2026-12-22. Estado: **fase 1 construida** (un doble clic: autorizar la cuenta y prueba); el servicio de la fase 2 está solo
-diseñado y depende del resultado de la prueba. Guía: [`MENSAJERO-TELEGRAM.md`](../../guides/MENSAJERO-TELEGRAM.md).
+Fecha: 2026-12-22, revisado el 2026-12-23. Estado: **fase 1 probada con la cuenta real** (conserva iconos, formato y enlaces, sin remitente);
+**fase 2 construida y sin instalar**. Guías: [autorizar la cuenta](../../guides/MENSAJERO-TELEGRAM.md) e
+[instalar el servicio](../../guides/MENSAJERO-SERVICIO.md). Decisión: [ADR-031](../../adr/ADR-031-mensajero-telegram.md).
 
 ## Problema
 
@@ -31,8 +32,8 @@ cuenta; queda anotado por si la prueba sale mal o prefiere no guardar una sesió
 - La rama `Zambudio/chollos-automaticos` añade `telegram/application/post_sender.py` (`send_post`), punto común de lo
   programado y lo automático, y reserva cada programación en la BD (`claimed_at`) antes de enviarla.
 
-**Punto de entrada**: dentro de `send_deal_post`, por donde pasan panel y programaciones, y solo si el destino es el canal
-principal. Se hará cuando esa rama esté integrada; esta fase no toca ese código.
+**Punto de entrada de la fase 2**: justo encima de `send_deal_post`, por donde pasan panel y programaciones, y solo si el destino es el
+canal principal.
 
 ## Fase 1: la prueba
 
@@ -67,20 +68,51 @@ aplicación por número de teléfono. Las que vienen en el código de sus aplica
 La prueba decide entre dos métodos. Si sirven los dos, **se prefiere el reenvío** (`drop_author`): es una sola petición, no
 reconstruye nada y es lo más parecido al gesto manual.
 
-## Fase 2: servicio en el NAS (sin construir)
+## Fase 2: servicio en el NAS
 
-### Piezas
+### Plan, en cinco puntos
 
-- **Contenedor `buenchollo-mensajero`**, como `buenchollo-whatsapp`: sin puerto publicado, solo accesible desde la red
-  de Docker, con un token compartido.
-- **Sesión propia, creada en el NAS** con un inicio de sesión aparte. No se copia la del PC: usar la misma desde dos sitios
-  a la vez puede hacer que Telegram la invalide. Su volumen va fuera de la carpeta que sincroniza SynologyDrive.
-- **Origen y destino fijos en su configuración.** Quien llama no elige chats: si la API se viera comprometida, solo podría
-  pasar mensajes del chat de admin al canal.
-- El canal principal pasa a ser destino permitido **solo en el servicio**; la herramienta de prueba sigue sin poder usarlo.
-- **Interruptor** `TELEGRAM_RELAY_ENABLED`, apagado por defecto. Apagado, todo sale por el bot como hoy.
+**1. Los tres ajustes de la revisión**
 
-Requisitos: cuenta con Premium, permiso para publicar en el canal principal y **firmas desactivadas** en él (con ellas saldría el nombre).
+- *Copia restaurada*: el identificador de la base de datos del servicio **es nuevo en cada arranque** y no se guarda en ella. Restaurar
+  una copia exige parar y arrancar, así que siempre cambia, sin depender de que nadie se acuerde.
+- *Corte de luz*: SQLite con `synchronous=FULL` y sin WAL; un test lo comprueba.
+- *`fallido`* es final y no cuenta como «en curso». Reintentar abre un encargo nuevo (`clave#2`); el antiguo ya no puede publicar.
+
+**2. Encaje con lo instalado**
+
+- Lo automático (188, 200), lo programado a mano y el panel ya comparten el mismo envío. El mensajero se pone ahí y **solo actúa si el
+  destino es el canal principal**; Admin y las pruebas siguen saliendo por el bot.
+- **Cambio de método: el servicio escribe el post directamente en el canal; no lo reenvía desde el chat de admin.** La prueba dio por buenos
+  los dos. Reenviar obligaría a publicar antes cada chollo automático en el chat de admin, que hoy leen los suscriptores (`PROJECT_STATUS.md`):
+  lo verían dos veces. Además, así el servicio **no lee ningún chat**, y el envío es una sola operación en vez de dos.
+- El `message_id` es el del canal, lo publique quien lo publique: registro, enlaces y las demás redes no cambian. El dueño edita y borra desde
+  Telegram como siempre. La API no edita ni borra mensajes. Si algún día lo hace el bot, al editar se perderían los iconos.
+- El envío rápido en MarkdownV2 (`send_deal`) sigue por el bot: la web ya no lo usa.
+
+**3. Si falla, sale por el bot y nunca dos veces**: la regla y los estados de abajo.
+
+**4. Límites**
+
+- El servicio busca el canal entre los públicos que administra la cuenta y exige el nombre `buenchollotech`, **escrito en el código**, y que su
+  identificador sea el que pide la API. Cada petición a Telegram pasa por una lista cerrada; el único destino de escritura es ese canal.
+- Un envío cada 15 s como mucho y 100 al día (lo automático no pasa de 64). Tras un `FloodWait` no se pide nada hasta que vence; si
+  Telegram limita la cuenta, 24 h de pausa. Mientras tanto publica el bot.
+- Aviso al dueño **solo si se cae la sesión**, una vez, por el chat privado del bot. Lo demás queda en el registro.
+- Interruptor: parar el contenedor surte efecto en el siguiente post. `TELEGRAM_RELAY_ENABLED=false` lo apaga del todo.
+
+**5. La sesión**
+
+- **Se traslada la del PC al NAS**; no se crea otra. Crear otra exigiría al dueño otro QR. Se copia al volumen por SSH, sin archivos
+  intermedios, se comprueba y **se borra del PC antes de arrancar**: nunca está en uso en dos sitios. Un bloqueo impide además dos procesos
+  sobre el mismo volumen.
+- Volumen de Docker propio, fuera de la carpeta compartida y de las copias de la base de datos. Contenedor sin puertos, sin privilegios, con el
+  sistema de archivos en solo lectura y 192 MB como máximo.
+- La imagen se construye **desde el commit de git enviado por SSH**, no desde la carpeta compartida, donde podría cambiarla cualquiera.
+- Registros: solo estados y tipos de error; ni textos, ni claves, ni datos de la cuenta.
+
+**Comprobación previa**, preparada y sin ejecutar: `python -m mensajero.previa` toma del chat de admin el último chollo con foto e iconos, lo
+publica **solo en el canal privado de prueba** con el mismo código que usará el servicio y lo compara. Es lo único que lee el chat de admin.
 
 ### Quién decide qué
 
@@ -92,98 +124,68 @@ Un error de red, un tiempo agotado o un servicio caído después de llamar no so
 
 ### Recorrido
 
-1. La API crea el encargo en su BD (`telegram_relays`) con su clave.
-2. El bot publica el post en el chat de admin y se guarda el `message_id`. Si no lo hay, el encargo pasa a `por_bot`.
-3. La API pregunta si el servicio está listo (`GET /health`). Si no, pasa a `por_bot`: aún no se le ha pedido nada.
-4. Guarda `llamando` **y confirma la transacción**. Solo entonces llama a `POST /relays` con `{clave, message_id, caduca}`.
-5. Con respuesta `enviado`, registra el `message_id` del canal y emite `DealPostPublished` como siempre: las demás redes no cambian.
-6. Con `rechazado`, pasa a `por_bot`. Con cualquier otra cosa, **anula** (más abajo).
-
-Cada chollo deja un mensaje en el chat de admin. Si molesta, un segundo chat privado como origen. Si la API cae entre los pasos 2
-y 4, puede repetirse ahí; en el canal, no.
+1. La API prepara el post (tarjeta o foto, texto y entidades) y pregunta al servicio si está listo (`GET /health`).
+2. Abre el encargo en `telegram_relays`, **confirmado antes de seguir**: `llamando` si está listo, `bot_enviando` si no.
+3. `POST /relays` con clave, canal, texto, entidades, foto y caducidad.
+4. El servicio se conecta, comprueba canal, Premium y firmas, sube la foto y espera su turno. Solo entonces **reserva** la clave y envía.
+5. `enviado`: la API guarda el `message_id` y todo sigue como si lo hubiera publicado el bot. `rechazado`: publica el bot. Cualquier otra cosa: **anular**.
 
 ### Estados en la API
 
-`creado` → `llamando` → `enviado` | `dudoso` | `por_bot`; `creado` → `por_bot`; `por_bot` → `bot_enviando` → `enviado` | `fallido` | `dudoso`
+`llamando` → `enviado` | `dudoso` | `bot_enviando`; `bot_enviando` → `enviado` | `dudoso` | `fallido`
 
-- Cada paso es un `UPDATE … WHERE clave = … AND estado = <anterior>` **confirmado antes** de la acción externa. Quien no cambia
-  ninguna fila no hace nada: dos procesos no pueden dar el mismo paso.
-- Ningún estado vuelve atrás. Repetir el proceso con un encargo en `bot_enviando`, `enviado` o `dudoso` devuelve ese estado y
-  no publica, aunque el servicio siga contestando `rechazado` a esa clave.
-- Tras un reinicio: `creado` y `por_bot` continúan; `llamando` va a la anulación; `bot_enviando` pasa a `dudoso`.
-- `fallido` es solo un rechazo expreso de Telegram al bot. Se reintenta por el bot, nunca por el mensajero.
+- Cada paso es un `UPDATE … WHERE estado = <anterior>` confirmado **antes** de la acción externa. Quien no cambia ninguna fila no publica.
+- Un encargo en curso de hace más de 10 minutos es de un proceso que cayó: pasa a `dudoso`. No se reanuda.
+- `dudoso` se da por publicado, como ya hacía el bot: el panel avisa de que se compruebe y nada lo repite solo.
 
 ### Estados en el servicio
 
 SQLite con `clave` única: `reservado` → `enviado` | `rechazado` | `dudoso`; y `anulado`, final desde el principio.
 
-- **Reservar** es una sola transacción (`BEGIN IMMEDIATE`): si la clave existe, devuelve su estado; si ha caducado, la guarda como
-  `rechazado`; si no, la guarda como `reservado`. Solo envía quien acaba de crear la reserva, después de confirmarla.
-- **Anular** (`POST /relays/{clave}/cancel`) es otra transacción sobre la misma clave: si no existe, la crea como `anulado`; si existe,
-  devuelve su estado sin tocarlo. Una petición retrasada que llegue después encuentra `anulado` y no envía.
-- Al arrancar, lo que siga en `reservado` pasa a `dudoso`.
-- Las claves no se borran. El servicio devuelve en cada respuesta un identificador de su base de datos; la API guarda en `llamando` el que vio
-  en el paso 3. Si al anular es otro (volumen perdido o restaurado), un `anulado` no demuestra nada y el encargo queda `dudoso`.
-- El `random_id` se guarda para diagnosticar. Telegram rechaza los repetidos, pero no documenta durante cuánto tiempo.
+- **Reservar** es una sola transacción (`BEGIN IMMEDIATE`): solo envía quien acaba de crear la reserva, y no se crea si ha caducado.
+- **Anular** (`POST /relays/{clave}/cancel`): si la clave no existe, la crea como `anulado`; si existe, devuelve su estado. Una petición
+  retrasada encuentra `anulado` y no envía.
+- Al arrancar, lo que siga en `reservado` pasa a `dudoso`. Las claves no se borran.
 
 ### Anular antes de usar el bot
 
-Desde `llamando`, la API repite la anulación durante un plazo corto y decide solo con la respuesta:
+Desde `llamando`, la API pide la anulación durante 10 s y decide solo con la respuesta:
 
 | Respuesta | Encargo |
 |---|---|
-| `anulado` o `rechazado`, de la misma base de datos | `por_bot` |
+| `anulado`, del mismo arranque que en el paso 1; o `rechazado` | `bot_enviando` |
 | `enviado` | `enviado`, con su `message_id` |
 | `reservado` | Se está enviando: se vuelve a preguntar; al acabar el plazo, `dudoso` |
-| `dudoso`, otra base de datos o sin respuesta | `dudoso` |
-
-`dudoso` **no se publica otra vez**: se avisa al dueño, que mira el canal y lo cierra a mano como publicado o como no publicado. Es
-preferible una publicación de menos que dos iguales, como ya hace `send_deal_post`.
+| `dudoso`, `anulado` de otro arranque o sin respuesta | `dudoso` |
 
 ### Una clave por publicación
 
-- **Programaciones**: el id de la programación.
-- **Panel**: la genera el navegador al abrir el formulario y la conserva hasta un resultado final. Un doble clic, un reintento tras un error o
-  recargar la página envían la misma. La API la exige y la guarda con restricción única.
-- **Dos claves para lo mismo** (dos pestañas, o panel y programación a la vez): índice único parcial por canal y chollo, o por canal y
-  huella del texto si no hay chollo, sobre los encargos sin terminar, `dudoso` incluido. La segunda recibe un 409 con el estado de la primera.
-- **Volver a publicar** un chollo ya `enviado` es legítimo, pero si salió hace poco el servidor lo rechaza salvo confirmación
-  expresa («Ya se publicó hace 2 minutos. ¿Publicarlo otra vez?»). Así, un reintento con clave nueva tampoco duplica sin querer.
+- **Programaciones**: su id y el instante de la reserva (`claimed_at`), que ya impedía repetirlas.
+- **Panel**: la genera el navegador al abrirse. Doble clic y reintentos envían la misma.
+- **Dos claves para lo mismo** (dos pestañas, panel y programación): índice único por canal y chollo (o texto, si no hay chollo) sobre
+  los encargos en curso. El segundo no publica.
+- **Repetir un chollo que salió hace menos de 10 minutos**: se rechaza. Desde el panel se puede confirmar con «Publicar otra vez».
 
 ### Casos de fallo
 
 | Situación | Qué se hace |
 |---|---|
-| Interruptor o servicio apagado antes de llamar; el post no llegó al chat de admin, o no se sabe | Bot, sin animación |
-| Telegram lo rechaza (4xx), sesión revocada, cuenta limitada, `FloodWait`, petición caducada | El servicio guarda `rechazado`: bot, y aviso a operaciones |
-| La petición caduca justo cuando el servicio la recibe | Reserva y anulación compiten por la misma clave: gana una y la otra ve su resultado |
-| Conexión rechazada, corte o tiempo agotado tras `llamando`, en la primera llamada o en otra | Anular; sin respuesta clara, `dudoso` |
-| El servicio envió, cayó antes de responder y volvió | Contesta `enviado` o `dudoso`; nunca bot |
-| Telegram no responde al servicio, o da 5xx | `dudoso` |
-| El proceso se repite cuando el bot ya publicó | Estado final: no se publica |
-| Llega sin iconos | Se da por publicado y se avisa |
-
-Tras un `FloodWait`, el servicio no intenta nada hasta que venza y contesta `rechazado`.
-
-**Requisito previo en el código actual**: `TelegramBot._send_photo` (foto original) envía por URL si el envío con archivo lanza una
-excepción, también un tiempo agotado en el que la foto pudo llegar. Ese camino puede duplicar por sí solo. El bot de respaldo
-tiene que distinguir la entrega dudosa ahí, como ya hace con la tarjeta, antes de activar la fase 2.
-
-**Tests que debe traer la fase 2**: un corte en cada paso del recorrido y su reinicio, anulación contra reserva simultáneas, doble clic, panel
-contra programación y base de datos del servicio vacía. En todos, como mucho una publicación en el canal.
+| Interruptor apagado | Bot, como antes de instalarlo |
+| Servicio parado o no listo, foto que no se puede descargar | Bot, sin animación |
+| Telegram lo rechaza (4xx), sesión revocada, cuenta limitada, `FloodWait`, sin Premium, firmas activadas, tope diario, petición caducada | `rechazado`: bot |
+| Corte al conectar o al subir la foto | Aún no se ha enviado nada: `rechazado`, bot |
+| Corte, tiempo agotado o 5xx **al enviar** | `dudoso` |
+| La API no recibe respuesta | Anular; sin respuesta clara, `dudoso` |
+| El servicio envió, cayó antes de responder y volvió | `enviado` o `dudoso`; nunca bot |
+| Cae la API a mitad | `dudoso`; la programación se cierra sin reenviar, como ya hacía |
+| Llega sin iconos | Se da por publicado y queda en el registro |
 
 ### Riesgos que acepta el dueño
 
-- Quien acceda al NAS y a la sesión controla su cuenta. Se revoca en Ajustes > Dispositivos.
-- Telegram puede limitar una cuenta personal por uso automatizado. El volumen es bajo (decenas al día), pero no hay garantía.
+- Quien controle el NAS como administrador controla la sesión y, con ella, su cuenta. Se revoca en Ajustes > Dispositivos.
+- Telegram puede limitar una cuenta personal por uso automatizado. El volumen es bajo, pero no hay garantía.
 - Si la cuenta pierde Premium o el permiso en el canal, los posts vuelven a salir sin animación.
 
-## Sin comprobar hasta la prueba real
+### Sin comprobar hasta la comprobación previa
 
-- El inicio de sesión con QR y la creación del canal con la cuenta real.
-- Si `drop_author` y la copia conservan los custom emoji, el formato y los enlaces, y si alguno muestra remitente. La documentación de
-  [`messages.forwardMessages`](https://core.telegram.org/method/messages.forwardMessages) no lo dice.
-
-La prueba tampoco cubre, y queda para la fase 2: mensajes **con foto** y mensajes que vienen **del chat de admin**, publicados por el bot.
-
-Con el resultado se escribe el ADR y se construye la fase 2, o se descarta.
+Que un post **con foto** subida por el servicio conserve los iconos, y el paso de la sesión al NAS con la cuenta real.
