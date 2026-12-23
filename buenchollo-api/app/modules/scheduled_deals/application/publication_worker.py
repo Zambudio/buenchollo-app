@@ -3,6 +3,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from collections.abc import Callable
+from functools import partial
 from typing import Protocol
 
 from app.core import events
@@ -12,6 +13,11 @@ from app.core.jobs import job_session
 from app.modules.deals.domain.price_reference import AMAZON_LIST_PRICE, has_recommended_price, is_recommended
 from app.modules.deals.infrastructure.repository import DealRepository
 from app.modules.telegram.application.publications import PublicationRecorder
+from app.modules.telegram.domain.exceptions import (
+    TelegramAlreadyPublished, TelegramPublicationConflict, TelegramPublicationInProgress, TelegramUnresolvedDoubt,
+)
+from app.modules.telegram.domain.models import RELAY_OPEN, RELAY_SENT
+from app.modules.telegram.infrastructure.doubt_repository import TelegramDoubtRepository
 from app.modules.telegram.infrastructure.publication_repository import TelegramPublicationRepository
 from app.modules.products.application.preview_product_from_url import ProductProviderBusyError
 from app.modules.products.domain.entities import ProductPreview
@@ -19,7 +25,11 @@ from app.modules.products.infrastructure.amazon_client import AmazonProductClien
 from app.modules.scheduled_deals.domain.models import ORIGIN_AUTO, ScheduledDeal, ScheduledDealStatus
 from app.modules.scheduled_deals.infrastructure.repository import ScheduledDealRepository
 from app.modules.telegram.application.deal_photo import store_name_of
-from app.modules.telegram.application.delivery import in_doubt, unconfirmed_notice
+from app.modules.telegram.application.delivery import in_doubt
+from app.modules.telegram.application.doubts import record_doubt
+from app.modules.telegram.application.main_channel import (
+    MainChannelPublisher, build_main_channel_publisher, content_of,
+)
 from app.modules.telegram.application.post_generator import TelegramPostGenerator
 from app.modules.telegram.application.post_sender import ReadyPost, deliver_post, prepare_post
 from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
@@ -31,7 +41,9 @@ logger = logging.getLogger(__name__)
 # Un envío real no dura tanto (deal_photo.py limita sus plazos): si la reserva
 # sigue abierta pasado este tiempo, el proceso cayó a mitad.
 UNCONFIRMED_AFTER = timedelta(minutes=10)
-UNCONFIRMED = "Publicada sin confirmar: el servicio se reinició durante el envío"
+UNCONFIRMED = "No consta que saliera en Telegram. Míralo en el canal antes de repetirlo"
+CHECKING = "Comprobando si salió en Telegram. No lo repitas todavía"
+ALREADY_PUBLISHED = "El chollo acababa de salir en el canal principal"
 UNCLOSABLE = "A mitad de envío y no se puede cerrar: revisar a mano"
 # Cuánto se espera a que Amazon vuelva a responder antes de dar error.
 AMAZON_RETRY_WINDOW = timedelta(minutes=30)
@@ -94,6 +106,7 @@ class ScheduledPublicationWorker:
         publications=None,
         whatsapp_auto: Callable[[str], bool] | None = None,
         auto_policy: AutoDealPolicy | None = None,
+        main_channel: MainChannelPublisher | None = None,
     ):
         self.session = session
         self.repo = repo
@@ -103,6 +116,8 @@ class ScheduledPublicationWorker:
         self.admin_chat_id = admin_chat_id
         self.generator = TelegramPostGenerator()
         self.auto_policy = auto_policy
+        # Canal principal con el mensajero (iconos animados). None → siempre el bot.
+        self.main_channel = main_channel
         # Registro de lo enviado (telegram_publications); opcional en tests.
         self.publications = publications
         # Si un canal de Telegram sale solo en el Canal de WhatsApp (entonces la
@@ -112,6 +127,7 @@ class ScheduledPublicationWorker:
         # registro y la copia de WhatsApp).
         self._card: bytes | None = None
         self._sent_text: str | None = None
+        self._in_doubt = False
 
     async def process_due(self, now: datetime | None = None) -> int:
         """Una transacción por programación (como en scheduled_tasks, finding 8):
@@ -137,9 +153,9 @@ class ScheduledPublicationWorker:
         return processed
 
     async def _close_unconfirmed(self, now: datetime) -> None:
-        """Reservadas para enviar que nadie cerró: el proceso cayó a mitad y no
-        se sabe si salieron. Se dan por publicadas y NO se reenvían ni van a las
-        redes: antes una publicación de menos que dos iguales.
+        """Reservadas para enviar y sin cerrar: el proceso cayó a mitad o el envío
+        quedó en duda. NO se reenvían: antes una publicación de menos que dos
+        iguales. Una del dueño solo cuenta como publicada si consta que salió.
 
         Una transacción por fila: la que no se pueda cerrar no frena a las demás."""
         for scheduled_id in await self.repo.get_unconfirmed_ids(now - UNCONFIRMED_AFTER):
@@ -155,21 +171,38 @@ class ScheduledPublicationWorker:
         if scheduled is None:
             await self.session.commit()
             return
-        logger.error("Programación %s sin confirmar: no se reenvía", scheduled.id)
+        # En la misma transacción: no se puede cerrar sin que alguien vaya a saberlo.
+        state = await TelegramDoubtRepository(self.session).close_interrupted(
+            channel_id=self._channel_of(scheduled), **self._relay_of(scheduled)
+        )
+        if state in RELAY_OPEN:
+            await self.session.commit()  # aún puede saberse
+            return
+        logger.error("Programación %s sin cerrar (%s): no se reenvía", scheduled.id, state)
         if _is_auto(scheduled) and self.auto_policy is not None:
             await self.auto_policy.publishing(scheduled)
         if scheduled.web_ready:
             scheduled.deal.status = "active"
             scheduled.deal.published_at = scheduled.claimed_at
-        scheduled.status = ScheduledDealStatus.PUBLISHED
-        scheduled.cancellation_reason = UNCONFIRMED
+        sent = state == RELAY_SENT
+        scheduled.status = (
+            ScheduledDealStatus.PUBLISHED if sent or _is_auto(scheduled) else ScheduledDealStatus.ERROR
+        )
+        scheduled.cancellation_reason = None if sent else UNCONFIRMED
         await self.repo.update(scheduled)
         await self.session.commit()
-        if not _is_auto(scheduled):
-            self._notify_admin(
-                f"⚠️ No se pudo confirmar la publicación de {scheduled.title}: el servicio se reinició "
-                "mientras se enviaba. Comprueba si salió en Telegram; no se reenvía sola."
-            )
+
+    def _channel_of(self, scheduled: ScheduledDeal) -> str:
+        return scheduled.telegram_channel_id or self.main_channel_id
+
+    @staticmethod
+    def _relay_of(scheduled: ScheduledDeal) -> dict:
+        """La reserva ya impide repetir una programación: cada una es un intento nuevo."""
+        return {
+            "key": f"s-{scheduled.id}-{int(scheduled.claimed_at.timestamp() * 1000)}", "title": scheduled.title,
+            "source": "auto" if _is_auto(scheduled) else "scheduled",
+            "content": content_of(getattr(scheduled, "deal_id", None), scheduled.telegram_text),
+        }
 
     async def _report_unclosable(self, scheduled_id: str) -> None:
         """Un solo aviso por programación: el motivo guardado dice que ya se dio."""
@@ -230,6 +263,33 @@ class ScheduledPublicationWorker:
         await self.auto_policy.released(scheduled, reason, now)
 
     async def _process_or_mark_error(self, scheduled: ScheduledDeal, now: datetime) -> None:
+        try:
+            await self._process(scheduled, now)
+        except TelegramPublicationInProgress:
+            # No se ha enviado nada: se vuelve a mirar en el siguiente paso.
+            logger.info("Programación %s: el mismo chollo se está publicando ahora", scheduled.id)
+            scheduled.claimed_at = None
+            await self.repo.update(scheduled)
+        except TelegramUnresolvedDoubt as exc:
+            # No ha salido. El aviso ya está pedido, y decide el dueño.
+            logger.warning("Programación %s: un envío anterior del mismo chollo quedó en duda", scheduled.id)
+            scheduled.status = ScheduledDealStatus.ERROR
+            scheduled.cancellation_reason = str(exc)
+            await self.repo.update(scheduled)
+        except TelegramAlreadyPublished:
+            await self._close_already_published(scheduled, now)
+
+    async def _close_already_published(self, scheduled: ScheduledDeal, now: datetime) -> None:
+        """El mismo chollo acaba de salir por otro lado: ni error, ni repetirlo, ni más redes."""
+        logger.info("Programación %s: su chollo ya había salido en el canal principal", scheduled.id)
+        if scheduled.web_ready:
+            scheduled.deal.status = "active"
+            scheduled.deal.published_at = now
+        scheduled.status = ScheduledDealStatus.PUBLISHED
+        scheduled.cancellation_reason = ALREADY_PUBLISHED
+        await self.repo.update(scheduled)
+
+    async def _process(self, scheduled: ScheduledDeal, now: datetime) -> None:
         if _is_auto(scheduled):
             # Un fallo inesperado deshace lo no confirmado: si no llegó a
             # reservarse se reintenta; si ya se estaba enviando, no se repite.
@@ -243,6 +303,8 @@ class ScheduledPublicationWorker:
                 logger.warning("Amazon no responde para %s (%s); se reintenta", scheduled.id, exc)
                 return
             await self._mark_error(scheduled, exc)
+        except TelegramPublicationConflict:
+            raise
         except Exception as exc:
             await self._mark_error(scheduled, exc)
 
@@ -288,9 +350,13 @@ class ScheduledPublicationWorker:
         claimed = await self._claim(scheduled, now)
         if claimed is None:
             return
-        if not await self._deliver(claimed, post, self.main_channel_id):
+        try:
+            problem = None if await self._deliver(claimed, post, self.main_channel_id) else "telegram"
+        except TelegramPublicationConflict:
+            problem = "ya_en_el_canal"  # o puede que esté: se sigue con otro producto
+        if problem:
             claimed.claimed_at = None
-            await self._release_auto(claimed, "telegram", now)
+            await self._release_auto(claimed, problem, now)
             return
         await self.auto_policy.publishing(claimed)
         await self._mark_published(claimed, self.main_channel_id, price, product, now)
@@ -387,9 +453,7 @@ class ScheduledPublicationWorker:
         await self._record(scheduled, destination_channel_id)
         await self._send_whatsapp_copy(scheduled, destination_channel_id)
         await self._announce(scheduled, destination_channel_id)
-        scheduled.status = ScheduledDealStatus.PUBLISHED
-        scheduled.cancellation_reason = None
-        await self.repo.update(scheduled)
+        await self._finish(scheduled)
 
     @staticmethod
     def _park_deal(scheduled: ScheduledDeal, reason: str) -> None:
@@ -419,9 +483,7 @@ class ScheduledPublicationWorker:
         await self._record(scheduled, destination)
         await self._send_whatsapp_copy(scheduled, destination)
         await self._announce(scheduled, destination)
-        scheduled.status = ScheduledDealStatus.PUBLISHED
-        scheduled.cancellation_reason = None
-        await self.repo.update(scheduled)
+        await self._finish(scheduled)
 
     async def _prepare_post(self, scheduled: ScheduledDeal) -> ReadyPost:
         """Tarjeta de oferta con el precio ya verificado (o, si no se puede, la
@@ -442,12 +504,27 @@ class ScheduledPublicationWorker:
 
     async def _deliver(self, scheduled: ScheduledDeal, post: ReadyPost, chat_id: str) -> bool:
         """La tarjeta y el texto enviados se guardan para la copia de WhatsApp."""
-        sent = await deliver_post(self.bot, post, chat_id)
+        publish = None
+        if self.main_channel is not None and self.main_channel.handles(chat_id):
+            publish = partial(self.main_channel.publish, **self._relay_of(scheduled))
+        sent = await deliver_post(self.bot, post, chat_id, publish)
         self._card = sent.card if sent else None
         self._sent_text = sent.text if sent else None
-        if sent and not post.automatic and in_doubt(self.bot):
-            self._notify_admin(unconfirmed_notice(scheduled.title))
+        self._in_doubt = sent is not None and in_doubt(self.bot, automatic=post.automatic)
+        if self._in_doubt and publish is None:
+            await record_doubt(
+                self.session, self.bot, self.admin_chat_id, channel_id=chat_id, **self._relay_of(scheduled)
+            )
         return sent is not None
+
+    async def _finish(self, scheduled: ScheduledDeal) -> None:
+        """Una del dueño en duda sigue reservada: la cierra `_close_unconfirmed` cuando se sepa."""
+        if self._in_doubt and not _is_auto(scheduled):
+            scheduled.cancellation_reason = CHECKING
+        else:
+            scheduled.status = ScheduledDealStatus.PUBLISHED
+            scheduled.cancellation_reason = None
+        await self.repo.update(scheduled)
 
     async def _send_whatsapp_copy(self, scheduled: ScheduledDeal, channel_id: str) -> None:
         """Después de registrar: el segundo envío pisa `bot.last_message_id`.
@@ -535,6 +612,7 @@ async def _run(settings: Settings) -> int:
                 ),
                 whatsapp_auto=lambda channel_id: whatsapp_publishes(channel_id, settings),
                 auto_policy=build_auto_policy(session, settings),
+                main_channel=build_main_channel_publisher(session, settings),
             )
             count = await worker.process_due()
             await session.commit()

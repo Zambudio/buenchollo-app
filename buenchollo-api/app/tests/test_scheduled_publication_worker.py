@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.modules.products.domain.entities import ProductPreview
-from app.modules.scheduled_deals.application.publication_worker import ScheduledPublicationWorker
+from app.modules.scheduled_deals.application.publication_worker import CHECKING, ScheduledPublicationWorker
 from app.modules.scheduled_deals.domain.models import ScheduledDealStatus
 
 
@@ -549,7 +549,9 @@ async def test_manual_sin_confirmar_no_se_repite_pero_avisa(with_card, web_ready
 
     await worker.process_due(datetime.now(timezone.utc))
 
-    assert scheduled.status == ScheduledDealStatus.PUBLISHED
+    # Hasta saber si salió no cuenta como publicada, y sigue reservada para que nadie la repita.
+    assert (scheduled.status, scheduled.cancellation_reason) == (ScheduledDealStatus.SCHEDULED, CHECKING)
+    assert scheduled.claimed_at is not None
     assert len(bot.cards) + len(bot.posts) == 1 and bool(bot.cards) is with_card
     [(message, chat)] = bot.admin_messages
     assert "sin confirmar" in message and scheduled.title in message and chat == worker.admin_chat_id

@@ -1,0 +1,41 @@
+# Proyecto aparte del de la API: un despliegue de la API no lo toca, y su configuración
+# llega por SSH desde git, no desde la carpeta compartida (docs/guides/MENSAJERO-SERVICIO.md).
+name: buenchollo-mensajero
+
+services:
+  buenchollo-mensajero:
+    image: buenchollo-mensajero:${MENSAJERO_VERSION:?falta el commit}
+    pull_policy: never
+    container_name: buenchollo-mensajero
+    restart: always
+    # Sin `ports`: solo se llega por la red interna de la API.
+    networks: [api]
+    # Lo que tarda como mucho en terminar un envío ya empezado.
+    stop_grace_period: 60s
+    environment:
+      - TELEGRAM_RELAY_TOKEN=${TELEGRAM_RELAY_TOKEN:-}
+    volumes:
+      - sesion:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 192m
+    memswap_limit: 192m
+    # Como los demás contenedores: el driver por defecto del NAS colgó el scheduler.
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  api:
+    name: buenchollo-api_default
+    external: true
+
+volumes:
+  # Aquí vive la sesión: da acceso a toda la cuenta.
+  sesion:
+    name: buenchollo-mensajero-sesion

@@ -5,8 +5,9 @@ publicador automático: el aspecto es el mismo porque es el mismo código."""
 
 import asyncio
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from functools import partial
 
 from app.modules.telegram.application.deal_photo import DealCardData, Number, card_data, render_card, send_deal_post
 from app.modules.telegram.application.post_generator import LINK_EMOJI
@@ -90,10 +91,13 @@ async def prepare_post(
     return ReadyPost(shown, card, data, entities_for, image_url, url, automatic)
 
 
-async def deliver_post(bot, post: ReadyPost, chat_id: str) -> SentPost | None:
-    """None si Telegram no lo aceptó."""
-    sent = await asyncio.to_thread(
-        send_deal_post,
+async def deliver_post(
+    bot, post: ReadyPost, chat_id: str, publish: Callable[..., Awaitable[str | None]] | None = None,
+) -> SentPost | None:
+    """None si Telegram no lo aceptó. `publish` sustituye al envío por el bot (canal
+    principal con el mensajero)."""
+    send = publish or partial(asyncio.to_thread, send_deal_post)
+    sent = await send(
         bot,
         text=post.text,
         entities_for=post.entities_for,

@@ -84,3 +84,11 @@ local-env/config.local.json
 
 # Copias de seguridad de la base de datos (servicio db-backup)
 buenchollo-api/backups/
+
+# ─── Mensajero de Telegram ──────────────────────────────────────────────────
+# La sesión da acceso a una cuenta personal: vive fuera del repo; esto es solo
+# una red de seguridad por si alguien la copia aquí.
+*.session
+*.session-journal
+*.session-wal
+*.session-shm

@@ -155,6 +155,8 @@ class ScheduledDealRepository:
             .where(
                 ScheduledDeal.status == ScheduledDealStatus.SCHEDULED,
                 ScheduledDeal.scheduled_at <= cutoff,
+                # Enviada hace poco y todavía comprobándose: no va con retraso.
+                or_(ScheduledDeal.claimed_at.is_(None), ScheduledDeal.claimed_at <= cutoff),
                 # Las automáticas tienen su propia vigilancia (deal_autopilot).
                 ScheduledDeal.origin == ORIGIN_MANUAL,
                 or_(
