@@ -2,7 +2,7 @@
  * Los mismos E2E sobre la compilación de producción servida como Worker
  * (wrangler), más `ssr.spec.ts`, que necesita una API simulada en el servidor.
  */
-import { defineConfig } from "@playwright/test";
+import { defineConfig, devices } from "@playwright/test";
 import base from "./playwright.config";
 
 const PORT = Number(process.env.PLAYWRIGHT_PORT) || 8080;
@@ -12,9 +12,22 @@ const SUPABASE_URL = "https://dummy.supabase.co";
 // También la leen los specs que simulan una sesión: debe ser la compilada.
 process.env.VITE_SUPABASE_URL = SUPABASE_URL;
 
+const chrome = { ...devices["Desktop Chrome"] };
+
 export default defineConfig({
   ...base,
   testIgnore: [],
+  // `ssr` va antes y a solas: comparte con el resto la API simulada, que al
+  // terminar deja apagada.
+  projects: [
+    { name: "ssr", testMatch: /ssr\.spec\.ts/, use: chrome },
+    {
+      name: "chromium",
+      testIgnore: /ssr\.spec\.ts/,
+      dependencies: ["ssr"],
+      use: chrome,
+    },
+  ],
   webServer: [
     {
       command: "node e2e/support/ssr-api.mjs",

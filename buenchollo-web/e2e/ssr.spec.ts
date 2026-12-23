@@ -42,6 +42,11 @@ function countPostRequests(page: Page): () => number {
 // Comparten la versión de los datos de la API simulada.
 test.describe.configure({ mode: "default" });
 
+// Los demás specs necesitan la API apagada.
+test.afterAll(async ({ request }) => {
+  await request.delete(`${API}/__state`);
+});
+
 test.describe("Cada petición al servidor usa sus propios datos", () => {
   for (const { path, names } of [
     { path: "/blog", names: ["Articulo"] },
@@ -103,9 +108,9 @@ test.describe("Navegador", () => {
     const requests = countPostRequests(page);
     await page.goto("/blog", { waitUntil: "networkidle" });
     await expect(page.getByText("Articulo zeta").first()).toBeVisible();
-    // La lista ya viene en el HTML: solo se pide el destacado, que no va en él.
+    // La lista y los destacados ya vienen en el HTML.
     const afterLoad = requests();
-    expect(afterLoad).toBeLessThanOrEqual(1);
+    expect(afterLoad).toBe(0);
 
     await page.locator('.site-nav a[href="/categorias"]').click();
     await expect(page).toHaveURL(/\/categorias$/);

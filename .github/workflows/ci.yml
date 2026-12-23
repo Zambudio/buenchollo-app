@@ -215,8 +215,8 @@ jobs:
           VITE_API_URL: http://localhost:9999
         run: npm run test:e2e
 
-      - name: Ejecutar tests SSR sobre la compilación de producción
-        run: npm run test:e2e:prod -- ssr
+      - name: Ejecutar tests E2E y SSR sobre la compilación de producción
+        run: npm run test:e2e:prod
 
       - name: Subir reporte HTML de Playwright
         if: failure()

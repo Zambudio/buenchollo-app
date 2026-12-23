@@ -10,7 +10,9 @@ const PORT = Number(process.env.SSR_API_PORT) || 9998;
 const OLD_DATE = "2026-07-01T10:00:00Z";
 const DEFAULT_STATE = { version: "v1", delayMs: 0, dealDate: OLD_DATE };
 
-let state = DEFAULT_STATE;
+// Apagada (503) salvo mientras corre `ssr.spec.ts`: los demás specs simulan la
+// API en el navegador y el servidor no debe darles otros datos.
+let state = null;
 let requests = [];
 
 const CATEGORY = {
@@ -92,6 +94,10 @@ createServer(async (req, res) => {
     requests = [];
     return json(200, state);
   }
+  if (url.pathname === "/__state" && req.method === "DELETE") {
+    state = null;
+    return json(200, {});
+  }
   if (url.pathname === "/__requests") return json(200, requests);
   if (url.pathname === "/health") return json(200, {});
 
@@ -101,8 +107,8 @@ createServer(async (req, res) => {
     cookie: req.headers.cookie ?? null,
     browser: Boolean(req.headers.origin),
   });
-  const body = respond(url.pathname, url.searchParams);
-  if (state.delayMs) await new Promise((resolve) => setTimeout(resolve, state.delayMs));
+  const body = state ? respond(url.pathname, url.searchParams) : undefined;
+  if (state?.delayMs) await new Promise((resolve) => setTimeout(resolve, state.delayMs));
   // Lo no simulado responde como una API caída, igual que en los E2E sin API.
   return body === undefined ? json(503, { detail: "No simulado" }) : json(200, body);
 }).listen(PORT, () => console.log(`API simulada en http://localhost:${PORT}`));
