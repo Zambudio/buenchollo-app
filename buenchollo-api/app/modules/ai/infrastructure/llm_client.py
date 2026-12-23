@@ -234,7 +234,8 @@ class OpenAICompatibleLLMClient:
         # Texto: max_tokens siempre (también None). JSON: solo si viene informado.
         if not json_mode or max_tokens:
             kwargs["max_tokens"] = max_tokens
-        if attempt.official and _REASONING_MODEL.match(attempt.model):
+        is_openai = attempt.official or "api.openai.com" in self.settings.effective_ai_base_url
+        if is_openai and _REASONING_MODEL.match(attempt.model):
             _adapt_to_reasoning_model(kwargs)
         if not json_mode:
             return (yield attempt.official, kwargs)
