@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-23** (PR #204, mensajero de Telegram: TD-84 cerrada y nuevas TD-94 a TD-97; TD-93, fechas de modificación; TD-92, visto al comprobar el despliegue de la PR #191; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-23** (PR #204, mensajero de Telegram: TD-84 cerrada y nuevas TD-94 y TD-96 a TD-98; TD-93, fechas de modificación; TD-92, visto al comprobar el despliegue de la PR #191; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -166,7 +166,7 @@
 - **TD-94 — Nadie avisa si los iconos animados se pierden por algo que no sea la sesión** (servicio parado, sin Premium, cuenta limitada 24 h).
   Los chollos salen igual por el bot y el motivo queda en el log. Se dejó así porque el dueño pidió avisos solo por la sesión y por lo que no
   sale. Si molesta, un aviso tras varias horas seguidas sin animación.
-- **TD-95 — `cloudflared` y `db-backup` cargan el `.env` entero**, también `TELEGRAM_RELAY_TOKEN`, que con acceso a la red interna deja publicar en
+- **TD-98 — `cloudflared` y `db-backup` cargan el `.env` entero**, también `TELEGRAM_RELAY_TOKEN`, que con acceso a la red interna deja publicar en
   el canal. Ya pasaba con las demás claves. Es un cambio del compose de producción: hacerlo aparte, dando a cada uno solo sus variables.
 - **TD-96 — El panel propone «Canal Admin» por defecto**, que va por el bot y sin iconos. Cambiarlo a «Canal General» al encender el mensajero es
   decisión del dueño: hoy revisa en Admin y reenvía a mano.
