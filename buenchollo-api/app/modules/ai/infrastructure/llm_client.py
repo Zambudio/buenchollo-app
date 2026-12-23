@@ -18,6 +18,20 @@ _JSON_CODE_BLOCK_PATTERN = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGN
 _JSON_OBJECT_PATTERN = re.compile(r"(\{[\s\S]*\})", re.DOTALL)
 _JSON_ARRAY_PATTERN = re.compile(r"(\[[\s\S]*\])", re.DOTALL)
 
+# Modelos de razonamiento de OpenAI (gpt-5 en adelante y serie o): rechazan
+# `max_tokens` y `temperature` con un 400 (TD-75).
+_REASONING_MODEL = re.compile(r"^(?:gpt-(?:[5-9]|\d{2,})|o\d)", re.IGNORECASE)
+# El razonamiento gasta del mismo cupo que la respuesta: con menos, sale vacía.
+_MIN_REASONING_TOKENS = 2000
+
+
+def _adapt_to_reasoning_model(kwargs: dict[str, Any]) -> None:
+    kwargs.pop("temperature", None)
+    max_tokens = kwargs.pop("max_tokens", None)
+    if max_tokens:
+        kwargs["max_completion_tokens"] = max(max_tokens, _MIN_REASONING_TOKENS)
+    kwargs["reasoning_effort"] = "low"
+
 
 def extract_json_payload(raw_text: str) -> dict[str, Any] | list[Any] | None:
     """Extrae y parsea un objeto o array JSON de forma tolerante a fallos.
@@ -220,6 +234,8 @@ class OpenAICompatibleLLMClient:
         # Texto: max_tokens siempre (también None). JSON: solo si viene informado.
         if not json_mode or max_tokens:
             kwargs["max_tokens"] = max_tokens
+        if attempt.official and _REASONING_MODEL.match(attempt.model):
+            _adapt_to_reasoning_model(kwargs)
         if not json_mode:
             return (yield attempt.official, kwargs)
         with_format = {**kwargs, "response_format": {"type": "json_object"}}

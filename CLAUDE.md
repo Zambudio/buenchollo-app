@@ -39,7 +39,7 @@ Proyecto personal en producción — las decisiones técnicas deben ser defendib
 - **ADR-001**: Monolito Modular con FastAPI y Clean Architecture pragmática
 - **ADR-002**: Migración de BaaS directo a API Gateway — el frontend nunca llama a Supabase DB directamente
 - **ADR-013**: Motor de IA unificado con OmniRoute / OpenCode, fallback de modelos gratuitos
-- **ADR-017 a ADR-019**: catálogo permanente, tops comunitarios (retirados por ADR-026) y redes de afiliación. **ADR-026**: categorías en «pasillos». **ADR-027**: publicador automático del blog desde Drive. **ADR-028**: presupuesto de transferencia de Supabase (reglas para jobs e imágenes nuevas). Índice completo en [`docs/adr/00-index.md`](docs/adr/00-index.md)
+- **ADR-017 a ADR-019**: catálogo permanente, tops comunitarios (retirados por ADR-026) y redes de afiliación. **ADR-026**: categorías en «pasillos». **ADR-027**: publicador automático del blog desde Drive. **ADR-028**: presupuesto de transferencia de Supabase (reglas para jobs e imágenes nuevas). **ADR-029**: publicación automática de chollos. Índice completo en [`docs/adr/00-index.md`](docs/adr/00-index.md)
 
 ---
 
@@ -69,6 +69,7 @@ app/
     ├── comments/          # comentarios de chollos
     ├── blog/ · blog_comments/  # CMS del blog (ADR-011) y sus comentarios
     ├── blog_autopublish/  # publicador automático del blog desde Drive: Amazon, quitafondos rembg, portada IA (ADR-027)
+    ├── deal_autopilot/    # publicación automática de chollos de Amazon: apagado, prueba o en marcha desde /admin/automatico (ADR-029)
     ├── analytics/         # analítica first-party (ADR-014)
     ├── scheduled_deals/   # publicaciones programadas (web + Telegram)
     ├── scheduled_tasks/   # motor de tareas programadas: revisión diaria de precios (ADR-012)
@@ -189,7 +190,7 @@ Cuando una tienda de **Awin o Tradedoubler** apruebe la solicitud de afiliación
 
 ---
 
-## Estado actual (2026-12-22)
+## Estado actual (2026-12-23)
 
 - **Web en producción** en `https://buenchollotech.com` (frontend TanStack Start SSR como **Cloudflare Worker**; deploy automático al hacer push a `main` vía Workers Builds).
 - **API** FastAPI en el NAS Synology, expuesta en `https://api.buenchollotech.com` vía **Cloudflare Tunnel** (sin abrir puertos, sin DDNS). `APP_ENV=production`, CORS cerrado al dominio.
@@ -197,7 +198,7 @@ Cuando una tienda de **Awin o Tradedoubler** apruebe la solicitud de afiliación
 - Login Google (Supabase) OK · Panel admin funcionando · CI de `main` en verde · flujo `main`/`develop` operativo.
 - Funcionalidad viva: chollos y catálogo permanente con revisión diaria de precios e histórico, propuestas de usuarios, categorías en «pasillos» con portada persistente e intro editable (ADR-026; pasillos y menú lateral ordenados por chollos activos; los tops comunitarios se retiraron), hero visual en portada (`HomeHero`, o el de campaña durante una campaña), alertas (in-app y resumen por correo), blog (con publicador automático desde Drive a las 21:00 y portadas siempre fotográficas, ADR-027; guía [`docs/guides/BLOG-AUTOPUBLICADOR.md`](docs/guides/BLOG-AUTOPUBLICADOR.md)), Telegram con registro de publicaciones, icono de compra por tienda y versión WhatsApp, tarjeta de oferta en cada chollo (ADR-021; el texto del post ya no repite precio ni ahorro), resumen semanal de los domingos con collage 1200 × 800, resumen y «Top de la semana» solo con chollos publicados por primera vez esa semana, publicación automática en el feed de Instagram (ADR-022, activa en @buenchollotech con token de usuario del sistema y `INSTAGRAM_CHANNELS`; Telegram e Instagram desacoplados por el bus de eventos, ADR-023; guía [`docs/guides/INSTAGRAM.md`](docs/guides/INSTAGRAM.md)), publicación automática en el Canal de WhatsApp (ADR-024, guía [`docs/guides/WHATSAPP.md`](docs/guides/WHATSAPP.md)) y en la página de Facebook (ADR-025, guía [`docs/guides/FACEBOOK.md`](docs/guides/FACEBOOK.md)), ambas activas desde el 2026-11-26, iconos de las cuatro redes en la barra y el pie, fichas «Sin oferta» encontrables en la búsqueda y borradores aparcados que la revisión diaria vuelve a publicar (ADR-017 § 8). Historial en [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
 - **Awin / Tradedoubler**: Coolmod (Awin) activo con autocompletado con IA al importar; el aviso del post lo decide el servidor y el aviso genérico se retiró (migración `20261122120000`). Activar otra tienda: [`docs/guides/AFFILIATE-ACTIVATION-RUNBOOK.md`](docs/guides/AFFILIATE-ACTIVATION-RUNBOOK.md).
-- **Publicador del blog** (#178 y #183, desplegados el 2026-12-22): `gpt-6-luna`; si OpenAI está caída para la pasada sin crear borradores y avisa; los accesorios no se toman por el producto. Comandos `requeue` y `restore` en la guía.
+- **Publicador del blog** (#178 y #183, desplegados el 2026-12-22): `gpt-6-luna`; si OpenAI está caída para la pasada sin crear borradores y avisa; los accesorios no se toman por el producto. Comandos `requeue` y `restore` en la guía. Desde el 2026-12-23 (#187 y #189) comprueba que el recorte no pierde producto, descarta libros y para la pasada si falla el quitafondos (`buenchollo-rembg`, un proceso por máscara, tope de 1000 MB); `recut` rehace fotos ya publicadas.
 - **Operación** (#175 y #176, desplegados el 2026-12-10 y el 2026-12-13): logs `json-file` y cola de logs que no bloquea, vigilante de programaciones atrasadas en la API (`TELEGRAM_OPS_CHAT_ID` sin configurar en producción a 2026-12-13: avisa solo en el log), copia de la BD cada 3 días y colas de redes cada 5 min (ADR-028). Alembic `20261210120000` (`scheduled_deals.overdue_notified_at`) en `main` y en producción.
 - **Deuda técnica**: registro vivo y completo en [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md). Lo más urgente: rotar el token del Cloudflare Tunnel (TD-21) y que el NAS ejecute la copia de trabajo del share (TD-31: mantenerla en `main`).
 

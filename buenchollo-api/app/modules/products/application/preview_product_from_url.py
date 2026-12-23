@@ -17,6 +17,14 @@ class ProductProviderUnavailableError(ServiceUnavailableError):
     """Raised when the external product provider is not configured or unavailable."""
 
 
+class ProductProviderBusyError(ProductProviderUnavailableError):
+    """Fallo pasajero del proveedor (429, 5xx o red): merece la pena reintentar."""
+
+    def __init__(self, message: str, *, rate_limited: bool = False):
+        super().__init__(message)
+        self.rate_limited = rate_limited
+
+
 # ── Puertos (abstracciones del dominio/aplicación) ───────────────────────────
 
 class ProductPreviewProvider(Protocol):

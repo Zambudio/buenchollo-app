@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.facebook.domain.models import POST_PENDING, FacebookPost
+from app.modules.facebook.domain.models import POST_ERROR, POST_PENDING, FacebookPost
 
 
 class FacebookRepository:
@@ -14,6 +16,13 @@ class FacebookRepository:
         self.session.add(post)
         await self.session.flush()
         return post
+
+    async def queued_since(self, since: datetime) -> int:
+        """Publicadas o en cola desde entonces (las fallidas no cuentan)."""
+        rows = await self.session.execute(
+            select(func.count()).select_from(FacebookPost).where(FacebookPost.created_at >= since, FacebookPost.status != POST_ERROR)
+        )
+        return rows.scalar_one()
 
     async def pending_ids(self, limit: int = 10) -> list[str]:
         rows = await self.session.execute(

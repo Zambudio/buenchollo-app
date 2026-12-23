@@ -183,9 +183,15 @@
   <td>2026-12-13</td>
 </tr>
 <tr>
+  <td><a href="ADR-029-publicacion-automatica-chollos.md">029</a></td>
+  <td>🤖 Publicación automática de chollos</td>
+  <td>✅ Aceptado</td>
+  <td>2026-12-22</td>
+</tr>
+<tr>
   <td><a href="ADR-030-buscador-tolerante.md">030</a></td>
   <td>🔍 Buscador tolerante y registro de búsquedas sin resultado</td>
-  <td>📝 Propuesto</td>
+  <td>✅ Aceptado</td>
   <td>2026-12-23</td>
 </tr>
 </tbody>

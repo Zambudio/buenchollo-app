@@ -17,8 +17,8 @@ import { Route as BlogRouteImport } from './routes/blog'
 import { Route as CategoriasRouteImport } from './routes/categorias'
 import { Route as ContactoRouteImport } from './routes/contacto'
 import { Route as ExplorarRouteImport } from './routes/explorar'
-import { Route as FavoritosRouteImport } from './routes/favoritos'
 import { Route as FacebookRouteImport } from './routes/facebook'
+import { Route as FavoritosRouteImport } from './routes/favoritos'
 import { Route as InstagramRouteImport } from './routes/instagram'
 import { Route as LlmsDottxtRouteImport } from './routes/llms[.]txt'
 import { Route as LoginRouteImport } from './routes/login'
@@ -40,6 +40,7 @@ import { Route as WhatsappRouteImport } from './routes/whatsapp'
 import { Route as AdminIndexRouteImport } from './routes/admin.index'
 import { Route as AdminAfiliacionRouteImport } from './routes/admin.afiliacion'
 import { Route as AdminAnaliticaRouteImport } from './routes/admin.analitica'
+import { Route as AdminAutomaticoRouteImport } from './routes/admin.automatico'
 import { Route as AdminBlogRouteImport } from './routes/admin.blog'
 import { Route as AdminCategoriasRouteImport } from './routes/admin.categorias'
 import { Route as AdminChollosRouteImport } from './routes/admin.chollos'
@@ -97,14 +98,14 @@ const ExplorarRoute = ExplorarRouteImport.update({
   path: '/explorar',
   getParentRoute: () => rootRouteImport,
 } as any)
-const FavoritosRoute = FavoritosRouteImport.update({
-  id: '/favoritos',
-  path: '/favoritos',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const FacebookRoute = FacebookRouteImport.update({
   id: '/facebook',
   path: '/facebook',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FavoritosRoute = FavoritosRouteImport.update({
+  id: '/favoritos',
+  path: '/favoritos',
   getParentRoute: () => rootRouteImport,
 } as any)
 const InstagramRoute = InstagramRouteImport.update({
@@ -212,6 +213,11 @@ const AdminAnaliticaRoute = AdminAnaliticaRouteImport.update({
   path: '/analitica',
   getParentRoute: () => AdminRoute,
 } as any)
+const AdminAutomaticoRoute = AdminAutomaticoRouteImport.update({
+  id: '/automatico',
+  path: '/automatico',
+  getParentRoute: () => AdminRoute,
+} as any)
 const AdminBlogRoute = AdminBlogRouteImport.update({
   id: '/blog',
   path: '/blog',
@@ -302,8 +308,8 @@ export interface FileRoutesByFullPath {
   '/categorias': typeof CategoriasRoute
   '/contacto': typeof ContactoRoute
   '/explorar': typeof ExplorarRoute
-  '/favoritos': typeof FavoritosRoute
   '/facebook': typeof FacebookRoute
+  '/favoritos': typeof FavoritosRoute
   '/instagram': typeof InstagramRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/login': typeof LoginRoute
@@ -324,6 +330,7 @@ export interface FileRoutesByFullPath {
   '/whatsapp': typeof WhatsappRoute
   '/admin/afiliacion': typeof AdminAfiliacionRoute
   '/admin/analitica': typeof AdminAnaliticaRoute
+  '/admin/automatico': typeof AdminAutomaticoRoute
   '/admin/blog': typeof AdminBlogRoute
   '/admin/categorias': typeof AdminCategoriasRoute
   '/admin/chollos': typeof AdminChollosRoute
@@ -350,8 +357,8 @@ export interface FileRoutesByTo {
   '/categorias': typeof CategoriasRoute
   '/contacto': typeof ContactoRoute
   '/explorar': typeof ExplorarRoute
-  '/favoritos': typeof FavoritosRoute
   '/facebook': typeof FacebookRoute
+  '/favoritos': typeof FavoritosRoute
   '/instagram': typeof InstagramRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/login': typeof LoginRoute
@@ -372,6 +379,7 @@ export interface FileRoutesByTo {
   '/whatsapp': typeof WhatsappRoute
   '/admin/afiliacion': typeof AdminAfiliacionRoute
   '/admin/analitica': typeof AdminAnaliticaRoute
+  '/admin/automatico': typeof AdminAutomaticoRoute
   '/admin/blog': typeof AdminBlogRoute
   '/admin/categorias': typeof AdminCategoriasRoute
   '/admin/chollos': typeof AdminChollosRoute
@@ -400,8 +408,8 @@ export interface FileRoutesById {
   '/categorias': typeof CategoriasRoute
   '/contacto': typeof ContactoRoute
   '/explorar': typeof ExplorarRoute
-  '/favoritos': typeof FavoritosRoute
   '/facebook': typeof FacebookRoute
+  '/favoritos': typeof FavoritosRoute
   '/instagram': typeof InstagramRoute
   '/llms.txt': typeof LlmsDottxtRoute
   '/login': typeof LoginRoute
@@ -422,6 +430,7 @@ export interface FileRoutesById {
   '/whatsapp': typeof WhatsappRoute
   '/admin/afiliacion': typeof AdminAfiliacionRoute
   '/admin/analitica': typeof AdminAnaliticaRoute
+  '/admin/automatico': typeof AdminAutomaticoRoute
   '/admin/blog': typeof AdminBlogRoute
   '/admin/categorias': typeof AdminCategoriasRoute
   '/admin/chollos': typeof AdminChollosRoute
@@ -451,8 +460,8 @@ export interface FileRouteTypes {
     | '/categorias'
     | '/contacto'
     | '/explorar'
-    | '/favoritos'
     | '/facebook'
+    | '/favoritos'
     | '/instagram'
     | '/llms.txt'
     | '/login'
@@ -473,6 +482,7 @@ export interface FileRouteTypes {
     | '/whatsapp'
     | '/admin/afiliacion'
     | '/admin/analitica'
+    | '/admin/automatico'
     | '/admin/blog'
     | '/admin/categorias'
     | '/admin/chollos'
@@ -499,8 +509,8 @@ export interface FileRouteTypes {
     | '/categorias'
     | '/contacto'
     | '/explorar'
-    | '/favoritos'
     | '/facebook'
+    | '/favoritos'
     | '/instagram'
     | '/llms.txt'
     | '/login'
@@ -521,6 +531,7 @@ export interface FileRouteTypes {
     | '/whatsapp'
     | '/admin/afiliacion'
     | '/admin/analitica'
+    | '/admin/automatico'
     | '/admin/blog'
     | '/admin/categorias'
     | '/admin/chollos'
@@ -548,8 +559,8 @@ export interface FileRouteTypes {
     | '/categorias'
     | '/contacto'
     | '/explorar'
-    | '/favoritos'
     | '/facebook'
+    | '/favoritos'
     | '/instagram'
     | '/llms.txt'
     | '/login'
@@ -570,6 +581,7 @@ export interface FileRouteTypes {
     | '/whatsapp'
     | '/admin/afiliacion'
     | '/admin/analitica'
+    | '/admin/automatico'
     | '/admin/blog'
     | '/admin/categorias'
     | '/admin/chollos'
@@ -598,8 +610,8 @@ export interface RootRouteChildren {
   CategoriasRoute: typeof CategoriasRoute
   ContactoRoute: typeof ContactoRoute
   ExplorarRoute: typeof ExplorarRoute
-  FavoritosRoute: typeof FavoritosRoute
   FacebookRoute: typeof FacebookRoute
+  FavoritosRoute: typeof FavoritosRoute
   InstagramRoute: typeof InstagramRoute
   LlmsDottxtRoute: typeof LlmsDottxtRoute
   LoginRoute: typeof LoginRoute
@@ -682,18 +694,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ExplorarRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/favoritos': {
-      id: '/favoritos'
-      path: '/favoritos'
-      fullPath: '/favoritos'
-      preLoaderRoute: typeof FavoritosRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/facebook': {
       id: '/facebook'
       path: '/facebook'
       fullPath: '/facebook'
       preLoaderRoute: typeof FacebookRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/favoritos': {
+      id: '/favoritos'
+      path: '/favoritos'
+      fullPath: '/favoritos'
+      preLoaderRoute: typeof FavoritosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/instagram': {
@@ -843,6 +855,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminAnaliticaRouteImport
       parentRoute: typeof AdminRoute
     }
+    '/admin/automatico': {
+      id: '/admin/automatico'
+      path: '/automatico'
+      fullPath: '/admin/automatico'
+      preLoaderRoute: typeof AdminAutomaticoRouteImport
+      parentRoute: typeof AdminRoute
+    }
     '/admin/blog': {
       id: '/admin/blog'
       path: '/blog'
@@ -961,6 +980,7 @@ declare module '@tanstack/react-router' {
 interface AdminRouteChildren {
   AdminAfiliacionRoute: typeof AdminAfiliacionRoute
   AdminAnaliticaRoute: typeof AdminAnaliticaRoute
+  AdminAutomaticoRoute: typeof AdminAutomaticoRoute
   AdminBlogRoute: typeof AdminBlogRoute
   AdminCategoriasRoute: typeof AdminCategoriasRoute
   AdminChollosRoute: typeof AdminChollosRoute
@@ -978,6 +998,7 @@ interface AdminRouteChildren {
 const AdminRouteChildren: AdminRouteChildren = {
   AdminAfiliacionRoute: AdminAfiliacionRoute,
   AdminAnaliticaRoute: AdminAnaliticaRoute,
+  AdminAutomaticoRoute: AdminAutomaticoRoute,
   AdminBlogRoute: AdminBlogRoute,
   AdminCategoriasRoute: AdminCategoriasRoute,
   AdminChollosRoute: AdminChollosRoute,
@@ -1013,8 +1034,8 @@ const rootRouteChildren: RootRouteChildren = {
   CategoriasRoute: CategoriasRoute,
   ContactoRoute: ContactoRoute,
   ExplorarRoute: ExplorarRoute,
-  FavoritosRoute: FavoritosRoute,
   FacebookRoute: FacebookRoute,
+  FavoritosRoute: FavoritosRoute,
   InstagramRoute: InstagramRoute,
   LlmsDottxtRoute: LlmsDottxtRoute,
   LoginRoute: LoginRoute,

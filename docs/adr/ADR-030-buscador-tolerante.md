@@ -1,6 +1,6 @@
 # ADR-030: Buscador tolerante y registro de búsquedas sin resultado
 
-- **Estado:** propuesta (2026-12-23; pasa a aceptada al fusionar)
+- **Estado:** aceptada (2026-12-23)
 - **Relacionadas:** [ADR-014](ADR-014-analitica-first-party-atribucion-sesiones.md), [ADR-023](ADR-023-bus-de-eventos-entre-modulos.md),
   [ADR-028](ADR-028-presupuesto-transferencia-supabase.md)
 - **Diseño:** [`2026-12-22-buscador-tolerante-design.md`](../superpowers/specs/2026-12-22-buscador-tolerante-design.md)
@@ -44,6 +44,8 @@ Opción 4:
   Steam Deck, y esa búsqueda no cuenta como demanda.
 - Un nombre propio escrito en el buscador no se puede detectar: se borra a los 90 días.
 - Un anónimo puede agotar los 500 textos de un día; la tabla queda acotada, pero ese día no se apunta nada nuevo.
+- Algunas búsquedas normales no cuentan como demanda porque suman 7 cifras («rtx 4070 1440p», «1920x1080 144hz»). Es el
+  lado prudente: la búsqueda funciona igual.
 - El contador es orientativo: no cuenta quién busca y agrupa repeticiones de 10 minutos en cada proceso de la API (hay 2).
 
 Consultar la demanda (solo lectura):

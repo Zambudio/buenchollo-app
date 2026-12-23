@@ -18,4 +18,5 @@ async def on_deal_post_published(event: DealPostPublished) -> None:
         card=event.card,
         image_url=event.image_url,
         download=event.download,
+        automatic=event.automatic,
     )

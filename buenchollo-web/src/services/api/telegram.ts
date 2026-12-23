@@ -34,6 +34,8 @@ export interface TelegramGenerateResponse {
 
 export interface TelegramNotifyResponse {
   ok: boolean;
+  /** Telegram no respondió: pudo salir o no. No se reenvía. */
+  unconfirmed?: boolean;
   whatsapp_sent?: boolean;
   whatsapp_queued?: boolean;
 }

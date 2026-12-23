@@ -47,4 +47,6 @@ class WhatsAppPost(Base):
     )
     # No sale antes de esta hora (un margen aleatorio de segundos tras Telegram).
     not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Reserva confirmada justo antes de enviar: tras una caída a mitad no se repite.
+    sending_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

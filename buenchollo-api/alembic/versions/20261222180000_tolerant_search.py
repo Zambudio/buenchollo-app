@@ -5,14 +5,14 @@ guardar, también para las fichas existentes (reescribe la tabla: instantáneo c
 unos miles de filas). `search_misses` agrega por texto y día, sin identificadores.
 
 Revision ID: 20261222180000
-Revises: 20261210120000
+Revises: 20261222120000
 """
 
 import sqlalchemy as sa
 from alembic import op
 
 revision = "20261222180000"
-down_revision = "20261210120000"
+down_revision = "20261222120000"
 branch_labels = None
 depends_on = None
 

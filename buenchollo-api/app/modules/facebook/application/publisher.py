@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from app.core import events
 from app.core.config import Settings
 from app.core.jobs import job_session
+from app.core.network_posts import UNCONFIRMED, being_sent
 from app.modules.facebook.domain.models import POST_ERROR, POST_PUBLISHED, FacebookPost
 from app.modules.facebook.infrastructure.graph_client import FacebookApiError, FacebookGraphClient
 from app.modules.facebook.infrastructure.repository import FacebookRepository
@@ -103,10 +104,20 @@ class FacebookPublisher:
         return published
 
     async def _publish_one(self, post: FacebookPost, client, page_id: str, page_token: str, now: datetime) -> int:
+        if being_sent(post.sending_at, now):
+            return 0
+        if post.sending_at is not None:
+            self._published(post, None, now)
+            post.last_error = UNCONFIRMED
+            await self._notify(f"⚠️ Facebook: publicación sin confirmar tras un reinicio; revisa la página. {post.message[:80]}")
+            return 1
         if now - _aware(post.created_at) > MAX_AGE or post.attempts >= MAX_ATTEMPTS or not post.image:
             post.last_error = post.last_error or "Caducada sin publicarse"
             await self._fail(post)
             return 0
+        # Confirmado antes de publicar: ni un reinicio ni un fallo de BD la repiten.
+        post.sending_at = now
+        await self.session.commit()
         try:
             post_ref = await asyncio.to_thread(client.publish_photo, page_id, page_token, post.image, post.message)
             self._published(post, post_ref or None, now)
@@ -117,6 +128,7 @@ class FacebookPublisher:
                 post.last_error = "Facebook no confirmó la publicación (tiempo agotado); se da por publicada"
                 await self._notify(f"⚠️ Facebook no confirmó una publicación; revisa la página. {post.message[:80]}")
                 return 1
+            post.sending_at = None
             post.attempts += 1
             post.last_error = str(exc)[:500]
             if exc.token_invalid:

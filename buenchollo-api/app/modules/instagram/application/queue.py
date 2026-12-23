@@ -14,10 +14,12 @@ import asyncio
 import io
 import logging
 from collections.abc import Callable
+from datetime import datetime, timezone
 
 from PIL import Image, ImageOps
 
 from app.core.config import Settings
+from app.core.network_posts import has_room_for_automatic, start_of_day
 from app.modules.instagram.domain.caption import to_instagram_caption
 from app.modules.instagram.domain.models import InstagramPost
 from app.modules.instagram.infrastructure.repository import InstagramRepository
@@ -76,11 +78,22 @@ async def queue_instagram_post(
     card: bytes | None,
     image_url: str | None,
     download: Callable[[str], bytes | None] | None = None,
+    automatic: bool = False,
+    now: datetime | None = None,
 ) -> bool:
-    """Deja el post en la cola (`instagram_posts`). True si se encoló."""
+    """Deja el post en la cola (`instagram_posts`). True si se encoló.
+    `automatic`: lo publicó el sistema solo y respeta `INSTAGRAM_AUTO_DAILY_TOTAL`."""
     if not settings.instagram_enabled or not telegram_text:
         return False
+    now = now or datetime.now(timezone.utc)
     try:
+        if automatic:
+            async with session.begin_nested():
+                today = await InstagramRepository(session).queued_since(start_of_day(now))
+            if not has_room_for_automatic(today, settings.instagram_auto_daily_total, now,
+                                          settings.autopilot_start_hour, settings.autopilot_end_hour):
+                logger.info("Instagram: cupo de lo automático agotado por ahora; no se encola")
+                return False
         image = card
         if image is None and image_url and download is not None:
             image = await asyncio.to_thread(lambda: fit_photo(download(image_url)))
@@ -90,7 +103,7 @@ async def queue_instagram_post(
         caption = to_instagram_caption(telegram_text, settings.instagram_hashtags)
         async with session.begin_nested():
             await InstagramRepository(session).add_post(
-                InstagramPost(deal_id=str(deal_id) if deal_id else None, caption=caption, image=image)
+                InstagramPost(deal_id=str(deal_id) if deal_id else None, caption=caption, image=image, created_at=now)
             )
         return True
     except Exception:

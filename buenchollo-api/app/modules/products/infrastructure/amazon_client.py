@@ -12,7 +12,10 @@ import requests
 
 from app.core.config import Settings
 from app.core.ssrf import resolves_to_private_ip as _resolves_to_private_ip
-from app.modules.products.application.preview_product_from_url import ProductProviderUnavailableError
+from app.modules.products.application.preview_product_from_url import (
+    ProductProviderBusyError,
+    ProductProviderUnavailableError,
+)
 from app.modules.products.domain.entities import ProductPreview
 
 logger = logging.getLogger(__name__)
@@ -307,7 +310,7 @@ class AmazonProductClient:
                 timeout=15,
             )
         except requests.RequestException as exc:
-            raise ProductProviderUnavailableError(f"Error obteniendo token Amazon: {exc}") from exc
+            raise ProductProviderBusyError(f"Error obteniendo token Amazon: {exc}") from exc
 
         if resp.status_code != 200:
             text = resp.text
@@ -316,9 +319,10 @@ class AmazonProductClient:
                     "Amazon rechazó las credenciales (invalid_client). "
                     "Revisa AMAZON_CLIENT_ID y AMAZON_CLIENT_SECRET."
                 )
-            raise ProductProviderUnavailableError(
-                f"Error de autenticación Amazon ({resp.status_code}): {text[:200]}"
-            )
+            error = f"Error de autenticación Amazon ({resp.status_code}): {text[:200]}"
+            if resp.status_code == 429 or resp.status_code >= 500:
+                raise ProductProviderBusyError(error, rate_limited=resp.status_code == 429)
+            raise ProductProviderUnavailableError(error)
 
         data = resp.json()
         self._token = data["access_token"]
@@ -347,15 +351,17 @@ class AmazonProductClient:
         try:
             resp = requests.post(ITEMS_ENDPOINT, json=payload, headers=headers, timeout=20)
         except requests.RequestException as exc:
-            raise ProductProviderUnavailableError(f"Error llamando Amazon API: {exc}") from exc
+            raise ProductProviderBusyError(f"Error llamando Amazon API: {exc}") from exc
 
         if resp.status_code != 200:
             text = resp.text
             logger.error("Amazon API error %s: %s", resp.status_code, text[:500])
             if resp.status_code >= 500 or "InternalServerException" in text:
-                raise ProductProviderUnavailableError(
+                raise ProductProviderBusyError(
                     "Amazon autenticó la petición pero devolvió error interno. Reintenta más tarde."
                 )
+            if resp.status_code == 429:
+                raise ProductProviderBusyError("Amazon rechazó la petición (429)", rate_limited=True)
             raise ProductProviderUnavailableError(f"Amazon rechazó la petición ({resp.status_code})")
 
         data = resp.json()
@@ -422,6 +428,7 @@ class AmazonProductClient:
         )
         product.in_stock = not unavailable
 
+        product.seller_id = _j(listing, "merchantInfo", "id")
         delivery = listing.get("deliveryInfo") or {}
         if delivery.get("isAmazonFulfilled") is True:
             product.shipping_type = "Gestionado por Amazon"
@@ -438,7 +445,7 @@ class AmazonProductClient:
             return
         listing = next((e for e in listings if e.get("isBuyBoxWinner")), listings[0])
         deal_end = _j(listing, "dealDetails", "endTime")
-        logger.info("DEBUG: ASIN %s - deal_end raw: %s", product.asin, deal_end)
+        logger.debug("ASIN %s - deal_end raw: %s", product.asin, deal_end)
         if deal_end:
             date_part = str(deal_end).split("T")[0]
             product.expires_at = f"{date_part}T23:59:59"

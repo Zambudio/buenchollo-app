@@ -18,6 +18,13 @@ class WhatsAppRepository:
         await self.session.flush()
         return post
 
+    async def queued_since(self, since: datetime) -> int:
+        """Publicadas o en cola desde entonces (las fallidas no cuentan)."""
+        rows = await self.session.execute(
+            select(func.count()).select_from(WhatsAppPost).where(WhatsAppPost.created_at >= since, WhatsAppPost.status != POST_ERROR)
+        )
+        return rows.scalar_one()
+
     async def has_recent_for_deal(self, deal_id: str, since: datetime) -> bool:
         """Ya hay una publicación (pendiente o hecha) de ese chollo desde `since`:
         no se repite si sale en el canal principal y en el Admin."""

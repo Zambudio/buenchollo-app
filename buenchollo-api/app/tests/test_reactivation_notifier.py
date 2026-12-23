@@ -324,3 +324,11 @@ async def test_borrador_activado_ya_publicado_en_telegram_hace_poco_respeta_la_a
     notifier, bot, _ = _notifier(_deal(), publication=publication)
     assert await notifier.notify([DRAFT_EVENT], NOW) == 0
     bot.send_admin_notification.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_un_chollo_automatico_reactivado_no_avisa_al_canal_admin():
+    notifier, bot, matcher = _notifier(_deal(source="auto"))
+    assert await notifier.notify([EVENT], NOW) == 0
+    bot.send_admin_notification.assert_not_called()
+    matcher.notify_matching_alerts.assert_awaited_once()
