@@ -22,6 +22,8 @@ from app.modules.categories.domain.models import Category  # noqa: F401
 from app.modules.stores.domain.models import Store  # noqa: F401
 from app.modules.users.domain.models import Profile  # noqa: F401
 from app.modules.catalog.domain.models import Product, ProductListing  # noqa: F401
+from app.modules.products.domain.models import AmazonApiState  # noqa: F401
+from app.modules.store_search.domain.models import StoreSearchCache, StoreSearchClick  # noqa: F401
 from app.modules.affiliates.domain.models import AffiliateProgram, AffiliateFeedProduct  # noqa: F401
 from app.modules.telegram.domain.models import TelegramPublication  # noqa: F401
 from app.modules.facebook.domain.models import FacebookPost  # noqa: F401

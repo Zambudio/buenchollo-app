@@ -24,6 +24,7 @@ from app.modules.products.infrastructure.amazon_client import (
     AmazonProductClient,
     _j,
 )
+from app.modules.products.infrastructure.amazon_pace import wait_for_amazon_turn
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +130,7 @@ class AutopilotAmazonClient(AmazonProductClient):
             "x-marketplace": "www.amazon.es",
             "Content-Type": "application/json",
         }
+        wait_for_amazon_turn(self.settings)
         try:
             resp = requests.post(endpoint, json=payload, headers=headers, timeout=20)
         except requests.RequestException as exc:

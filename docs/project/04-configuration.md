@@ -176,6 +176,15 @@ valores de Telegram; sin ellos la programación queda en `error` y no se activa.
 | `GOOGLE_DRIVE_CLIENT_ID` / `GOOGLE_DRIVE_CLIENT_SECRET` / `GOOGLE_DRIVE_REFRESH_TOKEN` | (vacío) | OAuth de Drive («App de escritorio»); el token sale de `scripts/blog_autopublish.py authorize-drive` |
 | `BLOG_DRIVE_PENDING_FOLDER_ID` / `BLOG_DRIVE_PUBLISHED_FOLDER_ID` | carpetas reales | «Sin publicar» y «Publicados» |
 
+**Buscar en otras tiendas** ([ADR-032](../adr/ADR-032-buscar-en-otras-tiendas.md)). Todas son opcionales; se aplican al reiniciar la API:
+
+| Variable | Default | Descripción |
+|---|---|---|
+| `STORE_SEARCH_ENABLED` | `true` | `false` oculta el botón y cierra la búsqueda |
+| `STORE_SEARCH_AMAZON_DAILY_LIMIT` | `150` | Búsquedas en Amazon al día, aparte de las de las publicaciones; `0` = solo las demás tiendas |
+| `STORE_SEARCH_AWIN_ADVERTISERS` | `124624` | Tiendas de Awin que se consultan (advertiser id, separados por comas); solo si su programa admite comparadores |
+| `AMAZON_PACE_ENABLED` | `true` | Turno común de llamadas a Amazon entre la API, el scheduler y el blog; reiniciar también el scheduler |
+
 **Publicación automática de chollos** ([ADR-029](../adr/ADR-029-publicacion-automatica-chollos.md), guía [`PUBLICACION-AUTOMATICA.md`](../guides/PUBLICACION-AUTOMATICA.md)). Todas son opcionales; se enciende desde el panel, no aquí:
 
 | Variable | Default | Descripción |

@@ -107,6 +107,14 @@ function PoliticaDePrivacidad() {
               ningún otro identificador. Descartamos los textos que parecen correos o teléfonos y
               borramos el resto a los 90 días.
             </li>
+            <li>
+              <strong>Búsqueda en otras tiendas:</strong> solo si pulsas «Buscar en otras tiendas»,
+              nuestro servidor envía a Amazon el texto buscado, sin tu dirección IP, tu cuenta ni
+              ningún otro identificador. Guardamos ese texto con la respuesta un máximo de 24 horas,
+              tampoco vinculado a ti. Las fotos de esos resultados las carga tu navegador desde los
+              servidores de Amazon. De los enlaces que abres solo contamos cuántos clics recibe cada
+              tienda al día.
+            </li>
           </ul>
           <p>
             No tratamos categorías especiales de datos y no te pedimos más información de la
@@ -265,6 +273,10 @@ function PoliticaDePrivacidad() {
             <li>
               Los eventos de audiencia se eliminan automáticamente al alcanzar 25 meses; el
               identificador del navegador caduca como máximo a los 395 días.
+            </li>
+            <li>
+              Los recuentos diarios de clics por tienda, que no identifican a nadie, se borran a los
+              25 meses.
             </li>
           </ul>
           <p>

@@ -3,6 +3,16 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Buscar en otras tiendas (fase 2 del comparador, en PR, sin desplegar)
+
+- **Qué es**: en `/explorar`, un botón consulta Amazon y el catálogo de Coolmod. Destacado si no tenemos el producto y discreto si hay
+  resultados. Nunca se lanza solo. Decisiones y topes en [ADR-032](docs/adr/ADR-032-buscar-en-otras-tiendas.md).
+- **Amazon compartido**: turno común entre procesos, 150 búsquedas al día y prioridad para las publicaciones.
+- **Migración** `20261223150000`: aplicar **antes** que el código. Debe colgar de la `20261223120000` (PR #204) cuando esté en `develop`.
+- **Despliegue**: copia de seguridad, migración, share, reinicio de `buenchollo-api`, `buenchollo-scheduler` y `buenchollo-db-backup`, y después
+  la web. Sin cambios obligatorios de `.env`.
+- **Fase siguiente**: proveedor de precios de pago, pendiente de la cuenta del propietario.
+
 ## 2026-12-23 · Blog: «Actualizado el» solo si hubo una edición (PR #206, desplegada el 2026-12-23)
 
 - **Problema**: salía en todos los artículos, también en los nunca editados. Al publicar, `updated_at` y `published_at` se guardaban con unas
