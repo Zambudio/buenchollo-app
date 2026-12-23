@@ -191,7 +191,7 @@ Cuando una tienda de **Awin o Tradedoubler** apruebe la solicitud de afiliación
 
 ---
 
-## Estado actual (2026-12-23)
+## Estado actual (2026-12-24)
 
 - **Web en producción** en `https://buenchollotech.com` (frontend TanStack Start SSR como **Cloudflare Worker**; deploy automático al hacer push a `main` vía Workers Builds).
 - **API** FastAPI en el NAS Synology, expuesta en `https://api.buenchollotech.com` vía **Cloudflare Tunnel** (sin abrir puertos, sin DDNS). `APP_ENV=production`, CORS cerrado al dominio.
@@ -202,7 +202,9 @@ Cuando una tienda de **Awin o Tradedoubler** apruebe la solicitud de afiliación
 - **Buscar en otras tiendas** (#208, desplegado el 2026-12-23, ADR-032): botón en `/explorar` que consulta Amazon, Coolmod, Samsung y Carrefour solo al pulsarlo (las dos últimas, desde la #221; Carrefour, con aviso de disponibilidad y envío); 150 búsquedas en Amazon al día. Se apaga con `STORE_SEARCH_ENABLED=false`.
 - **Awin / Tradedoubler**: Coolmod (Awin) activo con autocompletado con IA al importar; el aviso del post lo decide el servidor y el aviso genérico se retiró (migración `20261122120000`). Activar otra tienda: [`docs/guides/AFFILIATE-ACTIVATION-RUNBOOK.md`](docs/guides/AFFILIATE-ACTIVATION-RUNBOOK.md).
 - **Publicador del blog** (#178 y #183, desplegados el 2026-12-22): `gpt-6-luna`; si OpenAI está caída para la pasada sin crear borradores y avisa; los accesorios no se toman por el producto. Comandos `requeue` y `restore` en la guía. Desde el 2026-12-23 (#187 y #189) comprueba que el recorte no pierde producto, descarta libros y para la pasada si falla el quitafondos (`buenchollo-rembg`, un proceso por máscara, tope de 1000 MB); `recut` rehace fotos ya publicadas.
-- **Publicación automática de chollos** (#188 y #200, desplegadas el 2026-12-23; en modo **prueba**): se maneja en `/admin/automatico`; guía [`docs/guides/PUBLICACION-AUTOMATICA.md`](docs/guides/PUBLICACION-AUTOMATICA.md).
+- **Blog** (#212, desplegada el 2026-12-23): carrusel de 4 destacados elegidos por la API ([`docs/guides/BLOG-CARRUSEL.md`](docs/guides/BLOG-CARRUSEL.md)).
+- **Mensajero de Telegram** (#204, encendido el 2026-12-23, ADR-031): `buenchollo-mensajero` publica el canal principal con la cuenta del dueño e iconos animados; si no puede, el bot. Desde el 2026-12-24 los chollos manuales también van directos al principal (#230) y necesitan un 10 % de descuento (#232); los avisos de fallo, siempre a Admin. Guía [`docs/guides/MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md).
+- **Publicación automática de chollos** (#188, #200, #209, #220 y #222; **en marcha** desde el 2026-12-23 a las 19:52): se maneja en `/admin/automatico`. Antes de reiniciar el scheduler, mira que no haya una automática a punto de salir: publica cada 15-60 min. Guía [`docs/guides/PUBLICACION-AUTOMATICA.md`](docs/guides/PUBLICACION-AUTOMATICA.md).
 - **Operación** (#175 y #176, desplegados el 2026-12-10 y el 2026-12-13): logs `json-file` y cola de logs que no bloquea, vigilante de programaciones atrasadas en la API (`TELEGRAM_OPS_CHAT_ID` sin configurar en producción a 2026-12-13: avisa solo en el log), copia de la BD cada 3 días y colas de redes cada 5 min (ADR-028). Cabeza de Alembic en `main`: `20261223180000` (#204).
 - **Deuda técnica**: registro vivo y completo en [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md). Lo más urgente: rotar el token del Cloudflare Tunnel (TD-21) y que el NAS ejecute la copia de trabajo del share (TD-31: mantenerla en `main`).
 

@@ -1,7 +1,7 @@
 # Mensajero de Telegram con iconos animados
 
 Fecha: 2026-12-22, revisado el 2026-12-23. Estado: **fase 1 probada con la cuenta real** (conserva iconos, formato y enlaces, sin remitente);
-**fase 2 construida y sin instalar**. Guías: [autorizar la cuenta](../../guides/MENSAJERO-TELEGRAM.md) e
+**fase 2 instalada y encendida el 2026-12-23**. Guías: [autorizar la cuenta](../../guides/MENSAJERO-TELEGRAM.md) e
 [instalar el servicio](../../guides/MENSAJERO-SERVICIO.md). Decisión: [ADR-031](../../adr/ADR-031-mensajero-telegram.md).
 
 ## Problema

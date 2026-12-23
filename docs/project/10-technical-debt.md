@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-23** (TD-96 cerrada: las manuales van al canal principal; nuevas TD-104 y TD-105; TD-102 y TD-103 cerradas; PR #204, mensajero de Telegram: TD-84 cerrada y nuevas TD-94, TD-97, TD-98 y TD-100; TD-93, fechas de modificación; TD-92 cerrada; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-24** (PR #232: nueva TD-106). Anterior: **2026-12-23** (TD-96 cerrada: las manuales van al canal principal; nuevas TD-104 y TD-105; TD-102 y TD-103 cerradas; PR #204, mensajero de Telegram: TD-84 cerrada y nuevas TD-94, TD-97, TD-98 y TD-100; TD-93, fechas de modificación; TD-92 cerrada; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -194,6 +194,11 @@
 - **TD-105 — Detalles del panel de Telegram** (revisión de la PR #230): los 1024 caracteres se cuentan en UTF-16, así que un texto al límite con muchos
   emojis puede bloquearse de más, y uno de 950 a 1024 puede pasarse si falla la tarjeta y hay que añadir el precio; publicar un `link.amazon` sin ficha
   guardada no reconoce el producto al evitar repeticiones. La manual más larga tiene 495 caracteres.
+- **TD-106 — Descuento mínimo del 10 %: detalles que quedan** (PR #232). La decisión de publicar es correcta; lo que falla es el número que se enseña o la ficha.
+  - Con un 9,5 % exacto la tarjeta puede enseñar «-9 %»: pinta el porcentaje que manda la web (`format.ts`) o el guardado, que puede ser el que informa
+    Amazon. Arreglo: usar siempre `shown_discount` y redondear igual en la web.
+  - Un automático cuyo descuento cae justo en ,5 al recalcularlo puede enseñar un punto más que antes.
+  - Si se cancela el relanzamiento de un chollo ya publicado, su ficha sigue activa en la web, aunque no llegue al 10 %.
 - **TD-97 — La imagen base del mensajero está fijada por huella** y no recibe parches sola. Revisarla al actualizar Telethon.
 
 ## 🟢 Baja — quitafondos del blog (2026-12-23)

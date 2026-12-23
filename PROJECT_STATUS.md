@@ -1,9 +1,9 @@
 # PROJECT_STATUS — BuenCholloTech
-*Actualización de producción: 2026-12-23 — Samsung y Carrefour en «Buscar en otras tiendas» (#221); release #226, `594e273`, a las 19:28; sin migraciones. Antes, el mismo día — un fallo de la base de datos ya no descoloca a los programadores (#217); release #225, `1fb83cf`, a las 19:11; sin migraciones. Antes, el mismo día — tipo de producto en la cola automática (#220) y porcentaje solo (#222); release #223, `7357d1c`, a las 18:19; sin migraciones. Antes, el mismo día — buscar en otras tiendas (#208); release #213, `0c8af48`, a las 15:11; Alembic `20261223150000`. Lo que salió después ese día está en sus entradas. Antes, el mismo día — fechas de edición correctas en el blog (#205 y #206); release #207, `6f74ab1` en `main`; sin migraciones. Antes, el mismo día — la prueba de la publicación automática elige como en marcha y sin casi iguales (#200); release #201, `c91872f` en `main`; sin migraciones. Antes, el mismo día — `gpt-6-luna` sustituye a `gpt-4o` (#197); release #198, `b99639f` en `main`; sin migraciones. Antes, el mismo día — buscador tolerante y registro de búsquedas sin resultado (#191); release #196, `23f69df`; Alembic `20261222180000`; publicación automática de chollos, instalada apagada (#188, release #195, `6b0e084`; Alembic `20261222120000`), y recortes del blog que no pierden producto, quitafondos con tope de memoria y 26 fotos rehechas (#187), y descarte de libros (#189); release #192, `316f729` en `main`; sin migraciones. Anterior, 2026-12-22 — publicador del blog: modelo vigente de OpenAI, parada segura si la IA está caída (#178, release #180) y accesorios que ya no se toman por el producto (#183, release #184, `b66d172` en `main`); sin migraciones. Anterior, 2026-12-13 — menos transferencia de Supabase (#176, squash `32ac6a8` en `main`): copia de la BD cada 3 días, colas de redes cada 5 min e imágenes en WebP. Anterior, 2026-12-10 — scheduler colgado por el driver de logs de Synology: logs `json-file`, cola de logs no bloqueante y vigilante de programaciones atrasadas (#175, squash `2255e70`, Alembic `20261210120000`). Anterior, 2026-12-09 — tarjeta de oferta de Telegram: se reintenta solo cuando es seguro que no llegó, con plazos totales reales, y sin duplicar posts (#173, squash `358d0ec` en `main`). Anterior, 2026-12-07 — portadas del blog siempre fotográficas: sin foto, el publicador genera una con IA en el estilo de la casa y nunca usa SVG (#168, `develop`→`main` #169); 10 portadas de la cola del 8 al 21-dic rehechas. Anterior, 2026-12-07 — el publicador automático del blog monta listas (también anidadas), tablas, «Resumen rápido» y recuadro de veredicto (#164, `develop`→`main` #165). Anterior, 2026-12-07 — artículos del blog con listas, tablas responsivas, resumen rápido y veredicto, y canonical/og:url siempre absolutos (#160, `develop`→`main` #161); cola del blog programada del 15 al 21-dic. Anterior, 2026-12-07 — publicador automático del blog desde Drive (#155, `develop`→`main` #157, Alembic `20261207120000`). Anterior, 2026-12-06 — categorías en «pasillos» con portada persistente y fin de los tops (ADR-026, #144/#146), ordenadas por chollos activos (#147/#148) y menú lateral con el mismo orden (TD-71, #149-#151). Alembic `20261206120000`; `develop` y `main` alineados. Anterior, 2026-12-05 — cola del Canal de WhatsApp de más reciente a más antiguo, sin publicar lo que ya no está en oferta, y tope de 48 al día (PR #140). Anterior, 2026-12-04 — recorte con marco ajustable y aviso de duplicado según estado al autorrellenar (PR #136). Anterior, 2026-12-03 — fichas «Sin oferta» encontrables y borradores aparcados revisados a diario (ADR-017 § 8-9); hero visual en la portada desde el 2026-12-02. Alembic `20261203120000`; `develop` y `main` alineados. Anterior, 2026-11-26 — `main` con Facebook automático en la página «Buenchollo Tech» (ADR-025), Canal de WhatsApp automático (ADR-024), Instagram (ADR-022) e iconos de las cuatro redes en la web.*
+*Actualización de producción: 2026-12-24 — descuento mínimo del 10 % (#232); release #233, `74ff37c`, a las 0:31; sin migraciones. Antes, el mismo día — los chollos manuales salen directos al canal principal (#230); release #231, `08ea9ed`, a las 0:16; sin migraciones. Anterior, 2026-12-23 — Samsung y Carrefour en «Buscar en otras tiendas» (#221); release #226, `594e273`, a las 19:28; sin migraciones. Antes, el mismo día — un fallo de la base de datos ya no descoloca a los programadores (#217); release #225, `1fb83cf`, a las 19:11; sin migraciones. Antes, el mismo día — tipo de producto en la cola automática (#220) y porcentaje solo (#222); release #223, `7357d1c`, a las 18:19; sin migraciones. Antes, el mismo día — mensajero de Telegram (#204), encendido a las 17:18; release #219, `99fd44d`; Alembic `20261223180000`. Antes, el mismo día — la web sin error #418 (#214); release #218, `92c7973`; solo web. Antes, el mismo día — «PVP recomendado» (#209), carrusel del blog (#212) y programador del blog (#211); release #216, `1fb0103`, a las 16:16; sin migraciones. Antes, el mismo día — buscar en otras tiendas (#208); release #213, `0c8af48`, a las 15:11; Alembic `20261223150000`. Antes, el mismo día — fechas de edición correctas en el blog (#205 y #206); release #207, `6f74ab1` en `main`; sin migraciones. Antes, el mismo día — la prueba de la publicación automática elige como en marcha y sin casi iguales (#200); release #201, `c91872f` en `main`; sin migraciones. Antes, el mismo día — `gpt-6-luna` sustituye a `gpt-4o` (#197); release #198, `b99639f` en `main`; sin migraciones. Antes, el mismo día — buscador tolerante y registro de búsquedas sin resultado (#191); release #196, `23f69df`; Alembic `20261222180000`; publicación automática de chollos, instalada apagada (#188, release #195, `6b0e084`; Alembic `20261222120000`), y recortes del blog que no pierden producto, quitafondos con tope de memoria y 26 fotos rehechas (#187), y descarte de libros (#189); release #192, `316f729` en `main`; sin migraciones. Anterior, 2026-12-22 — publicador del blog: modelo vigente de OpenAI, parada segura si la IA está caída (#178, release #180) y accesorios que ya no se toman por el producto (#183, release #184, `b66d172` en `main`); sin migraciones. Anterior, 2026-12-13 — menos transferencia de Supabase (#176, squash `32ac6a8` en `main`): copia de la BD cada 3 días, colas de redes cada 5 min e imágenes en WebP. Anterior, 2026-12-10 — scheduler colgado por el driver de logs de Synology: logs `json-file`, cola de logs no bloqueante y vigilante de programaciones atrasadas (#175, squash `2255e70`, Alembic `20261210120000`). Anterior, 2026-12-09 — tarjeta de oferta de Telegram: se reintenta solo cuando es seguro que no llegó, con plazos totales reales, y sin duplicar posts (#173, squash `358d0ec` en `main`). Anterior, 2026-12-07 — portadas del blog siempre fotográficas: sin foto, el publicador genera una con IA en el estilo de la casa y nunca usa SVG (#168, `develop`→`main` #169); 10 portadas de la cola del 8 al 21-dic rehechas. Anterior, 2026-12-07 — el publicador automático del blog monta listas (también anidadas), tablas, «Resumen rápido» y recuadro de veredicto (#164, `develop`→`main` #165). Anterior, 2026-12-07 — artículos del blog con listas, tablas responsivas, resumen rápido y veredicto, y canonical/og:url siempre absolutos (#160, `develop`→`main` #161); cola del blog programada del 15 al 21-dic. Anterior, 2026-12-07 — publicador automático del blog desde Drive (#155, `develop`→`main` #157, Alembic `20261207120000`). Anterior, 2026-12-06 — categorías en «pasillos» con portada persistente y fin de los tops (ADR-026, #144/#146), ordenadas por chollos activos (#147/#148) y menú lateral con el mismo orden (TD-71, #149-#151). Alembic `20261206120000`; `develop` y `main` alineados. Anterior, 2026-12-05 — cola del Canal de WhatsApp de más reciente a más antiguo, sin publicar lo que ya no está en oferta, y tope de 48 al día (PR #140). Anterior, 2026-12-04 — recorte con marco ajustable y aviso de duplicado según estado al autorrellenar (PR #136). Anterior, 2026-12-03 — fichas «Sin oferta» encontrables y borradores aparcados revisados a diario (ADR-017 § 8-9); hero visual en la portada desde el 2026-12-02. Alembic `20261203120000`; `develop` y `main` alineados. Anterior, 2026-11-26 — `main` con Facebook automático en la página «Buenchollo Tech» (ADR-025), Canal de WhatsApp automático (ADR-024), Instagram (ADR-022) e iconos de las cuatro redes en la web.*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
-## 2026-12-23 · Los chollos manuales necesitan un 10 % de descuento (sin desplegar)
+## 2026-12-23 · Los chollos manuales necesitan un 10 % de descuento (#232, desplegado el 24 a las 0:31)
 
 - **Problema**: el POCO F9 Pro de las 21:00 salió con «-0 %» y «Ahorras 0,09 €» (619,90 € frente a 619,99 €). El dueño pidió rechazar todo lo que no
   llegue al 10 %. De las 730 manuales publicadas, 14 no llegaban.
@@ -11,9 +11,9 @@
   el motivo queda en el calendario y en un aviso al canal Admin, nunca en el principal. La tarjeta y el texto nunca anuncian un 0 %. El porcentaje se calcula en un solo sitio, `app/core/discount.py`.
 - **Revisión diaria**: usa el mismo 10 % para devolver una oferta a la web (antes, 5 %). El campo «Descuento mínimo para reactivar» desaparece del panel.
   Lo que ya está activo no se retira.
-- **Desplegar**: API, scheduler y web. Sin migraciones. Guía: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md).
+- **Desplegado**: release #233, `74ff37c`; web, API y scheduler, sin migraciones. Copia previa: `bct-prod-20261223T232742Z.dump`. Guía: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md).
 
-## 2026-12-23 · Los chollos manuales salen directos al canal principal (sin desplegar)
+## 2026-12-23 · Los chollos manuales salen directos al canal principal (#230, desplegado el 24 a las 0:16)
 
 - **Problema**: el panel proponía el canal Admin, por el bot, y el dueño reenviaba a mano para conservar los iconos. Con el mensajero ya no hace falta.
 - **Cambio**: el panel propone el canal principal por su tipo (`kind` en `GET /v1/telegram/channels`) y enseña el destino junto a los botones, también
@@ -23,7 +23,18 @@
   reconocía como el mismo producto al evitar repeticiones.
 - **Comprobado** en el canal privado de prueba, con un texto escrito a mano: texto, iconos, formato, enlaces y foto, sin remitente.
 - **Ya programadas**: `scripts/manuals_to_main.py`, con simulación, copia y vuelta atrás. Guía: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md).
-- **Desplegar**: API y scheduler primero (reinicio, sin migraciones) y después la web.
+- **Desplegado**: release #231, `08ea9ed`; web, API y scheduler, sin migraciones. Copia previa: `bct-prod-20261223T231333Z.dump`.
+- **Pasadas al principal**: las 13 pendientes, del 24 a las 8:00 al 25 a las 14:00. En ellas solo cambió el canal.
+- **Por comprobar**: la primera manual real por este camino, el router TP-Link del 24 a las 8:00.
+
+## 2026-12-23 · Publicación automática en marcha
+
+- La puso en marcha el dueño a las **19:52**, tras ver las muestras. Lleva la #188, #200, #209, #220 y #222, y sale por el mensajero (#204).
+- **Primero**: 20:15, JBL Wave Beam 2, una vez en el canal principal, con ficha completa. Facebook a las 20:18, Instagram a las 20:22 y WhatsApp a las 20:24.
+- **Hasta medianoche**: 11 automáticos, uno por hueco, ninguno repetido y sin fallos; en las tres redes salieron todos salvo la impresora Epson en
+  WhatsApp, que quedó en cola: esa cola saca primero lo más nuevo.
+- **Redes**: con uno cada 15 minutos se llega al tope diario automático (30 en Facebook, 30 en WhatsApp, 45 en Instagram). Al llegar, los
+  automáticos siguen saliendo en Telegram y la web; lo manual no se frena.
 
 ## 2026-12-23 · Más catálogos en «Buscar en otras tiendas» (#221, desplegado; Samsung y Carrefour activas)
 
@@ -87,7 +98,7 @@
 - **Dos huecos hacia atrás**, también cerrados: fichas del mismo tipo guardadas en otra categoría, y textos que cambian el tipo después de elegir.
 - **Carga**: una consulta más de una fila, solo cuando toca elegir. Sin migración ni ajustes nuevos.
 
-## 2026-12-23 · Mensajero de Telegram: iconos animados en el canal principal (PR #204, sin desplegar)
+## 2026-12-23 · Mensajero de Telegram: iconos animados en el canal principal (PR #204, desplegada y encendida el 2026-12-23)
 
 - **Por qué**: un bot pierde los iconos animados en un canal; la cuenta Premium del dueño, no. La prueba real salió bien.
 - **Qué hace**: el servicio `buenchollo-mensajero` publica en el canal principal lo automático, lo programado y lo del panel. Si no puede, publica
@@ -97,10 +108,14 @@
 - **Envíos dudosos**: el mensajero los busca en el canal y nunca los repite. Si a los 10 minutos no se ven, marca en el panel y un solo aviso privado,
   también lo automático. Mientras tanto ese producto no sale por ninguna vía. Una programada del dueño solo cuenta como publicada si consta que salió.
   Cierra TD-84. Se quitó la repetición automática: tres revisiones seguidas encontraron fallos en ella.
-- **Estado**: aprobada en `9c115a9`. La comprobación previa con foto dijo SIRVE el 2026-12-23 a las 16:03. El servicio está arrancado en el NAS
-  con esa versión, sin usar, y el interruptor sigue apagado. Falta desplegar la API y encender.
+- **Desplegado** el 2026-12-23 (release #219, `99fd44d`): API y scheduler recreados a las 17:16 con el interruptor apagado y, comprobado que el
+  mensajero respondía, otra vez a las 17:18 con él encendido. Migración `20261223180000`, health en 200, 0 errores y las 17 manuales pendientes
+  intactas. El canal principal va por el mensajero (`9c115a9`) y Admin, por el bot. Copia de la BD de las 16:43.
+- **Vuelta atrás**: apagar el interruptor. Para volver al código anterior (`92c7973`), antes `alembic downgrade 20261223150000`.
+- **Primer envío real**: 20:15, JBL Wave Beam 2 (mensaje 3578), una sola vez, con iconos animados, sin reenvío ni firma.
+- La vista web de Telegram enseña `&amp;amp;` en los enlaces de texto, también en canales ajenos: es suyo, el enlace enviado es correcto.
 
-## 2026-12-23 · Web: el servidor ya no guarda datos entre visitas (en PR, sin desplegar; cierra TD-95)
+## 2026-12-23 · Web: el servidor ya no guarda datos entre visitas (PR #214, desplegada el 2026-12-23; cierra TD-95)
 
 - **Problema**: el `QueryClient` y el «Top de la semana» se guardaban en variables de módulo, que en el Worker comparten todas las visitas. El
   HTML podía salir con datos viejos, por ejemplo la lista del blog sin el último artículo, y React daba el error #418.
@@ -111,28 +126,36 @@
 - **React #418**, otras dos causas: el botón de tema se pintaba oscuro en el servidor y claro en el navegador, y «hace N min» o «comprobado hace
   N h» se calculaban dos veces, con horas distintas.
 - **Pruebas**: `npm run test:e2e:prod` pasa los E2E sobre la compilación de producción en wrangler, con `ssr.spec.ts` (también en CI).
-- **Despliegue**: solo la web. Sin cambios en la API, migraciones ni `.env`.
+- **Desplegado** el 2026-12-23 a las 16:27 (release #218, `92c7973`): solo la web. Portada, blog, explorar y una ficha, en móvil y escritorio, sin
+  errores en la consola: el #418 ya no sale.
 
-## 2026-12-23 · Blog: carrusel de destacados (sin desplegar)
+## 2026-12-23 · Blog: carrusel de destacados (PR #212, desplegada el 2026-12-23)
 
 - **Problema**: el destacado de arriba era también el último publicado y salía repetido justo debajo. Había 7 destacados porque el publicador
   copiaba la marca de la ficha de Drive.
 - **Cambio**: carrusel de 4 artículos elegidos por la API (los marcados a mano y, para completar, los mejores fuera de la primera página), que
   no se repiten en la lista. El publicador ya no marca destacados. Marcar la casilla no cambia «Actualizado el». Guía:
   [`BLOG-CARRUSEL.md`](docs/guides/BLOG-CARRUSEL.md).
-- **Desplegar**: reiniciar API y scheduler; la web, en cualquier orden. Sin migración, dependencias ni cambios de `.env`. Después, a mano,
-  `scripts/blog_featured.py` (simular, aplicar con copia; se puede deshacer).
+- **Desplegado** el 2026-12-23 a las 16:16 junto con la #209 y la #211 (release #216, `1fb0103`, CI completo en verde): share en `main`
+  por fast-forward y reinicio de `buenchollo-api` y `buenchollo-scheduler`. Sin migración (sigue `20261223150000`), dependencias ni cambios de
+  `.env`. Health en 200 y sin errores nuevos en los registros. La
+  compilación de Cloudflare de ese commit falló en `main` y en `develop` no; el código compila en local y la causa no se conoce. La web salió
+  a las 16:27 con la siguiente subida (#214).
+- **Destacados antiguos**, con `scripts/blog_featured.py` después del reinicio: 6 marcas
+  automáticas retiradas; la segunda pasada no encuentra nada que cambiar y las fechas de edición siguen igual.
+- **Vuelta atrás** de las tres: share a `0c8af48` y los mismos reinicios, sin tocar la migración. La web, volviendo a la versión anterior en
+  Cloudflare. Las marcas de destacado se deshacen aparte, con `--undo` y su copia.
 
-## 2026-12-23 · Blog: un artículo programado que falla no frena a los demás (sin desplegar)
+## 2026-12-23 · Blog: un artículo programado que falla no frena a los demás (PR #211, incluida en la #212, desplegada el 2026-12-23)
 
 - **Programador**: si la BD rechazaba publicar un artículo, el registro del error leía su `id` ya caducado, saltaba `MissingGreenlet` y se
   deshacía la pasada entera: ninguno de los vencidos salía, y se repetía cada vez. Ahora los demás se publican y el error queda con su `id`.
 - **Fecha de edición**: archivar, programar o volver a publicar conserva la fecha que hay en la BD al escribir, no la que se leyó. Así no se
   pierde la de una edición guardada a la vez.
 - **Pruebas**: las dos cosas, con PostgreSQL real.
-- **Desplegar**: reiniciar API y scheduler. Sin migración, dependencias ni cambios de `.env`.
+- **Desplegado** con la #212.
 
-## 2026-12-23 · Publicación automática: «PVP recomendado» e inflados fuera (pendiente de revisión y despliegue)
+## 2026-12-23 · Publicación automática: «PVP recomendado» e inflados fuera (PR #209, desplegada el 2026-12-23)
 
 - **Por qué**: casi todos los precios «antes» de la cola eran el recomendado de Amazon, y varios no se habían cobrado nunca desde que los
   seguimos.
@@ -141,10 +164,11 @@
 - **Muestras**: las de los últimos 7 días cuentan como publicadas también en marcha, con sus variantes.
 - **Mensaje**: el enlace lleva el icono de Amazon de los manuales, la insignia no tapa el producto y los packs dicen sus unidades si no hay dudas.
 - **Tras la revisión**: un inflado ya no vuelve a entrar en la segunda búsqueda del día, no se inventan unidades, una muestra rechazada por
-  Telegram no cuenta y la imagen semanal dice «sobre PVP». Lo que queda: TD-101 y TD-102. Instalar en prueba o apagada, no en marcha.
+  Telegram no cuenta y la imagen semanal decía «sobre PVP» (quitado en la #222). Lo que queda: TD-101 y TD-102.
 - **TD-92 cerrada**: el cliente de IA asíncrono no se cerraba y el recolector lo cerraba en la tarea siguiente («Event loop is closed»).
   Venía de la #188. Reproducido en local y con prueba de regresión.
-- **Vuelta atrás**: desplegar el commit anterior; los valores nuevos de `price_reference_type` no afectan al código antiguo.
+- **Desplegado** con la #212, en modo prueba. En marcha desde las 19:52 del mismo día.
+- **Vuelta atrás**: la de la #212; los valores nuevos de `price_reference_type` no afectan al código antiguo.
 
 ## 2026-12-23 · Buscar en otras tiendas (fase 2 del comparador, PR #208, desplegada el 2026-12-23)
 
@@ -714,7 +738,7 @@ Awin y Tradedoubler revisados con regresiones para campos opcionales de API, env
 - **Incidente corregido**: Telegram no estaba apagado en local ni en los tests. `bct-local` ponía `TELEGRAM_*=''` (PowerShell borra las variables vacías) y `Settings` leía el `.env` real, así que la prueba local del 05/11 y un test de integración enviaron 5 avisos reales al canal Admin (datos de la copia local; producción no estaba afectada). Nuevo interruptor `TELEGRAM_ENABLED` (false en `local-env` y `conftest.py`).
 - Verificación: 677 pruebas backend unitarias, 57 de integración (esquema tipo CI) más las del catálogo y publicaciones sobre el esquema real, 454 de frontend; revisión real en local con Telegram apagado (`/telegram/channels` vacío; 20 cambios de oferta solo en el log) y vista de los dos mensajes con un bot falso sobre datos reales.
 
-## 2026-11-06 · Catálogo permanente, Fase 1 (en `develop`, sin desplegar)
+## 2026-11-06 · Catálogo permanente, Fase 1 (desplegado después)
 
 - **Los chollos ya no se borran.** Fuera el job de las 03:00 (`clean_expired_deals`) y el borrado de la revisión de precios. `price_check` pasa a **diaria y activa**: actualiza precio y stock de todo el catálogo de Amazon, termina la oferta (`expired` + motivo) si sube, se agota, deja de estar rebajada o desaparece, y la **reactiva** si vuelve (con histéresis por motivo). Al reactivar se avisa al **canal Admin** de Telegram (nunca al oficial; antispam de 7 días salvo precio menor); la web la muestra sin aprobación. Única eliminación automática: tienda sin disponibilidad confirmada durante 30 días (si el producto no tiene más tiendas, se eliminan producto y chollos). Volver a dar de alta un producto conocido reactiva su chollo de siempre. Decisión en **ADR-017**.
 - Modelo: módulo `catalog` con `products` y `product_listings`; `deals` gana `product_id`, `listing_id`, `offer_end_reason`, `offer_price`, `last_price_check_at` y `admin_notified_*`. Migración `20261105120000` reversible con backfill por tienda + ASIN (local: 157 chollos → 157 productos, sin pérdida de votos). Amazon: solo precio vigente, sin histórico.
