@@ -107,7 +107,9 @@ Amazon da un precio de referencia y dice de qué tipo es. Casi siempre es `LIST_
 |---|---|
 | `WAS_PRICE` (Amazon dice haberlo cobrado) | «ANTES» y «Ahorras X €» |
 | `LIST_PRICE`, pero nuestro historial ha visto ese precio o uno mayor | «ANTES» y «Ahorras X €» |
-| `LIST_PRICE` sin nada que lo respalde, o tipo desconocido | «PVP RECOMENDADO», «X € menos que el PVP» y «-N % sobre PVP» |
+| `LIST_PRICE` sin nada que lo respalde, o tipo desconocido | «PVP RECOMENDADO» y «X € menos que el PVP» |
+
+El porcentaje va siempre solo, igual que en lo manual («-43%»): no lleva «sobre PVP» en ningún sitio.
 
 - **Inflados, fuera**: si seguimos el producto desde hace 14 días o más, con al menos 3 días vistos, y nunca ha estado a menos de un 15 %
   del precio de referencia, se descarta. Es la regla de Chollorreria, con sus mismos valores (aquí el 15 % justo también se descarta: es

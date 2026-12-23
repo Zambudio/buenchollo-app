@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type {} from "@tanstack/react-start";
 import { dealsService } from "@/services/api/deals";
-import { hasRecommendedPrice } from "@/lib/format";
 import { SITE_URL } from "@/lib/site";
 import { renderRss, RSS_HEADERS, type RssItem } from "@/lib/seo/rss";
 import { priceText } from "@/lib/seo/text";
@@ -15,9 +14,7 @@ export const Route = createFileRoute("/rss.xml")({
         try {
           const deals = await dealsService.getLatest(50);
           items = deals.map((deal) => {
-            const discount = deal.discount_percentage
-              ? ` (-${deal.discount_percentage} %${hasRecommendedPrice(deal) ? " sobre PVP" : ""})`
-              : "";
+            const discount = deal.discount_percentage ? ` (-${deal.discount_percentage} %)` : "";
             const store = deal.store?.name ? ` en ${deal.store.name}` : "";
             const summary = deal.short_description
               ? `${deal.short_description.trim().replace(/[.\s]*$/, ".")} `
