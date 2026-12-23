@@ -78,7 +78,7 @@ def test_runs_the_reviewed_commit_and_deletes_the_copy(tmp_path, published, code
     version, seen, where = (tmp_path / "salida.txt").read_text().split("|")
     assert (version, seen) == ("revisado", commit), out
     assert where.startswith(str(temp)) and returncode == code
-    assert not (temp / crear_acceso.TEMP_NAME).exists()
+    assert not list(temp.iterdir())
 
 
 @windows
@@ -89,7 +89,7 @@ def test_leftovers_from_a_closed_window_are_not_run(tmp_path, published):
     (old / "iniciar.py").write_text("raise SystemExit(9)")
     returncode, out, temp = launch(tmp_path, repo, commit)
     assert returncode == 0, out
-    assert not (temp / crear_acceso.TEMP_NAME).exists()
+    assert not list(temp.iterdir())
 
 
 @windows

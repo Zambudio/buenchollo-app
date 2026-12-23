@@ -12,7 +12,7 @@ set "STARTED="
 set "RC=1"
 rem El archivo .lock queda ocupado mientras la ventana esta abierta.
 8>&2 2>nul ( 9>"%DIR%.lock" ( call :main 2>&8 ) )
-if not defined STARTED echo Ya esta abierta en otra ventana. Usa esa.
+if defined STARTED (del "%DIR%.lock" 2>nul) else echo Ya esta abierta en otra ventana. Usa esa.
 echo.
 pause
 exit /b %RC%
