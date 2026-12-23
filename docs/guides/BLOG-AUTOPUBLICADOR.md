@@ -26,7 +26,7 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
 ### Cómo se monta un artículo
 
 - **Markdown**: el `[ChatGPT] - ….md` o el `articulo.md` (formato Claude) de la carpeta; los `notas*.md` se ignoran.
-  Lee la ficha de metadatos (título y descripción SEO, slug, extracto, categoría, tags, alt de portada, destacado),
+  Lee la ficha de metadatos (título y descripción SEO, slug, extracto, categoría, tags, alt de portada),
   el `# Título`, las secciones `##` → H3 y cada producto `###` con «Ventajas» → H4. No publica las líneas de
   «Comprobar precio», los marcadores de afiliado, el aviso de afiliados (la web ya lo pone) ni nada desde
   «## Recursos gráficos». La conclusión pasa a «Conclusión: veredicto BuenChollo Tech». Sus párrafos van en el
@@ -36,6 +36,8 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   listas. Tras la intro se añade «Resumen rápido: nuestra selección», una tabla «Modelo / Por qué elegirlo» con los
   productos que tienen ficha (si son al menos 2). El título SEO se guarda sin «| BuenChollo» al final: la web ya lo
   añade.
+- **Destacado**: nunca se marca, aunque la ficha diga «Artículo destacado: Sí». El carrusel de la portada del blog se elige a mano
+  en el panel ([`BLOG-CARRUSEL.md`](BLOG-CARRUSEL.md)).
 - **Productos**: búsqueda en Amazon (Creators API). Solo se acepta un anuncio cuyo título nombra la marca y el código
   de modelo, sin packs ni recambios, preferiblemente con stock. Si hay duda, decide la IA. Foto: la de Amazon, sin
   fondo (abajo, «Foto sin fondo»), centrada en un lienzo WebP transparente de 600 × 600, igual para todas. Bajo la foto, la ficha «Producto manual» con el enlace

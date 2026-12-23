@@ -77,6 +77,10 @@ _Evitar_: Usuario bloqueado.
 Contenido editorial del blog, independiente de un chollo aunque pueda incluir recomendaciones afiliadas.
 _Evitar_: Post cuando pueda confundirse con una publicación de Telegram.
 
+**Artículo destacado**:
+Artículo que el administrador marca para el carrusel de la portada del blog. Los huecos del carrusel se completan solos; esos artículos no son destacados.
+_Evitar_: Popular, más leído.
+
 **Alerta**:
 Regla creada por un usuario para detectar chollos que cumplen sus criterios.
 _Evitar_: Notificación.

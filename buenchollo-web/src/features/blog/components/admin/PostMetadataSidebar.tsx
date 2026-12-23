@@ -101,14 +101,20 @@ export function PostMetadataSidebar({
         />
       </div>
 
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={!!form.is_featured}
-          onChange={(e) => setForm((f) => ({ ...f, is_featured: e.target.checked }))}
-        />
-        Artículo destacado
-      </label>
+      <div>
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={!!form.is_featured}
+            onChange={(e) => setForm((f) => ({ ...f, is_featured: e.target.checked }))}
+            aria-describedby="featured-help"
+          />
+          Artículo destacado
+        </label>
+        <p id="featured-help" className="mt-1 text-xs text-muted-foreground">
+          Lo lleva al carrusel de la portada del blog; si hay más de 4, salen los más recientes.
+        </p>
+      </div>
 
       <details className="text-sm">
         <summary className="cursor-pointer font-mono text-xs uppercase text-muted-foreground">

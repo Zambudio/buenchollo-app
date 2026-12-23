@@ -41,3 +41,5 @@ class DigestDeal:
     savings: str | None
     alert_names: tuple[str, ...] = ()
     savings_amount: Decimal | None = None
+    # `previous_price` es el recomendado: no se presenta como un precio anterior.
+    recommended: bool = False

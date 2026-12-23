@@ -29,6 +29,7 @@ from decimal import Decimal
 
 from starlette.concurrency import run_in_threadpool
 
+from app.modules.deals.domain.price_reference import has_recommended_price
 from app.modules.telegram.application.post_generator import _format_price_es
 from app.modules.telegram.application.deal_photo import deal_card_data, render_card, send_deal_post, store_name_of
 from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
@@ -220,6 +221,7 @@ class ReactivationNotifier:
                 discount_pct=deal.discount_percentage,
                 expires_at=deal.expires_at,
                 now=now,
+                recommended=has_recommended_price(deal),
             )
             if text is not None:
                 return text, publication.image_url or deal.image_url
@@ -232,6 +234,7 @@ class ReactivationNotifier:
                 discount_pct=deal.discount_percentage,
                 expires_at=deal.expires_at,
                 now=now,
+                recommended=has_recommended_price(deal),
             )
             if text is not None:
                 return text, deal.image_url
@@ -243,6 +246,7 @@ class ReactivationNotifier:
             description=deal.short_description,
             affiliate_url=deal.affiliate_url,
             expires_at=deal.expires_at.isoformat() if deal.expires_at else None,
+            recommended=has_recommended_price(deal),
         )
         return text, deal.image_url
 

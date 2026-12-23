@@ -502,6 +502,17 @@
   font-size: 0.82rem;
   color: var(--color-muted-foreground);
 }
+/* «PVP recomendado» delante del precio tachado (chollos automáticos). `inline-block`:
+   no hereda el tachado del precio. */
+.rrp-label {
+  display: inline-block;
+  margin-right: 0.35rem;
+  color: var(--color-muted-foreground);
+  font-size: 0.72rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+}
 /* Ficha «Sin oferta» en la búsqueda: precio comprobado, sin el color de oferta. */
 .deal-card .card-price.is-nooffer {
   color: var(--color-muted-foreground);

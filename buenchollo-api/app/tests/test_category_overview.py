@@ -108,6 +108,7 @@ def test_endpoint_overview_devuelve_el_contrato_y_cache_publica(client):
                 "image_url": "img.jpg",
                 "current_price": 19.99,
                 "previous_price": 29.99,
+                "price_reference_type": None,
                 "discount_percentage": 50,
                 "store_name": "Amazon",
             }

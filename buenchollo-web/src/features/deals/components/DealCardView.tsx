@@ -8,7 +8,13 @@
 import { Link } from "@tanstack/react-router";
 import { Heart, ExternalLink, Share2 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { formatPrice, formatRelativeTime, calculateDiscount } from "@/lib/format";
+import {
+  formatPrice,
+  formatRelativeTime,
+  calculateDiscount,
+  hasRecommendedPrice,
+  RECOMMENDED_PRICE_LABEL,
+} from "@/lib/format";
 import { ShareDialog } from "@/features/deals/components/ShareBox";
 import { StoreAvailability } from "@/features/deals/components/StoreAvailability";
 import { DealAuthor } from "@/features/deals/components/DealAuthor";
@@ -25,6 +31,8 @@ export interface DealCardData {
   current_price: number;
   previous_price: number | null;
   discount_percentage: number | null;
+  /** Con «amazon_list_price», `previous_price` es solo el PVP recomendado. */
+  price_reference_type?: string | null;
   temperature: number;
   affiliate_url?: string | null;
   comment_count?: number;
@@ -200,6 +208,9 @@ export function DealCardView({
             </span>
             {!isExpired && deal.previous_price && deal.previous_price > deal.current_price && (
               <span className="price-old previous-price font-mono tabular-nums">
+                {hasRecommendedPrice(deal) && (
+                  <span className="rrp-label">{RECOMMENDED_PRICE_LABEL} </span>
+                )}
                 <del>{formatPrice(deal.previous_price)}</del>
               </span>
             )}

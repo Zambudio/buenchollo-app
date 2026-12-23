@@ -3,6 +3,39 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Blog: carrusel de destacados (sin desplegar)
+
+- **Problema**: el destacado de arriba era también el último publicado y salía repetido justo debajo. Había 7 destacados porque el publicador
+  copiaba la marca de la ficha de Drive.
+- **Cambio**: carrusel de 4 artículos elegidos por la API (los marcados a mano y, para completar, los mejores fuera de la primera página), que
+  no se repiten en la lista. El publicador ya no marca destacados. Marcar la casilla no cambia «Actualizado el». Guía:
+  [`BLOG-CARRUSEL.md`](docs/guides/BLOG-CARRUSEL.md).
+- **Desplegar**: reiniciar API y scheduler; la web, en cualquier orden. Sin migración, dependencias ni cambios de `.env`. Después, a mano,
+  `scripts/blog_featured.py` (simular, aplicar con copia; se puede deshacer).
+
+## 2026-12-23 · Blog: un artículo programado que falla no frena a los demás (sin desplegar)
+
+- **Programador**: si la BD rechazaba publicar un artículo, el registro del error leía su `id` ya caducado, saltaba `MissingGreenlet` y se
+  deshacía la pasada entera: ninguno de los vencidos salía, y se repetía cada vez. Ahora los demás se publican y el error queda con su `id`.
+- **Fecha de edición**: archivar, programar o volver a publicar conserva la fecha que hay en la BD al escribir, no la que se leyó. Así no se
+  pierde la de una edición guardada a la vez.
+- **Pruebas**: las dos cosas, con PostgreSQL real.
+- **Desplegar**: reiniciar API y scheduler. Sin migración, dependencias ni cambios de `.env`.
+
+## 2026-12-23 · Publicación automática: «PVP recomendado» e inflados fuera (pendiente de revisión y despliegue)
+
+- **Por qué**: casi todos los precios «antes» de la cola eran el recomendado de Amazon, y varios no se habían cobrado nunca desde que los
+  seguimos.
+- **Precio anterior**: «PVP recomendado» salvo que conste que se cobró; los que el historial desmiente se descartan. Reglas en
+  [`PUBLICACION-AUTOMATICA.md`](docs/guides/PUBLICACION-AUTOMATICA.md). Sin migración ni ajustes nuevos.
+- **Muestras**: las de los últimos 7 días cuentan como publicadas también en marcha, con sus variantes.
+- **Mensaje**: el enlace lleva el icono de Amazon de los manuales, la insignia no tapa el producto y los packs dicen sus unidades si no hay dudas.
+- **Tras la revisión**: un inflado ya no vuelve a entrar en la segunda búsqueda del día, no se inventan unidades, una muestra rechazada por
+  Telegram no cuenta y la imagen semanal dice «sobre PVP». Lo que queda: TD-101 y TD-102. Instalar en prueba o apagada, no en marcha.
+- **TD-92 cerrada**: el cliente de IA asíncrono no se cerraba y el recolector lo cerraba en la tarea siguiente («Event loop is closed»).
+  Venía de la #188. Reproducido en local y con prueba de regresión.
+- **Vuelta atrás**: desplegar el commit anterior; los valores nuevos de `price_reference_type` no afectan al código antiguo.
+
 ## 2026-12-23 · Buscar en otras tiendas (fase 2 del comparador, en PR, sin desplegar)
 
 - **Qué es**: en `/explorar`, un botón consulta Amazon y el catálogo de Coolmod. Destacado si no tenemos el producto y discreto si hay

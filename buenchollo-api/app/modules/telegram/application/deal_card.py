@@ -27,6 +27,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
+from app.modules.deals.domain.price_reference import RECOMMENDED_LABEL
 from app.modules.telegram.application.weekly_collage import MAX_SOURCE_PIXELS
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,7 @@ _PHOTO_BOX = (PADDING, PADDING, 728, 768)  # tarjeta blanca de la foto
 _PHOTO_RADIUS = 28
 _PRODUCT_MAX = (612, 648)  # foto contenida (88 % de la tarjeta)
 _BADGE_ORIGIN = (56, 56)
+_BADGE_H, _BADGE_NOTE_H, _BADGE_GAP = 84, 30, 14
 _COL_X, _COL_W = 768, 400
 _COL_TOP, _COL_BOTTOM = 44, 764
 _LOGO_W = 340  # 260 en la especificación; ampliado a petición (2026-11-23)
@@ -98,6 +100,10 @@ class DealCardData:
     store: str
     discount: int | None = None
     savings: float | None = None
+    # El precio anterior es el recomendado: no consta que se haya cobrado.
+    recommended: bool = False
+    # Producto debajo de la insignia, sin que lo tape (solo lo automático).
+    clear_badge: bool = False
 
 
 # ── Reglas de datos (puras) ─────────────────────────────────────────────────
@@ -192,15 +198,15 @@ def _store_logo(key: str) -> Image.Image | None:
         return None
 
 
-def _product_image(raw: bytes) -> Image.Image:
-    """Foto contenida en 612 × 648 (sin recorte ni deformación). Lanza si no se puede leer."""
+def _product_image(raw: bytes, box: tuple[int, int] = _PRODUCT_MAX) -> Image.Image:
+    """Foto contenida en `box` (sin recorte ni deformación). Lanza si no se puede leer."""
     with Image.open(io.BytesIO(raw)) as img:
         if img.width * img.height > MAX_SOURCE_PIXELS:
             raise ValueError("imagen de producto demasiado grande")
         img.draft("RGB", _PRODUCT_MAX)  # JPEG: decodifica ya reducida
         img = ImageOps.exif_transpose(img)
         img = img.convert("RGBA")
-    return ImageOps.contain(img, _PRODUCT_MAX, method=Image.LANCZOS)
+    return ImageOps.contain(img, box, method=Image.LANCZOS)
 
 
 def _line_height(size: float) -> float:
@@ -225,11 +231,12 @@ def _draw_spaced(draw: ImageDraw.ImageDraw, x: float, baseline: float, text: str
     return x
 
 
-def _badge(canvas: Image.Image, text: str) -> None:
+def _badge(canvas: Image.Image, text: str, note: str | None = None) -> None:
+    """`note`: segunda línea pequeña («sobre PVP»)."""
     font = _font(64, "Bold")
     spacing = -2
     width = round(_text_width(text, font, spacing) + 44)
-    height = 10 + 64 + 10
+    height = 10 + 64 + 10 + (_BADGE_NOTE_H if note else 0)
     x, y = _BADGE_ORIGIN
     # Sombra suave verde: 0 10px 24px rgba(22,163,74,.35).
     shadow = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
@@ -240,6 +247,8 @@ def _badge(canvas: Image.Image, text: str) -> None:
     draw = ImageDraw.Draw(canvas)
     draw.rounded_rectangle((x, y, x + width, y + height), radius=18, fill=_GREEN)
     _draw_spaced(draw, x + 22, _baseline(y + 10, 64, 64), text, font, _WHITE, spacing)
+    if note:
+        draw.text((x + width / 2, _baseline(y + 74, 24, _BADGE_NOTE_H)), note, font=_font(24), fill=_WHITE, anchor="ms")
 
 
 def _price_parts(value: float) -> tuple[str, str]:
@@ -269,6 +278,17 @@ def _fitting_savings_size(text: str) -> int:
     return size
 
 
+def _clear_top(data: DealCardData) -> int:
+    """Primera línea libre por debajo de la insignia."""
+    return _BADGE_ORIGIN[1] + _BADGE_H + (_BADGE_NOTE_H if data.recommended else 0) + _BADGE_GAP
+
+
+def _product_box(data: DealCardData) -> tuple[int, int]:
+    if not data.clear_badge:
+        return _PRODUCT_MAX
+    return _PRODUCT_MAX[0], _PHOTO_BOX[3] - 24 - _clear_top(data)
+
+
 def _compose(data: DealCardData, product: Image.Image, discount: int, savings: float) -> Image.Image:
     canvas = Image.new("RGBA", (WIDTH, HEIGHT), (*_BG, 255))
     draw = ImageDraw.Draw(canvas)
@@ -277,8 +297,11 @@ def _compose(data: DealCardData, product: Image.Image, discount: int, savings: f
     draw.rounded_rectangle(_PHOTO_BOX, radius=_PHOTO_RADIUS, fill=_WHITE)
     cx = (_PHOTO_BOX[0] + _PHOTO_BOX[2]) / 2
     cy = (_PHOTO_BOX[1] + _PHOTO_BOX[3]) / 2
+    if data.clear_badge:
+        top = _clear_top(data)
+        cy = max(cy, top + product.height / 2)
     canvas.alpha_composite(product, (round(cx - product.width / 2), round(cy - product.height / 2)))
-    _badge(canvas, f"-{discount}%")
+    _badge(canvas, f"-{discount}%", "sobre PVP" if data.recommended else None)
     draw = ImageDraw.Draw(canvas)
 
     # Columna derecha: grupo de datos centrado en el hueco sobre el logo.
@@ -299,7 +322,10 @@ def _compose(data: DealCardData, product: Image.Image, discount: int, savings: f
     price_h = max(0.85 * size, dec_h)
     now_h = label_h + 4 + price_h
     before_h = label_h + 4 + _line_height(46)
-    savings_text = f"Ahorras {format_price_es(savings)} €"
+    savings_text = (
+        f"{format_price_es(savings)} € menos que el PVP" if data.recommended
+        else f"Ahorras {format_price_es(savings)} €"
+    )
     savings_size = _fitting_savings_size(savings_text)
     savings_h = _SAVINGS_PAD_Y + _line_height(savings_size) + _SAVINGS_PAD_Y
     group_h = pill_h + now_h + before_h + savings_h + 3 * _BLOCK_GAP
@@ -337,8 +363,9 @@ def _compose(data: DealCardData, product: Image.Image, discount: int, savings: f
         line_top += 0.85 * dec_size + 4
     y += now_h + _BLOCK_GAP
 
-    # ANTES (tachado).
-    _draw_spaced(draw, _COL_X, _baseline(y, 22, label_h), "ANTES", label_font, _MUTED, 4)
+    # ANTES, o PVP RECOMENDADO (tachado).
+    before_label = RECOMMENDED_LABEL.upper() if data.recommended else "ANTES"
+    _draw_spaced(draw, _COL_X, _baseline(y, 22, label_h), before_label, label_font, _MUTED, 4)
     before_font = _font(46, "SemiBold")
     before_text = f"{format_price_es(data.previous_price)} €"
     base = _baseline(y + label_h + 4, 46, _line_height(46))
@@ -370,7 +397,7 @@ def build_deal_card(data: DealCardData, image: bytes | None) -> bytes | None:
     if not image or not card_is_applicable(data):
         return None
     try:
-        product = _product_image(image)
+        product = _product_image(image, _product_box(data))
         discount = data.discount if data.discount is not None else discount_percentage(
             data.current_price, data.previous_price
         )

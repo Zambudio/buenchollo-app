@@ -61,6 +61,7 @@ class DealSummaryResponse(BaseModel):
     current_price: float | None = None
     previous_price: float | None = None
     discount_percentage: int | None = None
+    price_reference_type: str | None = None
     is_active: bool
 
 
@@ -90,6 +91,7 @@ class BlogPostCardResponse(BaseModel):
 
 class BlogPostPageResponse(BaseModel):
     items: list[BlogPostCardResponse]
+    highlights: list[BlogPostCardResponse] = []
     page: int
     page_size: int
     total: int
