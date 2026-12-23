@@ -85,6 +85,7 @@ npm run dev
 | `npm run test:run`      | 72 tests one-shot             |
 | `npm run test:coverage` | Con threshold en `src/lib/**` |
 | `npm run test:e2e`      | 8 Playwright (chromium)       |
+| `npm run test:e2e:prod` | E2E + SSR en build (wrangler) |
 | `npm run test:e2e:ui`   | Modo interactivo              |
 
 ### 🎯 Gates compuestos

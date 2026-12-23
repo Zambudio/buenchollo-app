@@ -18,6 +18,8 @@ const PORT = Number(process.env.PLAYWRIGHT_PORT) || 8080;
 export default defineConfig({
   testDir: "./e2e",
   testMatch: /.*\.spec\.ts/,
+  // Necesita la compilación de producción: `npm run test:e2e:prod`.
+  testIgnore: /ssr\.spec\.ts/,
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,

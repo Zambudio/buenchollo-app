@@ -54,6 +54,8 @@ npm run test                        # vitest watch (desarrollo)
 npm run test:run                    # 584 tests one-shot (81 ficheros)
 npm run test:coverage               # + reporte HTML en coverage/
 npm run test:e2e                    # 37 tests Playwright en 12 specs (levanta dev server)
+npm run test:e2e:prod               # los mismos + ssr.spec.ts sobre la compilación de producción (wrangler)
+npm run test:e2e:prod -- ssr        # solo el SSR: datos por petición, caché del navegador e hidratación
 npm run test:e2e:ui                 # modo UI interactivo
 npx playwright show-report          # último HTML report
 ```

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 
 import { expect, test } from "@playwright/test";
+import { seedSession } from "./support/session";
 
 const localEnv = existsSync(".env") ? readFileSync(".env", "utf8") : "";
 const supabaseUrl =
@@ -107,13 +108,7 @@ test("envía link.amazon al autocompletado del backend", async ({ page }) => {
   );
 
   await page.goto("/");
-  await page.evaluate(
-    async ({ token }) => {
-      const { supabase } = await import("/src/integrations/supabase/client.ts");
-      await supabase.auth.setSession({ access_token: token, refresh_token: "test-refresh-token" });
-    },
-    { token: accessToken },
-  );
+  await seedSession(page, supabaseUrl, accessToken);
   await page.goto("/admin/chollos");
 
   const previewRequest = page.waitForRequest((request) =>
