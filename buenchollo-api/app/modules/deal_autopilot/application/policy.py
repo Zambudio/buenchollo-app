@@ -9,7 +9,13 @@ from app.modules.catalog.infrastructure.repository import CatalogRepository
 from app.modules.deal_autopilot.application.health import record_failure
 from app.modules.deal_autopilot.domain.identity import ProductRef, title_keys
 from app.modules.deal_autopilot.domain.models import DISCARDED, MODE_LIVE, READY
-from app.modules.deal_autopilot.domain.rhythm import SEND_DELAY, RhythmPolicy, clashes_with_manual, in_window
+from app.modules.deal_autopilot.domain.rhythm import (
+    SEND_DELAY,
+    RhythmPolicy,
+    clashes_with_manual,
+    in_window,
+    similar_window,
+)
 from app.modules.deal_autopilot.domain.rules import REPEATED, SELLER_CHANGED, Offer, Rules, offer_problems, seller_changed
 from app.modules.deal_autopilot.infrastructure.repository import AutopilotRepository
 from app.modules.deals.application.deal_service import DealService
@@ -109,14 +115,14 @@ class AutopilotPolicy:
         )
         if await self._ref(scheduled) in taken:
             return REPEATED
-        return SIMILAR if await self._like_another(scheduled, now) else None
+        return SIMILAR if await self._like_another(scheduled) else None
 
-    async def _like_another(self, scheduled: ScheduledDeal, now: datetime) -> bool:
+    async def _like_another(self, scheduled: ScheduledDeal) -> bool:
         if not self.similar:
             return False
         own = await self.repo.kind_of_scheduled(scheduled.id)
         near = await self.repo.kinds_around(
-            now - self.similar + SEND_DELAY, now + self.similar, exclude_deal_id=scheduled.deal_id
+            *similar_window(scheduled.scheduled_at, self.similar), exclude_deal_id=scheduled.deal_id
         )
         return own is not None and any(own.like(kind) for kind in near)
 

@@ -17,6 +17,15 @@ _SAME_TYPE = {
     "televisores": "smart-tv",
     "nas-7a7r": "nas",
 }
+# Marcas de una misma casa que se escriben de varias formas. Solo estas: lo que no
+# esté aquí ni empiece igual cuenta como otra marca.
+_SAME_HOUSE = {
+    "wdblack": "wd",
+    "westerndigital": "wd",
+    "poco": "xiaomi",
+    "redmi": "xiaomi",
+    "soundcore": "anker",
+}
 # Cajones de sastre: compartirlos no dice nada del producto.
 _VAGUE = re.compile(r"^(?:varios|accesorios)\b")
 
@@ -34,14 +43,23 @@ def product_types(subcategory: str | None, target_key: str | None = None) -> fro
     return frozenset(found)
 
 
+def _brand_words(brand: str | None) -> list[str]:
+    words = [key for word in (brand or "").split() if (key := brand_key(word))]
+    for size in range(len(words), 0, -1):
+        if house := _SAME_HOUSE.get("".join(words[:size])):
+            return [house, *words[size:]]
+    return words
+
+
 def same_brand(one: str | None, other: str | None) -> bool:
-    """«Logitech» y «Logitech G» son la misma: una empieza por la otra."""
+    """«Logitech» y «Logitech G» son la misma: una empieza por la otra. Y también
+    las de una misma casa («POCO» y «Xiaomi»)."""
     keys = brand_key(one or ""), brand_key(other or "")
     if not all(keys):
         return False
     if keys[0] == keys[1]:
         return True
-    short, long = sorted(([brand_key(w) for w in (b or "").split()] for b in (one, other)), key=len)
+    short, long = sorted((_brand_words(one), _brand_words(other)), key=len)
     return long[: len(short)] == short
 
 

@@ -36,7 +36,7 @@ Procedimiento general: [`08-deployment.md`](../project/08-deployment.md). Lo par
    ```bash
    $DOCKER restart buenchollo-api
    # esperar a que /health/ready responda 200
-   $DOCKER exec buenchollo-api alembic current   # 20261222120000 (head)
+   $DOCKER exec buenchollo-api alembic current   # la última de alembic/versions (head)
    $DOCKER restart buenchollo-scheduler
    ```
    La migración espera como mucho 3 s a que se liberen las tablas. Si algo las tiene ocupadas, falla sin cambiar nada
@@ -73,15 +73,17 @@ Instagram sí termina de salir.
 
 Como mucho **uno de la misma marca y tipo de producto cada 24 horas**: un monitor Lenovo, unos auriculares JBL. Cuentan los del
 dueño, publicados o programados, 24 horas antes y después; los suyos nunca se bloquean. Si no queda ninguno que cumpla, se
-espera. Se cambia con `AUTOPILOT_SIMILAR_HOURS` (`0` quita la regla) y el panel enseña el valor vigente.
+espera. Las fichas que la revisión diaria de precios reactiva sola no cuentan, porque nadie las ha publicado.
+Se cambia con `AUTOPILOT_SIMILAR_HOURS` (de 0 a 720; `0` quita la regla) y el panel enseña el valor vigente.
 
 - **Tipo**: la subcategoría de la web. Se juntan las repetidas (auriculares y auriculares Bluetooth, televisores y smart TV,
   las dos de NAS). «Varios» y «accesorios» no dicen qué es el producto: en un candidato se usa entonces la búsqueda que lo encontró.
-- **Marca**: la de Amazon o la de la ficha; «Logitech» y «Logitech G» son la misma.
+- **Marca**: la de Amazon o la de la ficha; «Logitech» y «Logitech G» son la misma. También WD, WD_BLACK y Western Digital;
+  Xiaomi, POCO y Redmi; y Anker y Soundcore. La lista está en `_SAME_HOUSE` (`domain/similar.py`).
 - **Si falta la marca o el tipo, no se inventa**: ese producto no cuenta para la regla. El de «mismo producto en 7 días» sigue.
 
-Fallos conocidos: una ficha mal clasificada cuenta como otro tipo; las submarcas de nombre distinto (POCO y Xiaomi, Soundcore y
-Anker) se toman por marcas distintas; unos cascos y unos auriculares de botón son el mismo tipo.
+Fallos conocidos: una ficha mal clasificada cuenta como otro tipo; las submarcas que no están en
+esa lista (eufy y Anker) se toman por marcas distintas; unos cascos y unos auriculares de botón son el mismo tipo.
 
 ## Ajustar
 

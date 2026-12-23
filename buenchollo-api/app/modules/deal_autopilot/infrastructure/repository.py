@@ -5,11 +5,13 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import String, and_, case, cast, delete, func, or_, select, text, update
+from sqlalchemy import String, and_, case, cast, delete, func, or_, select, text, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, defer
 
+from app.modules.catalog.domain.models import PriceHistory
+from app.modules.catalog.domain.price_history import SOURCE_PRICE_CHECK
 from app.modules.categories.domain.models import Category
 from app.modules.deal_autopilot.domain.identity import ProductIndex, ProductRef, title_keys
 from app.modules.deal_autopilot.domain.models import (
@@ -36,7 +38,6 @@ FRESH_FOR = timedelta(hours=24)
 # Borradores a mano que se respetan: el dueño los tiene a medias.
 DRAFTS_SINCE = timedelta(days=90)
 FIRST_BACKOFF_MINUTES, MAX_BACKOFF_MINUTES = 10, 120
-QUEUE_LIMIT = 80
 TESTED_LIMIT = 500
 
 
@@ -67,6 +68,19 @@ class QueuedCandidate:
     @property
     def ref(self) -> ProductRef:
         return ProductRef(self.asin, self.parent_asin, self.title_keys)
+
+
+@dataclass(frozen=True)
+class QueueGroup:
+    """Los candidatos en cola con la misma marca, búsqueda y subcategoría."""
+
+    brand: str | None
+    target: str
+    slug: str | None
+
+    @property
+    def kind(self) -> Kind:
+        return Kind(self.brand, product_types(self.slug, self.target))
 
 
 @dataclass(frozen=True)
@@ -299,13 +313,17 @@ class AutopilotRepository:
             .where(*self._ready(now)).order_by(C.score.desc()).limit(limit)
         )).all())
 
-    async def _queued(self, *conditions, order_by, limit: int) -> list[QueuedCandidate]:
+    @staticmethod
+    def _chosen_category():
+        """La subcategoría que eligió la IA, si ya hay textos: es con la que saldría."""
+        return cast(Category.id, String) == AutopilotCandidate.copy["subcategory_id"].astext
+
+    async def _queued(self, *conditions, order_by, limit: int | None = None) -> list[QueuedCandidate]:
         C = AutopilotCandidate
-        # La subcategoría que eligió la IA, si ya hay textos: es con la que saldría.
         rows = await self.session.execute(
             select(C.id, C.asin, C.parent_asin, C.title_keys, C.brand, C.target, C.family, C.score, C.seller_id,
                    C.tested_at, Category.slug)
-            .outerjoin(Category, cast(Category.id, String) == C.copy["subcategory_id"].astext)
+            .outerjoin(Category, self._chosen_category())
             .where(*conditions).order_by(*order_by).limit(limit)
         )
         return [
@@ -317,11 +335,25 @@ class AutopilotRepository:
             for r in rows
         ]
 
-    async def ready_candidates(self, now: datetime) -> list[QueuedCandidate]:
+    async def ready_groups(self, now: datetime) -> list[QueueGroup]:
+        """Qué marcas y tipos hay en cola: pocas filas aunque la cola sea larga."""
         C = AutopilotCandidate
-        return await self._queued(
-            *self._ready(now), order_by=(C.score.desc(), C.last_seen_at.desc()), limit=QUEUE_LIMIT
+        rows = await self.session.execute(
+            select(C.brand, C.target, Category.slug).distinct()
+            .outerjoin(Category, self._chosen_category()).where(*self._ready(now))
         )
+        return [QueueGroup(r.brand, r.target, r.slug) for r in rows]
+
+    async def ready_candidates(self, now: datetime, *, without: Iterable[QueueGroup] = ()) -> list[QueuedCandidate]:
+        """La cola entera, por puntuación, salvo los grupos que ahora no pueden salir.
+        Sin tope: con uno, los mejores de una marca podían tapar a todos los demás."""
+        C = AutopilotCandidate
+        conditions = list(self._ready(now))
+        if blocked := [(g.brand or "", g.target, g.slug or "") for g in without]:
+            conditions.append(
+                tuple_(func.coalesce(C.brand, ""), C.target, func.coalesce(Category.slug, "")).not_in(blocked)
+            )
+        return await self._queued(*conditions, order_by=(C.score.desc(), C.last_seen_at.desc()))
 
     async def tested_candidates(self, since: datetime) -> list[QueuedCandidate]:
         """Lo enseñado en el modo prueba, lo último primero."""
@@ -451,15 +483,25 @@ class AutopilotRepository:
     async def kinds_around(
         self, start: datetime, end: datetime, *, exclude_deal_id: str | None = None
     ) -> list[Kind]:
-        """Marca y tipo de lo que ha salido o saldrá entre esas horas, manual o no."""
+        """Marca y tipo de lo que ha salido o saldrá entre esas horas, manual o no.
+
+        No cuentan las fichas que reactiva sola la revisión diaria de precios: les
+        pone fecha de publicación de ahora, la misma que apunta en el histórico."""
         Sub, C = aliased(Category), AutopilotCandidate
+        by_price_check = select(PriceHistory.id).where(
+            PriceHistory.listing_id == Deal.listing_id, PriceHistory.source == SOURCE_PRICE_CHECK,
+            PriceHistory.observed_at == Deal.published_at,
+        ).exists()
         query = (
             select(func.coalesce(func.nullif(Deal.brand, ""), C.brand).label("brand"), Sub.slug, C.target)
             .select_from(Deal)
             .outerjoin(Sub, Sub.id == Deal.subcategory_id)
             .outerjoin(C, C.asin == func.upper(Deal.external_id))
             .where(or_(
-                and_(Deal.status.in_(["active", "expired"]), Deal.published_at > start, Deal.published_at < end),
+                and_(
+                    Deal.status.in_(["active", "expired"]), Deal.published_at > start, Deal.published_at < end,
+                    ~by_price_check,
+                ),
                 select(TelegramPublication.id).where(
                     TelegramPublication.deal_id == Deal.id, TelegramPublication.sent_at > start,
                     TelegramPublication.sent_at < end,

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.modules.deal_autopilot.domain import rules as R
@@ -253,6 +254,9 @@ def test_no_repite_familia_ni_marca_seguidas_si_hay_alternativa():
     ("Lenovo", "LENOVO", True), ("Logitech", "Logitech G", True), ("eufy", "eufy Security", True),
     ("Power A", "PowerA", True), ("HP", "HyperX", False), ("Trust", "GXTrust", False), ("Sony", "JBL", False),
     ("", "", False), (None, "Sony", False),
+    ("WD", "Western Digital", True), ("WD_BLACK", "Western Digital", True), ("WD Black", "WD", True),
+    ("POCO", "Xiaomi", True), ("Redmi", "POCO", True), ("Soundcore", "Anker", True), ("Anker Soundcore", "Soundcore", True),
+    ("WD", "SanDisk", False), ("eufy", "Anker", False), ("Poco Loco", "Sony", False),
 ])
 def test_misma_marca(one, other, same):
     assert same_brand(one, other) is same_brand(other, one) is same
@@ -267,6 +271,13 @@ def test_el_tipo_es_la_subcategoria_y_si_no_dice_nada_no_se_inventa():
     assert product_types("varios-hh4f", "aspirador") == {"aspirador"}
     # La IA la puso en otra categoría: valen las dos.
     assert product_types("tablets", "smartphone") == {"tablets", "smartphones-list"}
+
+
+@pytest.mark.parametrize("hours", [-1, 721, 10**11])
+def test_las_horas_de_casi_iguales_tienen_limites(hours):
+    with pytest.raises(ValidationError):
+        Settings(autopilot_similar_hours=hours)
+    assert [Settings(autopilot_similar_hours=h).autopilot_similar_hours for h in (0, 720)] == [0, 720]
 
 
 def test_casi_iguales_es_misma_marca_y_mismo_tipo():

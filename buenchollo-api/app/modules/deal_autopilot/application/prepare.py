@@ -35,6 +35,7 @@ from app.modules.deal_autopilot.domain.rhythm import (
     in_window,
     is_due,
     next_mark,
+    similar_window,
 )
 from app.modules.deal_autopilot.domain.rules import REPEATED, SELLER_CHANGED, Offer, Rules, offer_problems, seller_changed
 from app.modules.deal_autopilot.domain.selection import MEMORY, rank
@@ -188,8 +189,8 @@ class PrepareDeal:
         usado, sin variantes y sin casi iguales. En prueba, lo ya enseñado cuenta
         como publicado."""
         self._looked_at = _utcnow()  # reloj real: se compara con `updated_at`
-        queue = await self.repo.ready_candidates(now)
-        if not queue:
+        groups = await self.repo.ready_groups(now)
+        if not groups:
             return []
         await learn_parents(self.repo, self.amazon, now, self.repeat, calls=1)
         self._taken = await self.repo.taken_products(now, self.repeat)
@@ -202,13 +203,18 @@ class PrepareDeal:
             self._kinds += [item.kind for item in shown if item.tested_at > slot - self.similar + SEND_DELAY]
             recent += [(item.tested_at, item.family, item.brand) for item in shown]
         self._recent = [(family, brand) for _, family, brand in sorted(recent, key=lambda r: r[0], reverse=True)]
-        return self._distinct(queue)
+        # Lo casi igual a algo cercano ni se lee: la cola entera puede ser larga.
+        blocked = [group for group in groups if self._similar_to_near(group.kind)]
+        return self._distinct(await self.repo.ready_candidates(now, without=blocked))
 
     async def _kinds_near(self, slot: datetime) -> list[Kind]:
         """Marca y tipo de lo que sale a menos de `similar` de esa hora, antes o después."""
         if not self.similar:
             return []
-        return await self.repo.kinds_around(slot - self.similar + SEND_DELAY, slot + self.similar)
+        return await self.repo.kinds_around(*similar_window(slot, self.similar))
+
+    def _similar_to_near(self, kind: Kind) -> bool:
+        return bool(self.similar) and any(kind.like(near) for near in self._kinds)
 
     async def _manual_near(self, slot: datetime) -> bool:
         gap = self.rhythm.manual_gap
@@ -273,7 +279,7 @@ class PrepareDeal:
             # Los textos pueden haberle dado una categoría distinta de la buscada.
             slug = next((node.slug for node in nodes if node.id == copy["subcategory_id"]), None)
             kind = Kind(candidate.brand, product_types(slug, candidate.target))
-            if self.similar and any(kind.like(near) for near in self._kinds):
+            if self._similar_to_near(kind):
                 continue
             return Prepared(candidate, offer, copy, kind)
         await self.repo.commit()

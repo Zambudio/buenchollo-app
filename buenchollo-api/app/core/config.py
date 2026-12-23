@@ -343,7 +343,7 @@ class Settings(BaseSettings):
     autopilot_repeat_days: int = 7
     # Horas entre dos automáticas «casi iguales» (misma marca y tipo de producto),
     # contando lo manual. 0 = sin esta regla.
-    autopilot_similar_hours: int = 24
+    autopilot_similar_hours: int = Field(default=24, ge=0, le=720)
     # Horario (hora de España), hueco con lo manual y chollos en cola para ir cada
     # 15 o cada 30 minutos (con menos, cada 60).
     autopilot_start_hour: int = 8
