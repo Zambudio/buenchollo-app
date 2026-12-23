@@ -480,6 +480,7 @@ class AmazonProductClient:
         original_money = _j(listing, "price", "savingBasis", "money")
         if isinstance(original_money, dict):
             product.original_price = original_money.get("amount")
+            product.reference_basis = str(_j(listing, "price", "savingBasis", "savingBasisType", default="") or "")
 
         savings_pct = _j(listing, "price", "savings", "percentage")
         if savings_pct:

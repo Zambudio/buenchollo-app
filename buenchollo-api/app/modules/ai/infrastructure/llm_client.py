@@ -99,6 +99,7 @@ class OpenAICompatibleLLMClient:
         self._async_client: AsyncOpenAI | None = None
         self._openai_sync_client: OpenAI | None = None
         self._openai_async_client: AsyncOpenAI | None = None
+        self._async_runs = 0
 
     @property
     def sync_client(self) -> OpenAI:
@@ -287,6 +288,7 @@ class OpenAICompatibleLLMClient:
 
     async def _run_async(self, *args):
         steps = self._steps(*args)
+        self._async_runs += 1
         try:
             official, kwargs = next(steps)
             while True:
@@ -299,6 +301,21 @@ class OpenAICompatibleLLMClient:
                     official, kwargs = steps.send(response)
         except StopIteration as done:
             return done.value
+        finally:
+            self._async_runs -= 1
+            if not self._async_runs:
+                await self._close_async_clients()
+
+    async def _close_async_clients(self) -> None:
+        """Sus conexiones son del bucle actual, y cada tarea del scheduler tiene
+        el suyo: sin cerrarlos, los cerraría el recolector en otro bucle (TD-92)."""
+        clients = [c for c in (self._async_client, self._openai_async_client) if c is not None]
+        self._async_client = self._openai_async_client = None
+        for client in clients:
+            try:
+                await client.close()
+            except Exception:
+                logger.debug("No se pudo cerrar un cliente de IA", exc_info=True)
 
     # ── API pública ────────────────────────────────────────────────────────────
 

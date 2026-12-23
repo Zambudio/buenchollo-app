@@ -31,4 +31,16 @@ describe("DealCardView precio", () => {
     const { container } = render(<DealCardView preview deal={deal} />);
     expect(container.querySelector(".price-now")).toHaveTextContent("— €");
   });
+
+  it("rotula el PVP recomendado solo cuando el chollo lo dice", () => {
+    const priced = { ...deal, current_price: 75, previous_price: 100, discount_percentage: 25 };
+    const old = (extra: Partial<DealCardData>) =>
+      render(<DealCardView deal={{ ...priced, ...extra }} />).container.querySelector(".price-old")!
+        .innerHTML;
+    expect(old({ price_reference_type: "amazon_list_price" })).toContain("PVP recomendado");
+    const plain = `<del>${formatPrice(100).replace(/\u00a0/g, "&nbsp;")}</del>`;
+    for (const type of [undefined, null, "rrp", "manual_verified", "amazon_was_price"]) {
+      expect(old({ price_reference_type: type })).toBe(plain);
+    }
+  });
 });

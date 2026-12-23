@@ -32,6 +32,7 @@ from collections.abc import Callable
 from decimal import Decimal
 
 from app.core.config import get_settings
+from app.modules.deals.domain.price_reference import has_recommended_price
 from app.modules.telegram.application.deal_card import DealCardData, build_deal_card, card_is_applicable
 from app.modules.telegram.application.delivery import in_doubt
 from app.modules.telegram.application.photo_trim import trim_white_margin
@@ -61,7 +62,8 @@ def store_name_of(deal) -> str | None:
 
 
 def card_data(
-    current_price: Number, previous_price: Number, store: str | None, discount: Number = None
+    current_price: Number, previous_price: Number, store: str | None, discount: Number = None,
+    *, recommended: bool = False, clear_badge: bool = False,
 ) -> DealCardData | None:
     """Datos de la tarjeta, o None si falta o no se entiende el precio actual.
 
@@ -76,6 +78,8 @@ def card_data(
             previous_price=float(previous_price) if previous_price is not None else None,
             store=store.strip() if isinstance(store, str) else "",
             discount=pct,
+            recommended=recommended,
+            clear_badge=clear_badge,
         )
     except (TypeError, ValueError):
         return None
@@ -88,6 +92,7 @@ def deal_card_data(deal) -> DealCardData | None:
         getattr(deal, "previous_price", None),
         store_name_of(deal),
         getattr(deal, "discount_percentage", None),
+        recommended=has_recommended_price(deal),
     )
 
 
@@ -142,7 +147,8 @@ def caption_for(text: str, *, card_sent: bool, data: DealCardData | None) -> str
         return strip_price_lines(text)
     if data is None:
         return text
-    return with_price_lines(text, data.current_price, data.previous_price, data.discount)
+    return with_price_lines(text, data.current_price, data.previous_price, data.discount,
+                            recommended=data.recommended)
 
 
 def send_deal_post(

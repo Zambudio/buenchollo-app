@@ -31,3 +31,5 @@ class ProductPreview:
     in_stock: bool = False
     shipping_type: str | None = None
     seller_id: str | None = None
+    # `savingBasisType` de Amazon: qué es `original_price`.
+    reference_basis: str = ""

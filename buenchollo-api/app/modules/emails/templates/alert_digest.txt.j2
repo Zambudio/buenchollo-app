@@ -4,7 +4,7 @@
 {% for d in deals %}
 ------------------------------------------------------------
 {{ d.title }}
-{{ d.price }}{% if d.previous_price %} (antes {{ d.previous_price }}){% endif %}{% if d.discount %} · -{{ d.discount }}%{% endif %}{% if d.store %} · {{ d.store }}{% endif %}
+{{ d.price }}{% if d.previous_price %} ({{ "PVP recomendado:" if d.recommended else "antes" }} {{ d.previous_price }}){% endif %}{% if d.discount %} · -{{ d.discount }}%{% endif %}{% if d.store %} · {{ d.store }}{% endif %}
 {% if d.expires_label %}Termina: {{ d.expires_label }}
 {% endif %}{% if d.alert_names %}Alerta: {{ d.alert_names|join(", ") }}
 {% endif %}Ver la oferta: {{ d.url }}

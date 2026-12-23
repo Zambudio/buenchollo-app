@@ -15,6 +15,7 @@ from app.core.jobs import job_session
 from app.modules.alerts.application.matching import matches_alert
 from app.modules.alerts.domain.models import Alert
 from app.modules.deals.domain.models import Deal
+from app.modules.deals.domain.price_reference import has_recommended_price
 from app.modules.emails.application.rendering import (
     EmailBranding,
     build_digest_deal,
@@ -44,6 +45,7 @@ def _to_digest_deal(branding: EmailBranding, deal: Deal, alert_names: tuple[str,
         asin=deal.external_id,
         show_price_history=bool(deal.show_keepa_chart),
         alert_names=alert_names,
+        recommended=has_recommended_price(deal),
     )
 
 
