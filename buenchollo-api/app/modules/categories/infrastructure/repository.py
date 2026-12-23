@@ -11,7 +11,7 @@ from app.modules.categories.domain.overview import CategoryRow, CategoryStats, O
 _ACTIVE_BY_CATEGORY = """
     WITH d AS (
         SELECT d.category_id, d.subcategory_id, d.title, d.slug, d.image_url,
-               d.current_price, d.previous_price, d.discount_percentage,
+               d.current_price, d.previous_price, d.discount_percentage, d.price_reference_type,
                d.published_at, s.name AS store_name
         FROM deals d
         LEFT JOIN stores s ON s.id = d.store_id
@@ -132,6 +132,7 @@ class CategoryRepository:
                 previous_price=_float(row.previous_price),
                 discount_percentage=row.discount_percentage,
                 store_name=row.store_name,
+                price_reference_type=row.price_reference_type,
             )
             for row in rows
         ]

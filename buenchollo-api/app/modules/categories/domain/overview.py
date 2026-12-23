@@ -22,6 +22,7 @@ class OverviewDeal:
     previous_price: float | None
     discount_percentage: int | None
     store_name: str | None
+    price_reference_type: str | None = None
 
 
 @dataclass(frozen=True)

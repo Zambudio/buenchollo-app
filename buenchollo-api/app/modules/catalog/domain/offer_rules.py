@@ -43,6 +43,8 @@ class Observation:
     price: Decimal | None
     reference_price: Decimal | None
     discount_percentage: int | None
+    # Qué dice la tienda que es `reference_price` (`savingBasisType` de Amazon).
+    reference_basis: str = ""
 
 
 @dataclass(frozen=True)

@@ -3,6 +3,20 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Publicación automática: «PVP recomendado» e inflados fuera (pendiente de revisión y despliegue)
+
+- **Por qué**: casi todos los precios «antes» de la cola eran el recomendado de Amazon, y varios no se habían cobrado nunca desde que los
+  seguimos.
+- **Precio anterior**: «PVP recomendado» salvo que conste que se cobró; los que el historial desmiente se descartan. Reglas en
+  [`PUBLICACION-AUTOMATICA.md`](docs/guides/PUBLICACION-AUTOMATICA.md). Sin migración ni ajustes nuevos.
+- **Muestras**: las de los últimos 7 días cuentan como publicadas también en marcha, con sus variantes.
+- **Mensaje**: el enlace lleva el icono de Amazon de los manuales, la insignia no tapa el producto y los packs dicen sus unidades si no hay dudas.
+- **Tras la revisión**: un inflado ya no vuelve a entrar en la segunda búsqueda del día, no se inventan unidades, una muestra rechazada por
+  Telegram no cuenta y la imagen semanal dice «sobre PVP». Lo que queda: TD-101 y TD-102. Instalar en prueba o apagada, no en marcha.
+- **TD-92 cerrada**: el cliente de IA asíncrono no se cerraba y el recolector lo cerraba en la tarea siguiente («Event loop is closed»).
+  Venía de la #188. Reproducido en local y con prueba de regresión.
+- **Vuelta atrás**: desplegar el commit anterior; los valores nuevos de `price_reference_type` no afectan al código antiguo.
+
 ## 2026-12-23 · Buscar en otras tiendas (fase 2 del comparador, en PR, sin desplegar)
 
 - **Qué es**: en `/explorar`, un botón consulta Amazon y el catálogo de Coolmod. Destacado si no tenemos el producto y discreto si hay

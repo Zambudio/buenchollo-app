@@ -28,6 +28,7 @@ class DealLookupAdapter:
                 previous_price=float(deal.previous_price) if deal.status == "active" and deal.previous_price else None,
                 discount_percentage=deal.discount_percentage if deal.status == "active" else None,
                 is_active=deal.status == "active",
+                price_reference_type=deal.price_reference_type,
             )
             for deal in deals
         }
