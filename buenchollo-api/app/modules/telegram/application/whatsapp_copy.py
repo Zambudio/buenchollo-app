@@ -9,6 +9,7 @@ publicación de Telegram, que ya está enviada.
 import logging
 import re
 
+from app.modules.telegram.application.delivery import in_doubt
 from app.modules.telegram.application.whatsapp_formatter import to_whatsapp_text
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,7 @@ def send_whatsapp_copy(
     image_url: str | None = None,
     whatsapp_text: str | None = None,
     image_bytes: bytes | None = None,
+    automatic: bool = False,
 ) -> bool:
     """Envía en texto plano (sin entidades: los `*` quedan para WhatsApp), con la
     tarjeta de oferta (`image_bytes`) si la hay o la foto original. Si la imagen
@@ -48,11 +50,11 @@ def send_whatsapp_copy(
             card_text = _strip_whatsapp_price_lines(text)
             if bot.send_photo_bytes(image_bytes, chat_id=chat_id, caption=card_text):
                 return True
-            if getattr(bot, "last_delivery_unknown", False):
+            if in_doubt(bot, automatic=automatic):
                 return True  # pudo llegar: no se duplica en el canal Admin
         if bot.send_preformatted(text=text, entities=[], image_url=image_url, chat_id=chat_id):
             return True
-        if getattr(bot, "last_delivery_unknown", False) is True:
+        if in_doubt(bot, automatic=automatic):
             return True
         if image_url and bot.send_preformatted(text=text, entities=[], image_url=None, chat_id=chat_id):
             return True

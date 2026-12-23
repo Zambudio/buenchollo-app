@@ -852,6 +852,29 @@ async def test_caida_a_mitad_del_envio_no_se_repite(world, auto):
     assert len(world.bot.notices) == (0 if auto else 1)
 
 
+async def test_una_que_no_se_puede_cerrar_avisa_una_vez_y_no_bloquea_a_las_demas(world):
+    await owner_page(world, "active")
+    await world.mode("live")
+    await world.seed_queue(offer(1))
+    await world.tick()
+    [auto] = await world.rows(ScheduledDeal)
+    await world.manual("B0MANUAL01", world.now + timedelta(minutes=4))
+    # Las dos cayeron a mitad de envío; los datos de la automática no se pueden aplicar.
+    async with world.session() as s:
+        broken = {**auto.auto_data, "deal": {**auto.auto_data["deal"], "category_id": str(uuid.uuid4())}}
+        await s.execute(update(ScheduledDeal).values(claimed_at=world.now))
+        await s.execute(update(ScheduledDeal).where(ScheduledDeal.id == auto.id).values(auto_data=broken))
+        await s.commit()
+    for _ in range(3):
+        world.now += timedelta(minutes=15)
+        await world.publish()
+    status = {row.origin: row.status for row in await world.rows(ScheduledDeal)}
+    assert status == {"auto": ScheduledDealStatus.SCHEDULED, "manual": ScheduledDealStatus.PUBLISHED}
+    assert world.bot.posts == []
+    assert len([text for _, text in world.bot.notices if auto.title in text]) == 1
+    assert len(world.bot.notices) == 2  # la otra es la de la manual sin confirmar
+
+
 async def test_caida_antes_de_enviar_no_pierde_ni_repite(world):
     await world.mode("live")
     await world.seed_queue(offer(1))

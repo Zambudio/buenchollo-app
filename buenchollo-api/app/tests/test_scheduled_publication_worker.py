@@ -19,7 +19,7 @@ class FakeRepository:
     async def lock_schedule(self):
         pass
 
-    async def lock_unconfirmed(self, claimed_before):
+    async def get_unconfirmed_ids(self, claimed_before):
         return []
 
     async def lock_pending(self, scheduled_id):
@@ -337,7 +337,7 @@ class TransactionalStore:
     async def lock_schedule(self):
         pass
 
-    async def lock_unconfirmed(self, claimed_before):
+    async def get_unconfirmed_ids(self, claimed_before):
         return []
 
     async def lock_pending(self, scheduled_id):
@@ -518,3 +518,38 @@ async def test_sin_publicar_no_se_anuncia(monkeypatch):
     await worker.process_due(datetime.now(timezone.utc))
 
     assert published == []
+
+
+# ── Entrega sin confirmar de una manual ──────────────────────────────────────
+
+class DoubtfulBot(CardBot):
+    """Telegram no contesta: no se sabe si el post salió."""
+
+    last_delivery_unknown = True
+
+    def __init__(self):
+        super().__init__(card_ok=False)
+        self.publish_ok = False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_card", [True, False])
+@pytest.mark.parametrize("web_ready", [True, False])
+async def test_manual_sin_confirmar_no_se_repite_pero_avisa(with_card, web_ready):
+    scheduled = scheduled_deal()
+    scheduled.web_ready = web_ready
+    if not web_ready:
+        scheduled.asin = None
+    if not with_card:
+        scheduled.regular_price = None
+    scheduled.deal.store = SimpleNamespace(name="Amazon")
+    bot = DoubtfulBot()
+    worker, _ = worker_for(scheduled, ProductPreview(current_price=100.0, in_stock=True), bot)
+    worker.whatsapp_auto = lambda channel_id: True
+
+    await worker.process_due(datetime.now(timezone.utc))
+
+    assert scheduled.status == ScheduledDealStatus.PUBLISHED
+    assert len(bot.cards) + len(bot.posts) == 1 and bool(bot.cards) is with_card
+    [(message, chat)] = bot.admin_messages
+    assert "sin confirmar" in message and scheduled.title in message and chat == worker.admin_chat_id

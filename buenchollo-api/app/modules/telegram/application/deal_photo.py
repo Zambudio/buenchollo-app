@@ -33,6 +33,7 @@ from decimal import Decimal
 
 from app.core.config import get_settings
 from app.modules.telegram.application.deal_card import DealCardData, build_deal_card, card_is_applicable
+from app.modules.telegram.application.delivery import in_doubt
 from app.modules.telegram.application.photo_trim import trim_white_margin
 from app.modules.telegram.application.post_generator import strip_price_lines, with_price_lines
 
@@ -169,7 +170,7 @@ def send_deal_post(
             if bot.send_photo_bytes(card, chat_id=chat_id, caption=caption, entities=entities_for(caption),
                                     deadline=deadline):
                 return caption
-            if getattr(bot, "last_delivery_unknown", False):
+            if in_doubt(bot, automatic=card_only):
                 logger.warning("Entrega de la tarjeta dudosa (%s); se da por enviada para no duplicar",
                                getattr(bot, "last_error", None))
                 return caption
@@ -190,7 +191,7 @@ def send_deal_post(
         if reason:
             logger.warning("Post publicado con la foto original en vez de la tarjeta: %s", reason)
         return caption
-    if getattr(bot, "last_delivery_unknown", False) is True:
+    if in_doubt(bot):
         logger.warning("Entrega del post dudosa (%s); se da por enviado para no duplicar",
                        getattr(bot, "last_error", None))
         return caption

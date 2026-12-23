@@ -104,18 +104,30 @@ class ScheduledDealRepository:
         y reservar. Se pide siempre antes de bloquear ninguna fila."""
         await self.session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _SCHEDULE_LOCK})
 
-    async def lock_unconfirmed(self, claimed_before: datetime) -> list[ScheduledDeal]:
+    async def get_unconfirmed_ids(self, claimed_before: datetime) -> list[str]:
         """Reservadas para enviar hace tiempo y que nunca se cerraron: el
         proceso cayó a mitad y no se sabe si llegaron a salir."""
         result = await self.session.execute(
-            self._base_query()
-            .where(
+            select(ScheduledDeal.id).where(
                 ScheduledDeal.status == ScheduledDealStatus.SCHEDULED,
                 ScheduledDeal.claimed_at < claimed_before,
             )
-            .with_for_update(skip_locked=True, of=ScheduledDeal)
         )
         return list(result.scalars().all())
+
+    async def lock_unconfirmed(self, scheduled_id: str) -> ScheduledDeal | None:
+        """Bloquea una de ellas; None si otro proceso la tiene o ya la cerró."""
+        result = await self.session.execute(
+            self._base_query()
+            .where(
+                ScheduledDeal.id == scheduled_id,
+                ScheduledDeal.status == ScheduledDealStatus.SCHEDULED,
+                ScheduledDeal.claimed_at.is_not(None),
+            )
+            .with_for_update(skip_locked=True, of=ScheduledDeal)
+            .execution_options(populate_existing=True)
+        )
+        return result.scalars().first()
 
     async def pending_auto_by_asin(self, asin: str) -> ScheduledDeal | None:
         """Programación automática de ese producto, todavía sin enviar."""

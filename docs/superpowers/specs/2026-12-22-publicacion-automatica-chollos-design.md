@@ -42,7 +42,7 @@ En este documento **[V]** es un dato comprobado (código, API o consulta de solo
 4. **El aviso de parada** no cuenta las horas fuera de horario y se olvida del fallo cuando vuelve a funcionar.
 5. **La cola solo se carga cuando toca publicar** o si algo cambió (§ 5.11).
 6. La migración espera 3 s como mucho a tener las tablas; si no, falla limpia y se repite.
-7. **Entrega dudosa en Telegram**: la foto original solo se repite por URL si Telegram rechazó el archivo o es seguro que no le llegó. Vale también para lo manual.
+7. **Entrega dudosa en Telegram**: la foto original solo se repite por URL si Telegram rechazó el archivo o es seguro que no le llegó. Vale también para lo manual, que además avisa en Admin. En lo automático, una conexión reiniciada también es una duda.
 
 ### Qué cambia para lo manual
 

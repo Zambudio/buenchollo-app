@@ -3,6 +3,7 @@
 import json
 import logging
 import time
+import traceback
 from http.client import RemoteDisconnected
 from typing import Any
 from urllib.parse import urljoin, urlparse
@@ -36,7 +37,7 @@ MIN_REQUEST_SECONDS = 1.0
 # o una tubería rota (`BrokenPipeError`)? Normalmente la subida se cortó antes de
 # que Telegram la recibiera entera (el caso real del 2026-12-09), pero no está
 # garantizado. True: se reintenta; False: entrega dudosa (ni reintento ni foto
-# original). Único sitio donde se decide.
+# original). Lo automático la trata siempre como dudosa (`delivery.in_doubt`).
 RESET_IS_RETRYABLE = True
 
 
@@ -67,19 +68,33 @@ def _timeout_until(deadline: float | None, default: tuple[float, float]) -> tupl
     return connect, min(default[1], remaining - connect)
 
 
+def _tls_not_established(causes: list[BaseException]) -> bool:
+    """El fallo ocurrió durante el saludo TLS, así que la petición no salió. El tipo
+    de error no basta: `requests` da `SSLError` también si se corta después."""
+    return any(
+        frame.f_code.co_name == "do_handshake" for c in causes for frame, _ in traceback.walk_tb(c.__traceback__)
+    )
+
+
+def _is_reset(causes: list[BaseException]) -> bool:
+    return any(isinstance(c, (ConnectionResetError, BrokenPipeError)) for c in causes)
+
+
 def _never_sent(exc: BaseException) -> bool:
     """True solo si es seguro que la petición no llegó a Telegram: no se pudo
-    conectar (tiempo de conexión, DNS, conexión rechazada) o, si
+    conectar (tiempo de conexión, DNS, conexión rechazada, TLS) o, si
     `RESET_IS_RETRYABLE`, la conexión se reinició o se rompió. Cualquier otro
     error (respuesta cortada, cierre sin respuesta, transporte desconocido)
     deja la entrega en duda."""
     causes = _causes(exc)
+    if _tls_not_established(causes):
+        return True
     doubtful = (requests.exceptions.ReadTimeout, requests.exceptions.ChunkedEncodingError, RemoteDisconnected)
     if any(isinstance(c, doubtful) for c in causes):
         return False
     if any(isinstance(c, (requests.exceptions.ConnectTimeout, NewConnectionError)) for c in causes):
         return True
-    return RESET_IS_RETRYABLE and any(isinstance(c, (ConnectionResetError, BrokenPipeError)) for c in causes)
+    return RESET_IS_RETRYABLE and _is_reset(causes)
 
 
 class TelegramBot:
@@ -99,6 +114,8 @@ class TelegramBot:
         # error de transporte desconocido): quien llama no debe reenviarlo ni
         # publicar otra foto.
         self.last_delivery_unknown = False
+        # True si la conexión se reinició con la petición ya en marcha.
+        self.last_connection_reset = False
         # Segundos a esperar antes de reintentar si es seguro que no llegó nada
         # (sin conexión, 429 con `retry_after`; ver `RESET_IS_RETRYABLE`); None
         # si no tiene sentido reintentar.
@@ -119,6 +136,8 @@ class TelegramBot:
             self.last_retry_after = self._retry_after(resp)
         except Exception as exc:
             self.last_error = self._redact(exc)
+            causes = _causes(exc)
+            self.last_connection_reset = _is_reset(causes) and not _tls_not_established(causes)
             if _never_sent(exc):
                 self.last_retry_after = TRANSIENT_RETRY_SECONDS
             else:

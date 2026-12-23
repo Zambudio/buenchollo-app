@@ -90,16 +90,23 @@ def test_notify_fallo_envio_devuelve_503(client, monkeypatch):
     assert "Error al enviar a Telegram" in r.json()["detail"]
 
 
-def test_notify_con_entrega_dudosa_no_invita_a_repetir(client, monkeypatch):
+@pytest.mark.parametrize("payload", [
+    {"title": "Ratón X", "current_price": 9.99},
+    {"title": "Ratón X", "text": "🍄 Ratón X"},
+])
+def test_notify_sin_confirmar_lo_dice_y_avisa_en_admin(client, monkeypatch, payload):
     limiter.reset()
-    _override_settings(telegram_bot_token="tok", telegram_main_channel_id="chan")
-    fake_bot = MagicMock(last_delivery_unknown=True)
-    fake_bot.send_deal.return_value = False
+    _override_settings(telegram_bot_token="tok", telegram_main_channel_id="chan", telegram_admin_channel_id="admin")
+    fake_bot = MagicMock(last_delivery_unknown=True, last_message_id=None)
+    fake_bot.send_deal.return_value = fake_bot.send_preformatted.return_value = False
     monkeypatch.setattr("app.modules.telegram.api.router.TelegramBot", lambda token: fake_bot)
 
-    r = client.post("/v1/telegram/notify", json={"title": "Deal", "current_price": 9.99})
+    r = client.post("/v1/telegram/notify", json=payload)
 
     assert r.status_code == 200
+    assert (r.json()["ok"], r.json()["unconfirmed"]) == (False, True)
+    [call] = fake_bot.send_admin_notification.call_args_list
+    assert "Ratón X" in call.args[0] and call.kwargs["chat_id"] == "admin"
 
 
 def test_notify_envia_a_telegram_fuera_del_event_loop(client, monkeypatch):
@@ -262,7 +269,7 @@ def test_notify_del_panel_envia_tambien_la_version_whatsapp_al_canal_admin(clien
     )
 
     assert r.status_code == 200, r.text
-    assert r.json() == {"ok": True, "whatsapp_sent": True, "whatsapp_queued": False}
+    assert r.json() == {"ok": True, "unconfirmed": False, "whatsapp_sent": True, "whatsapp_queued": False}
     telegram, whatsapp = (call.kwargs for call in fake_bot.send_preformatted.call_args_list)
     assert telegram["chat_id"] == "-100main" and telegram["entities"]
     assert whatsapp == {
@@ -296,7 +303,7 @@ def test_con_whatsapp_automatico_no_manda_la_copia_al_admin(client, monkeypatch)
     )
 
     assert r.status_code == 200, r.text
-    assert r.json() == {"ok": True, "whatsapp_sent": False, "whatsapp_queued": True}
+    assert r.json() == {"ok": True, "unconfirmed": False, "whatsapp_sent": False, "whatsapp_queued": True}
     assert [c.kwargs["chat_id"] for c in fake_bot.send_preformatted.call_args_list] == ["-100main"]
     assert published[0].whatsapp_text == "🔥 *Editado*"  # la versión editada llega a la cola de WhatsApp
 

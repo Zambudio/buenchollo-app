@@ -2,11 +2,15 @@
 imágenes no puede apuntar a la red interna (SSRF)."""
 import json
 import logging
+import socket
+import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
 
+from app.modules.telegram.application import deal_photo
+from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
 from app.modules.telegram.infrastructure import telegram_bot as tb
 from app.modules.telegram.infrastructure.telegram_bot import TelegramBot
 
@@ -281,3 +285,65 @@ def test_texto_y_foto_por_url_tambien_marcan_la_entrega_dudosa(method, image):
             assert getattr(bot, method)(*args, image_url=image, chat_id="-100") is False
         assert post.call_count == 1
         assert bot.last_delivery_unknown is unknown
+
+
+# ── Fallo al establecer TLS y conexión reiniciada ────────────────────────────
+
+
+@pytest.fixture
+def broken_tls(monkeypatch):
+    """Un servidor local que contesta basura al saludo TLS; devuelve cuántas veces le llamaron."""
+    calls = []
+    server = socket.create_server(("127.0.0.1", 0))
+
+    def serve():
+        while True:
+            try:
+                client, _ = server.accept()
+            except OSError:
+                return
+            calls.append(1)
+            with client:
+                client.recv(10)
+                client.sendall(b"esto no es tls" * 5)
+
+    threading.Thread(target=serve, daemon=True).start()
+    monkeypatch.setattr(tb, "_BASE", f"https://127.0.0.1:{server.getsockname()[1]}/{{method}}")
+    monkeypatch.setattr(TelegramBot, "_download_image", lambda *a, **k: (b"jpg", "image/jpeg"))
+    monkeypatch.setattr(deal_photo.time, "sleep", lambda seconds: None)
+    yield calls
+    server.close()
+
+
+def _post(bot, card, automatic=False):
+    return deal_photo.send_deal_post(
+        bot, text="🍄 Chollo", entities_for=lambda text: [], image_url="https://img/x.jpg", chat_id="-100",
+        card=card, card_only=automatic,
+    )
+
+
+@pytest.mark.parametrize("way", ["tarjeta", "foto original", "envío rápido"])
+def test_un_fallo_al_establecer_tls_es_que_no_llego(broken_tls, way):
+    bot = TelegramBot("tok")
+    if way == "envío rápido":
+        assert _send_with_photo(bot, "send_deal") is False
+    else:
+        assert _post(bot, b"jpg" if way == "tarjeta" else None) is None
+    assert broken_tls and bot.last_delivery_unknown is False
+
+
+@pytest.mark.parametrize(("automatic", "posts"), [(True, 1), (False, 2)])
+def test_conexion_reiniciada_no_se_repite_en_lo_automatico(monkeypatch, automatic, posts):
+    monkeypatch.setattr(deal_photo.time, "sleep", lambda seconds: None)
+    with patch.object(tb.requests, "post", side_effect=[RESET, _answer(200)]) as post:
+        assert _post(TelegramBot("tok"), b"jpg", automatic) is not None
+    assert post.call_count == posts
+
+
+@pytest.mark.parametrize(("automatic", "posts"), [(True, 1), (False, 2)])
+def test_copia_de_whatsapp_con_conexion_reiniciada(automatic, posts):
+    with patch.object(tb.requests, "post", side_effect=[RESET, _answer(200)]) as post:
+        assert send_whatsapp_copy(
+            TelegramBot("tok"), chat_id="-100", telegram_text="🍄 Chollo", image_bytes=b"jpg", automatic=automatic,
+        )
+    assert post.call_count == posts

@@ -20,6 +20,7 @@ from app.modules.affiliates.domain.offers import NETWORK_TRACKING_HOSTS
 from app.modules.affiliates.infrastructure.repository import AffiliateRepository
 from app.modules.telegram.application.deal_card import DealCardData
 from app.modules.telegram.application.deal_photo import card_data, render_card, send_deal_post, store_name_of
+from app.modules.telegram.application.delivery import in_doubt, unconfirmed_notice
 from app.modules.telegram.application.post_generator import TelegramPostGenerator
 from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
 from app.modules.telegram.application.whatsapp_formatter import to_whatsapp_text
@@ -308,11 +309,16 @@ async def notify_deal(
             public_url=payload.public_url,
             chat_id=channel_id,
         )
-        # Pudo llegar: un error haría que se repitiera a mano.
-        ok = ok or getattr(bot, "last_delivery_unknown", False) is True
 
-    if not ok:
+    # Pudo llegar: un error haría que se repitiera a mano.
+    unconfirmed = in_doubt(bot)
+    if not ok and not unconfirmed:
         raise TelegramSendFailed()
+    if unconfirmed and settings.telegram_admin_channel_id:
+        title = payload.title or getattr(deal, "title", None) or payload.text.strip().splitlines()[0]
+        await run_in_threadpool(
+            bot.send_admin_notification, unconfirmed_notice(title), chat_id=settings.telegram_admin_channel_id,
+        )
 
     if payload.text:
         await record_safely(
@@ -370,7 +376,12 @@ async def notify_deal(
             "whatsapp_queued": whatsapp_queued,
         },
     )
-    return {"ok": True, "whatsapp_sent": whatsapp_sent, "whatsapp_queued": whatsapp_queued}
+    return {
+        "ok": not unconfirmed,
+        "unconfirmed": unconfirmed,
+        "whatsapp_sent": whatsapp_sent,
+        "whatsapp_queued": whatsapp_queued,
+    }
 
 
 @router.get("/publications", response_model=list[TelegramPublicationResponse])

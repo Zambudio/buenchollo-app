@@ -79,7 +79,7 @@ Instagram sí termina de salir.
 | Una red da problemas | Bajar su `*_AUTO_DAILY_TOTAL`. `0` quita el tope, no la apaga |
 | Llega el aviso de que está parada | El panel dice la causa: Amazon, OpenAI o Telegram. Avisa una vez por avería |
 | No publica y no avisa | Lo normal es que no haya chollos que cumplan los filtros. Mirar «Qué limita la cantidad» |
-| Aviso «sin confirmar» de una manual | Hubo una caída a mitad de envío. Mirar si el mensaje llegó; no se repite solo |
+| Aviso «sin confirmar» de una manual | Telegram no respondió o hubo una caída a mitad de envío. Mirar si el mensaje llegó; no se repite solo |
 
 ## Volver atrás
 
@@ -103,7 +103,8 @@ Instagram sí termina de salir.
    - Si el scheduler no puede funcionar, pararlo y mirar cada caso en el canal o en la red. Lo que **sí salió**, o si hay
      duda, se marca a mano: `status = 'publicado'` en `scheduled_deals` (y se activa el chollo en el panel), o
      `status = 'published'` en la cola de esa red. Lo que **seguro que no salió** se deja como está: el código anterior lo
-     enviará. Las automáticas pendientes se cancelan: `status = 'cancelado_stock'`.
+     enviará. Las automáticas pendientes se cancelan: `status = 'cancelado_stock'`. Después,
+     borrar desde el panel los chollos nuevos que crearon, que se quedan como «programado».
    - Instagram puede tardar más de 15 min si no contesta. Vale la misma regla.
 3. Elegir una:
    - **Conservar la migración** (recomendado): revertir en `main` el código **menos**
@@ -113,3 +114,14 @@ Instagram sí termina de salir.
      `$DOCKER exec buenchollo-api alembic downgrade 20261210120000`, volver el share al commit anterior y reiniciar los
      dos. Se pierden la cola, el historial de precios y la lista de marcas; los chollos publicados se conservan.
 4. Comprobar `/health/ready` y la siguiente publicación manual.
+
+### Reinstalar después de volver atrás
+
+Si se conservó la migración, **antes de poner otra vez el código nuevo y con el scheduler parado**:
+
+```sql
+update scheduled_deals set origin = 'manual', claimed_at = null where status = 'programado';
+```
+
+Sin esto, lo que se haya vuelto a programar entretanto se tomaría por un envío a medias y se cerraría sin enviarse. Después,
+seguir los pasos de «Desplegar».

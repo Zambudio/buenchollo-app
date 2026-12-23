@@ -18,6 +18,7 @@ from app.modules.products.infrastructure.amazon_client import AmazonProductClien
 from app.modules.scheduled_deals.domain.models import ORIGIN_AUTO, ScheduledDeal, ScheduledDealStatus
 from app.modules.scheduled_deals.infrastructure.repository import ScheduledDealRepository
 from app.modules.telegram.application.deal_photo import store_name_of
+from app.modules.telegram.application.delivery import in_doubt, unconfirmed_notice
 from app.modules.telegram.application.post_generator import TelegramPostGenerator
 from app.modules.telegram.application.post_sender import ReadyPost, deliver_post, prepare_post
 from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
@@ -30,6 +31,7 @@ logger = logging.getLogger(__name__)
 # sigue abierta pasado este tiempo, el proceso cayó a mitad.
 UNCONFIRMED_AFTER = timedelta(minutes=10)
 UNCONFIRMED = "Publicada sin confirmar: el servicio se reinició durante el envío"
+UNCLOSABLE = "A mitad de envío y no se puede cerrar: revisar a mano"
 # Cuánto se espera a que Amazon vuelva a responder antes de dar error.
 AMAZON_RETRY_WINDOW = timedelta(minutes=30)
 
@@ -128,26 +130,54 @@ class ScheduledPublicationWorker:
     async def _close_unconfirmed(self, now: datetime) -> None:
         """Reservadas para enviar que nadie cerró: el proceso cayó a mitad y no
         se sabe si salieron. Se dan por publicadas y NO se reenvían ni van a las
-        redes: antes una publicación de menos que dos iguales."""
-        try:
-            for scheduled in await self.repo.lock_unconfirmed(now - UNCONFIRMED_AFTER):
-                logger.error("Programación %s sin confirmar: no se reenvía", scheduled.id)
-                if _is_auto(scheduled) and self.auto_policy is not None:
-                    await self.auto_policy.publishing(scheduled)
-                if scheduled.web_ready:
-                    scheduled.deal.status = "active"
-                    scheduled.deal.published_at = scheduled.claimed_at
-                scheduled.status = ScheduledDealStatus.PUBLISHED
-                scheduled.cancellation_reason = UNCONFIRMED
-                await self.repo.update(scheduled)
-                if not _is_auto(scheduled):
-                    self._notify_admin(
-                        f"⚠️ No se pudo confirmar la publicación de {scheduled.title}: el servicio se reinició "
-                        "mientras se enviaba. Comprueba si salió en Telegram; no se reenvía sola."
-                    )
+        redes: antes una publicación de menos que dos iguales.
+
+        Una transacción por fila: la que no se pueda cerrar no frena a las demás."""
+        for scheduled_id in await self.repo.get_unconfirmed_ids(now - UNCONFIRMED_AFTER):
+            try:
+                await self._close_one_unconfirmed(scheduled_id)
+            except Exception:
+                logger.exception("No se pudo cerrar la programación sin confirmar %s", scheduled_id)
+                await self.session.rollback()
+                await self._report_unclosable(scheduled_id)
+
+    async def _close_one_unconfirmed(self, scheduled_id: str) -> None:
+        scheduled = await self.repo.lock_unconfirmed(scheduled_id)
+        if scheduled is None:
             await self.session.commit()
+            return
+        logger.error("Programación %s sin confirmar: no se reenvía", scheduled.id)
+        if _is_auto(scheduled) and self.auto_policy is not None:
+            await self.auto_policy.publishing(scheduled)
+        if scheduled.web_ready:
+            scheduled.deal.status = "active"
+            scheduled.deal.published_at = scheduled.claimed_at
+        scheduled.status = ScheduledDealStatus.PUBLISHED
+        scheduled.cancellation_reason = UNCONFIRMED
+        await self.repo.update(scheduled)
+        await self.session.commit()
+        if not _is_auto(scheduled):
+            self._notify_admin(
+                f"⚠️ No se pudo confirmar la publicación de {scheduled.title}: el servicio se reinició "
+                "mientras se enviaba. Comprueba si salió en Telegram; no se reenvía sola."
+            )
+
+    async def _report_unclosable(self, scheduled_id: str) -> None:
+        """Un solo aviso por programación: el motivo guardado dice que ya se dio."""
+        try:
+            scheduled = await self.repo.lock_unconfirmed(scheduled_id)
+            pending = scheduled is not None and scheduled.cancellation_reason != UNCLOSABLE
+            if pending:
+                scheduled.cancellation_reason = UNCLOSABLE
+                await self.repo.update(scheduled)
+            await self.session.commit()
+            if pending:
+                self._notify_admin(
+                    f"⚠️ {scheduled.title} se quedó a mitad de envío y no se puede cerrar. No se reenvía: comprueba si "
+                    "salió en Telegram y revisa su ficha."
+                )
         except Exception:
-            logger.exception("Error de BD cerrando programaciones sin confirmar")
+            logger.exception("Error de BD avisando de la programación %s", scheduled_id)
             await self.session.rollback()
 
     async def _claim(self, scheduled: ScheduledDeal, now: datetime) -> ScheduledDeal | None:
@@ -249,7 +279,7 @@ class ScheduledPublicationWorker:
         claimed = await self._claim(scheduled, now)
         if claimed is None:
             return
-        if not await self._deliver(post, self.main_channel_id):
+        if not await self._deliver(claimed, post, self.main_channel_id):
             claimed.claimed_at = None
             await self._release_auto(claimed, "telegram", now)
             return
@@ -326,7 +356,7 @@ class ScheduledPublicationWorker:
         post = await self._prepare_post(scheduled)
         if (scheduled := await self._claim(scheduled, now)) is None:
             return
-        published_to_telegram = await self._deliver(post, destination_channel_id)
+        published_to_telegram = await self._deliver(scheduled, post, destination_channel_id)
         if not published_to_telegram:
             last_err = getattr(self.bot, "last_error", None)
             detail = f": {last_err}" if last_err else ""
@@ -374,7 +404,7 @@ class ScheduledPublicationWorker:
         post = await self._prepare_post(scheduled)
         if (scheduled := await self._claim(scheduled, now)) is None:
             return
-        if not await self._deliver(post, destination):
+        if not await self._deliver(scheduled, post, destination):
             raise RuntimeError("Telegram rechazo la publicacion")
         await self._record(scheduled, destination)
         await self._send_whatsapp_copy(scheduled, destination)
@@ -399,11 +429,13 @@ class ScheduledPublicationWorker:
             automatic=auto,
         )
 
-    async def _deliver(self, post: ReadyPost, chat_id: str) -> bool:
+    async def _deliver(self, scheduled: ScheduledDeal, post: ReadyPost, chat_id: str) -> bool:
         """La tarjeta y el texto enviados se guardan para la copia de WhatsApp."""
         sent = await deliver_post(self.bot, post, chat_id)
         self._card = sent.card if sent else None
         self._sent_text = sent.text if sent else None
+        if sent and not post.automatic and in_doubt(self.bot):
+            self._notify_admin(unconfirmed_notice(scheduled.title))
         return sent is not None
 
     async def _send_whatsapp_copy(self, scheduled: ScheduledDeal, channel_id: str) -> None:
@@ -418,6 +450,7 @@ class ScheduledPublicationWorker:
             telegram_text=self._sent_text or scheduled.telegram_text,
             image_url=scheduled.image_url,
             image_bytes=self._card,
+            automatic=_is_auto(scheduled),
         )
 
     async def _announce(self, scheduled: ScheduledDeal, channel_id: str) -> None:
