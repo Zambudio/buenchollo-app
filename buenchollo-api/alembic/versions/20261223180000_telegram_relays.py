@@ -1,6 +1,7 @@
 """Encargos de publicación en el canal principal con el mensajero (ADR-031).
 
-Tabla nueva y vacía: no toca datos y puede quedarse si se vuelve atrás.
+Tabla nueva y vacía: no toca datos. Antes de volver al código anterior hay que deshacerla con
+`alembic downgrade 20261223150000`: ese código no conoce la revisión y Alembic falla al arrancar.
 
 Revision ID: 20261223180000
 Revises: 20261223150000

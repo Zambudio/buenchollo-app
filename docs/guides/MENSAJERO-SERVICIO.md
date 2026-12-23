@@ -3,7 +3,9 @@
 Publica en el canal principal con la cuenta del dueño, para que los posts conserven los **iconos animados**. Si no puede, publica el bot, sin
 animación. Nunca salen los dos. Por qué es así: [diseño](../superpowers/specs/2026-12-22-mensajero-telegram-design.md) y [ADR-031](../adr/ADR-031-mensajero-telegram.md).
 
-**Estado: construido y sin instalar.** El dueño no tiene que hacer nada: su cuenta ya está autorizada.
+**Estado (2026-12-23): pasos 1 a 3 hechos con `91a6a4a`; parado en el 4.** El token está en el `.env`, con el interruptor apagado, y la imagen y la
+sesión, en el NAS. En el PC ya no hay sesión. El servicio no ha arrancado nunca. La comprobación previa no publicó nada:
+`Ninguna de las últimas 30 fotos del chat de admin lleva iconos animados.` No se sabe aún por qué. Todo sale por el bot.
 
 ## Apagarlo
 
@@ -34,6 +36,8 @@ compose() { git show "$C:telegram-mensajero/compose.yml" | sed "s/\${MENSAJERO_V
 git -c core.autocrlf=false archive "$C:telegram-mensajero" | nas "$D build -t buenchollo-mensajero:$C -"
 compose create
 ```
+
+El NAS avisa de que su núcleo no admite el límite de procesos y lo descarta. El de memoria no da aviso.
 
 **3. Trasladar la sesión.** Con la ventana del acceso directo cerrada:
 
@@ -74,7 +78,8 @@ PY
 
 Hasta aquí todo sigue **apagado**: los posts salen por el bot, como siempre. Lo que sigue lo **enciende**.
 
-**7. Encender**, con `(True, None)` en el paso anterior: `TELEGRAM_RELAY_ENABLED=true` en el `.env` y
+**7. Encender**, con `(True, None)` en el paso anterior. Antes conviene poner `TELEGRAM_OPS_CHAT_ID`: sin él, los avisos dependen de que el dueño haya
+abierto el chat con el bot. Después, `TELEGRAM_RELAY_ENABLED=true` en el `.env` y
 `docker-compose -p buenchollo-api up -d --force-recreate buenchollo-api buenchollo-scheduler`.
 
 **8. Primer post** en el canal principal: iconos animados, sin remitente, una sola vez, y registrado con su identificador:

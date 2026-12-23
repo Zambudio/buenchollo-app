@@ -3,7 +3,7 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
-## 2026-12-23 · Mensajero de Telegram: iconos animados en el canal principal (sin instalar)
+## 2026-12-23 · Mensajero de Telegram: iconos animados en el canal principal (PR #204, sin desplegar)
 
 - **Por qué**: un bot pierde los iconos animados en un canal; la cuenta Premium del dueño, no. La prueba real salió bien.
 - **Qué hace**: el servicio `buenchollo-mensajero` publica en el canal principal lo automático, lo programado y lo del panel. Si no puede, publica
@@ -13,7 +13,9 @@
 - **Envíos dudosos**: el mensajero los busca en el canal y nunca los repite. Si a los 10 minutos no se ven, marca en el panel y un solo aviso privado,
   también lo automático. Mientras tanto ese producto no sale por ninguna vía. Una programada del dueño solo cuenta como publicada si consta que salió.
   Cierra TD-84. Se quitó la repetición automática: tres revisiones seguidas encontraron fallos en ella.
-- **Pendiente**: revisión, comprobación previa con un chollo real con foto en el canal de prueba, e instalación.
+- **Estado**: aprobada en `91a6a4a`. Imagen, token y sesión ya en el NAS, con el servicio sin arrancar y el interruptor apagado.
+- **Pendiente**: la comprobación previa con foto. El primer intento no publicó nada: ninguna de las últimas 30 fotos del chat de admin lleva iconos
+  animados. Después, arrancar el servicio, desplegar la API y encender.
 
 ## 2026-12-23 · Buscar en otras tiendas (fase 2 del comparador, en PR, sin desplegar)
 
