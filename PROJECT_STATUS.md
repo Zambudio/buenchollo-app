@@ -13,6 +13,15 @@
   búsqueda; los accesorios caros ya no tapan la consola; las consultas simultáneas se comparten entre catálogos.
 - **Despliegue**: API y web, en cualquier orden. Sin migraciones. Activar es aparte (runbook, § 9 bis).
 
+## 2026-12-23 · Publicación automática: no van seguidos dos del mismo tipo (en PR, sin desplegar)
+
+- **Por qué**: podía salir una automática de auriculares justo antes de una manual de auriculares de otra marca. Solo se miraba hacia atrás, y
+  por categoría y marca, no por tipo de producto.
+- **Ahora**: al ordenar la cola se evita primero el tipo y después la categoría de lo último publicado y de la manual siguiente, si no cabe otra
+  automática en medio. Sin alternativa, sale igual. Los filtros y las manuales no cambian.
+- **Dos huecos hacia atrás**, también cerrados: fichas del mismo tipo guardadas en otra categoría, y textos que cambian el tipo después de elegir.
+- **Carga**: una consulta más de una fila, solo cuando toca elegir. Sin migración ni ajustes nuevos.
+
 ## 2026-12-23 · Mensajero de Telegram: iconos animados en el canal principal (PR #204, sin desplegar)
 
 - **Por qué**: un bot pierde los iconos animados en un canal; la cuenta Premium del dueño, no. La prueba real salió bien.
