@@ -92,6 +92,13 @@ Se cambia con `AUTOPILOT_SIMILAR_HOURS` (de 0 a 720; `0` quita la regla) y el pa
 Fallos conocidos: una ficha mal clasificada cuenta como otro tipo; las submarcas que no están en
 esa lista (eufy y Anker) se toman por marcas distintas; unos cascos y unos auriculares de botón son el mismo tipo.
 
+## Dos seguidos del mismo tipo
+
+Además, **se evita que salgan seguidos dos del mismo tipo de producto**, aunque sean de marcas distintas (unos auriculares Sony y
+después otros JBL). Se mira lo último que salió y la manual que saldrá justo después, si no cabe otra automática en medio. Primero se
+evita el tipo y después la categoría. Es una preferencia: si no hay otra cosa buena, sale igual, con los mismos filtros de calidad.
+Las manuales ni se tocan ni se mueven. Igual en prueba y en marcha. El tipo es el de «Casi iguales»; si no se sabe, decide la categoría.
+
 ## El precio anterior: «antes», «PVP recomendado» o descartado
 
 Amazon da un precio de referencia y dice de qué tipo es. Casi siempre es `LIST_PRICE`, el recomendado, que puede no haberse cobrado nunca.
@@ -100,7 +107,9 @@ Amazon da un precio de referencia y dice de qué tipo es. Casi siempre es `LIST_
 |---|---|
 | `WAS_PRICE` (Amazon dice haberlo cobrado) | «ANTES» y «Ahorras X €» |
 | `LIST_PRICE`, pero nuestro historial ha visto ese precio o uno mayor | «ANTES» y «Ahorras X €» |
-| `LIST_PRICE` sin nada que lo respalde, o tipo desconocido | «PVP RECOMENDADO», «X € menos que el PVP» y «-N % sobre PVP» |
+| `LIST_PRICE` sin nada que lo respalde, o tipo desconocido | «PVP RECOMENDADO» y «X € menos que el PVP» |
+
+El porcentaje va siempre solo, igual que en lo manual («-43%»): no lleva «sobre PVP» en ningún sitio.
 
 - **Inflados, fuera**: si seguimos el producto desde hace 14 días o más, con al menos 3 días vistos, y nunca ha estado a menos de un 15 %
   del precio de referencia, se descarta. Es la regla de Chollorreria, con sus mismos valores (aquí el 15 % justo también se descarta: es

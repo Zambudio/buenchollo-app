@@ -79,7 +79,7 @@ function productSchema(deal: DealDetailData, now: Date) {
 
 function liveTitle(deal: DealDetailData, discount: number | null): string {
   const product = clampText(deal.title, TITLE_PRODUCT_MAX);
-  const off = discount ? ` (-${discount} %${hasRecommendedPrice(deal) ? " sobre PVP" : ""})` : "";
+  const off = discount ? ` (-${discount} %)` : "";
   return withBrand(`Chollo ${product} por ${priceText(deal.current_price)}${off}`);
 }
 
