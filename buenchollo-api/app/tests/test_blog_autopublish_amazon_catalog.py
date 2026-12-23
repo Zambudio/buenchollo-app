@@ -34,7 +34,7 @@ def _search(monkeypatch, items):
     monkeypatch.setattr(amazon_catalog.requests, "post", post)
     monkeypatch.setattr(amazon_catalog, "_MIN_INTERVAL", 0)
     catalog = AmazonCatalog.__new__(AmazonCatalog)
-    catalog._settings = SimpleNamespace(amazon_affiliate_tag="test-21")
+    catalog._settings = SimpleNamespace(amazon_affiliate_tag="test-21", amazon_pace_enabled=False)
     catalog._client = SimpleNamespace(_get_token=lambda: "test")
     catalog._last_call = 0.0
     return catalog.search("DWARF 3"), sent

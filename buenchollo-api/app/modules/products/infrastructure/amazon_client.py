@@ -17,6 +17,7 @@ from app.modules.products.application.preview_product_from_url import (
     ProductProviderUnavailableError,
 )
 from app.modules.products.domain.entities import ProductPreview
+from app.modules.products.infrastructure.amazon_pace import wait_for_amazon_turn
 
 logger = logging.getLogger(__name__)
 
@@ -271,6 +272,7 @@ class AmazonProductClient:
             "x-marketplace": "www.amazon.es",
             "Content-Type": "application/json",
         }
+        wait_for_amazon_turn(self.settings)
         try:
             resp = requests.post(SEARCH_ENDPOINT, json=payload, headers=headers, timeout=20)
         except requests.RequestException as exc:
@@ -348,6 +350,7 @@ class AmazonProductClient:
             "Content-Type": "application/json",
         }
 
+        wait_for_amazon_turn(self.settings)
         try:
             resp = requests.post(ITEMS_ENDPOINT, json=payload, headers=headers, timeout=20)
         except requests.RequestException as exc:

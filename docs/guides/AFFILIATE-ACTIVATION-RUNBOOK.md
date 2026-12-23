@@ -205,6 +205,8 @@ Por cada tienda activada:
 
 - Actualizar la tabla del §0 de este runbook (adhesión, fecha, feed elegido, permisos).
 - `AFFILIATE-NETWORKS.md`: cabecera de estado y tabla del §4.
+- Solo si las condiciones del programa admiten comparadores: añadir su advertiser id a `STORE_SEARCH_AWIN_ADVERTISERS` para que salga en
+  «Buscar en otras tiendas» ([ADR-032](../adr/ADR-032-buscar-en-otras-tiendas.md)).
 - `docs/project/10-technical-debt.md`: TD-46 — anotar qué red queda validada en vivo;
   cerrarla cuando lo estén Awin **y** Tradedoubler.
 - `PROJECT_STATUS.md`: entrada con fecha.
