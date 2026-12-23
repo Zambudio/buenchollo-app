@@ -195,6 +195,11 @@
   `last_price_check_at` en cada ficha y eso cambia `deals.updated_at`, aunque el precio sea el mismo. El sitemap da esa fecha como última
   modificación de casi todas las fichas y de sus categorías.
 
+## 🟢 Baja — web (2026-12-23)
+
+- **TD-95 — Aviso de React #418 al abrir la web.** La portada y los artículos dan en consola un error de hidratación: el HTML del servidor no
+  coincide con el que espera el navegador y React lo vuelve a pintar. Ya pasaba antes de la #206. Las páginas se ven bien; falta la causa.
+
 ## 🟢 Baja — buscador (2026-12-23)
 
 - **TD-86 — Búsquedas que todavía no encuentran un producto que existe** (revisión de la PR #191). Cuentan como demanda sin serlo.
