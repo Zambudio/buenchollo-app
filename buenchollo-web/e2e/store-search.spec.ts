@@ -185,12 +185,22 @@ for (const width of [320, 375, 640, 1024]) {
         shipping: "1234.95",
         updated_at: "2026-12-20T07:03:00Z",
       },
+      {
+        ...COOLMOD,
+        url: "https://www.awin1.com/pclick.php?p=3",
+        shipping: null,
+        in_stock: null,
+        unconfirmed: true,
+      },
     ];
     await mockApi(page, { amazon: { ...AMAZON, offers }, others });
     await page.goto("/explorar?q=galaxy");
     await page.getByRole("button", { name: "Entendido" }).click();
     await button(page).click();
     await expect(page.getByRole("region", { name: "Amazon" })).toBeVisible();
+    await expect(page.getByText("Disponibilidad y envío por confirmar en la tienda")).toHaveCount(
+      1,
+    );
     const outside = await page.evaluate(() => {
       const wrong: string[] = [];
       for (const card of document.querySelectorAll(

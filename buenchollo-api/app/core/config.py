@@ -377,6 +377,8 @@ class Settings(BaseSettings):
     store_search_amazon_daily_limit: int = Field(default=150, ge=0, le=2000)
     # Tiendas de Awin (advertiser id, CSV) cuyas condiciones admiten un comparador.
     store_search_awin_advertisers: str = "124624"
+    # De ellas, las que llevan el aviso «Disponibilidad y envío por confirmar en la tienda» (Carrefour, 25399).
+    store_search_unconfirmed_advertisers: str = "25399"
 
     # Dominios extra (CSV) permitidos para enlaces de afiliado manuales del
     # blog, además de los ya soportados por defecto (ver domain/affiliate_domains.py).

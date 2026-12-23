@@ -70,6 +70,7 @@ REFURBISHED = "Apple iPhone 13, 128GB, Medianoche (Reacondicionado)"
 
 @pytest.mark.parametrize("title", [
     REFURBISHED, "Apple iPhone 13 128GB (Renewed)", "Apple iPhone 13 128GB Refurbished", "iPhone 13 reacondicionada",
+    "Apple iPhone 13 128GB recondicionado", "Apple iPhone 13 Seminuevo", "Apple iPhone 13 de segunda mano",
 ])
 def test_regresion_un_reacondicionado_no_es_nuevo_aunque_amazon_lo_diga(title):
     """Caso real B0BBPGSSFZ (2026-12-23): `condition.value` llega como «New»."""

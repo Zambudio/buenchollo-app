@@ -269,14 +269,23 @@ _CAPACITY = re.compile(r"\d+ ?[GT]B", re.I)
 def _with_capacity(title: str, row: dict) -> str:
     """Samsung no pone la capacidad en el nombre, sino en `delivery_weight` («256 GB»)."""
     capacity = _first(row, "delivery_weight") or ""
-    return f"{title} ({capacity})" if _CAPACITY.fullmatch(capacity) and not _CAPACITY.search(title) else title
+    if not _CAPACITY.fullmatch(capacity) or _CAPACITY.search(title):
+        return title
+    suffix = f" ({capacity})"
+    return title[:300 - len(suffix)].rstrip() + suffix
+
+
+def _merchant_url(row: dict) -> str | None:
+    return _https_or_none(_first(row, "merchant_deep_link", "deep_link"))
 
 
 def _category(row: dict) -> str | None:
-    """La ruta de la propia tienda, si son palabras: Samsung clasifica sus móviles como relojes en la otra
-    columna y Xiaomi pone ahí un número."""
+    """La ruta de la propia tienda, si son palabras (Xiaomi pone ahí un número). Si no, la otra columna, en la
+    que Samsung clasifica como relojes también móviles y portátiles: solo vale si la dirección lo confirma."""
     path = _first(row, "merchant_product_category_path") or ""
     category = path if any(char.isalpha() for char in path) else _first(row, "merchant_category", "category_name")
+    if category != path and "watches" in (category or "").lower() and "/watches/" not in (_merchant_url(row) or ""):
+        return None
     return (category or "")[:200] or None
 
 
@@ -288,7 +297,7 @@ def map_feed_row(row: dict) -> dict | None:
     title = fix_split_terms(html_to_text(_first(row, "product_name"), 300))
     if not (product_key or merchant_product_id) or not title:
         return None
-    merchant_url = _https_or_none(_first(row, "merchant_deep_link", "deep_link"))
+    merchant_url = _merchant_url(row)
     specs = {k: v[:300] for k in _SPEC_COLUMNS if (v := (row.get(k) or "").strip())}
     return {
         "product_key": (product_key or merchant_product_id)[:64],

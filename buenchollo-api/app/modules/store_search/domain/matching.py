@@ -43,8 +43,11 @@ _CONSOLE = r"(?:ps[2-5]|play ?station ?[2-5]|nintendo switch|xbox series|steam d
 _NAMES_CONSOLE = re.compile(rf"\b{_CONSOLE}")
 _CONSOLE_START = re.compile(rf"(?:(?:consola|microsoft|sony|valve) )*{_CONSOLE}")
 _NOT_CONSOLE = re.compile(r"\b(?:dualsense|dualshock|joy con|mandos?|portal|volante|vr2?)\b")
+# «Ordenador portátil» es el portátil; «pantalla portátil», su recambio.
+_PRODUCT_START = GENERIC_WORDS - {"pantalla"}
+_ADD_ON = re.compile(r"\b(?:adaptador(?:es)?|adapter|baterias?|cables?|candados?|cargador(?:es)?|lock|recambios?|repuestos?)\b")
 # Muchas tiendas dan por nuevo lo reacondicionado y solo lo dice el título.
-_REFURBISHED = re.compile(r"\b(?:reacondicionad[oa]s?|renewed|refurbished)\b")
+_REFURBISHED = re.compile(r"\b(?:re(?:a?condicionad[oa]s?|newed|furbished)|seminuev[oa]s?|segunda mano)\b")
 # Ningún juego llega; ninguna consola actual baja.
 CONSOLE_MIN_PRICE = Decimal(150)
 
@@ -141,6 +144,50 @@ def search_terms(text: str, corrections: dict[str, list[str]] | None = None) -> 
             pattern = f"(?<![a-z])(?:{pattern})"
         result.append((token, pattern))
     return result
+
+
+def is_generic(query: str) -> bool:
+    """«lavadora» o «macbook air»: sin modelo ni medida, los recambios baratos taparían el producto. Quien busca
+    el accesorio («soporte monitor») ya lo tiene por precio."""
+    text = normalize(query)
+    return not any(char.isdigit() for char in text) and not is_accessory(text) and not _ADD_ON.search(text)
+
+
+def main_product_pattern(
+    query: str, corrections: dict[str, list[str]] | None = None, *, trust_category: bool = True
+) -> str:
+    """Preselección en la base de datos de lo que puede cumplir `is_main_product`: lo buscado, al principio del
+    título o en la última categoría. Sin ella habría que traerse miles de recambios."""
+    words = "|".join(f"(?:{pattern})" for _, pattern in search_terms(normalize(query), corrections))
+    start = rf"^(?:\S+ ){{0,3}}(?:{words})"
+    return rf"{start}|(?:{words})[a-z]*(?: [a-z]+)?$" if trust_category else start
+
+
+def is_main_product(
+    query: str, article: Article, corrections: dict[str, list[str]] | None = None, *, trust_category: bool = True
+) -> bool:
+    """El producto y no algo para él: el título empieza por lo buscado («Lavadora Balay…», no «Aro puerta
+    lavadora Balay…») o por la marca, si está en su categoría («Logitech B100», en «Ratones»).
+
+    `trust_category=False` en los marketplaces, donde cada vendedor elige la categoría: hay maletines en
+    «Portátiles». Ahí el título también tiene que decirlo."""
+    title, brand = normalize(article.title), normalize(article.brand)
+    patterns = [re.compile(pattern) for _, pattern in search_terms(normalize(query), corrections)]
+    own = [p for p in patterns if not p.search(brand)]
+    if not own or _ADD_ON.search(title.split(" con ")[0]):
+        return False
+    words = _without(title, brand).split()
+    while words and words[0] in _PRODUCT_START and not any(p.match(words[0]) for p in own):
+        words.pop(0)
+    in_title = all(p.search(title) for p in own)
+    if in_title and any(p.match(" ".join(words)) for p in own):
+        return True
+    category = normalize(article.category.rstrip(" >").split(">")[-1])
+    if not brand or not title.startswith(brand) or not all(p.search(category) for p in own):
+        return False
+    # «Discos Duros Externos» son discos duros; «Combos Teclado Ratón» no son teclados.
+    exact = any(p.match(category) for p in own) and len(category.split()) <= len(own) + 1
+    return in_title or (trust_category and exact)
 
 
 def is_refurbished(title: str) -> bool:

@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
 from app.modules.affiliates.domain.models import AffiliateProgram
+from app.modules.affiliates.infrastructure.awin_client import map_feed_row
 from app.modules.affiliates.infrastructure.repository import AffiliateRepository
 from app.modules.deal_autopilot.domain.models import AutopilotState
 from app.modules.products.application.preview_product_from_url import ProductProviderBusyError
@@ -389,7 +390,85 @@ async def test_regresion_miles_de_articulos_que_no_valen_no_se_leen_enteros(fact
             (f"p{i}", f"COOLPC Gamer {i} - Ryzen 7 / GeForce RTX 5070", "COOLPC", "COOLPC Gaming", 1500) for i in range(2500)
         ])
         result = await source.search("rtx 5070")
-    assert (result.status, len(reads)) == ("empty", 10)
+    # No se ha llegado a mirar todo: no se puede afirmar que la tienda no lo tiene.
+    assert (result.status, len(reads)) == ("incomplete", 10)
+
+
+@pytest.mark.asyncio
+async def test_regresion_no_se_niega_un_producto_que_la_tienda_si_tiene(factory):
+    systems = [
+        (f"p{i}", f"COOLPC Gamer {i} - Ryzen 7 / GeForce RTX 5070", "COOLPC", "COOLPC Gaming", 500) for i in range(2100)
+    ]
+    card = ("t", "Gigabyte GeForce RTX 5070 Windforce 12GB", "Gigabyte", "Tarjetas Gráficas", 650)
+    async with _catalog(factory) as source:
+        await _add(factory, source, [*systems, card])
+        assert (await source.search("rtx 5070")).status == "incomplete"
+        assert (await source.search("rtx 5090")).status == "empty"  # de este sí se ha mirado todo
+        found = await source.search("gigabyte rtx 5070")
+    assert (found.status, len(found.offers)) == ("ok", 1)
+
+
+@pytest.mark.asyncio
+async def test_generica_ensena_antes_el_producto_que_sus_recambios(factory):
+    spares = [
+        (f"r{i}", f"Aro Interior Puerta Lavadora Balay {i}", "Balay", "Electrodomésticos > Recambios", 50) for i in range(300)
+    ]
+    async with _catalog(factory, restrictions={"marketplace": True}) as source:
+        await _add(factory, source, [
+            *spares,
+            ("l1", "Lavadora Balay 3TS993BP, 9 kg", "Balay", "Electrodomésticos > Lavadoras", 416),
+            ("l2", "Lavadora Svan SL7205, 7 kg", "Svan", "Electrodomésticos > Lavadoras", 202, {"in_stock": False}),
+        ])
+        found = await search_stores("lavadora", _Nothing(), [source])
+        assert [o.price for _, o in found.offers[:3]] == [Decimal(416), Decimal(202), Decimal(50)]
+        exact = await source.search("aro lavadora balay 7")
+        spare = await source.search("recambio lavadora")
+    assert [(o.price, o.main) for o in exact.offers] == [(Decimal(50), False)]
+    assert {(o.price, o.main) for o in spare.offers} == {(Decimal(50), False)}
+
+
+class _Nothing:
+    key, name = "amazon", "Amazon"
+
+    async def search(self, query):
+        return StoreResult("amazon", "Amazon", "empty")
+
+
+@pytest.mark.asyncio
+async def test_una_tienda_con_disponibilidad_por_confirmar_no_afirma_que_haya(factory):
+    async with _catalog(factory) as source:
+        source.unconfirmed = True
+        offers = (await source.search("samsung galaxy s25")).offers
+        assert [(o.in_stock, o.unconfirmed) for o in offers] == [(None, True), (None, True), (False, True)]
+        source.unconfirmed = False
+        offers = (await source.search("samsung galaxy s25")).offers
+    assert [(o.in_stock, o.unconfirmed) for o in offers] == [(True, False), (True, False), (False, False)]
+
+
+@pytest.mark.asyncio
+async def test_catalogo_de_samsung_los_moviles_no_son_relojes(factory):
+    """«galaxy watch ultra» enseñaba el S25 Ultra: Samsung lo clasifica como reloj."""
+    web, watches = "https://www.samsung.com/es/", "Clothing & Accessories > Jewellery & Watches > Watches"
+    feed = [
+        ("m1", "Samsung Galaxy S25 Ultra - Negro", "smartphones/galaxy-s25/galaxy-s25-ultra/buy/", 1100),
+        ("m2", "Samsung Galaxy Buds3 Pro - Plata", "audio-sound/galaxy-buds/galaxy-buds3-pro/buy/", 150),
+        ("m3", "Samsung Galaxy Watch Ultra (LTE, 47mm)", "watches/galaxy-watch/galaxy-watch-ultra/buy/", 499),
+        ("m4", "Samsung Galaxy Watch8 (Bluetooth, 44 mm)", "watches/galaxy-watch/galaxy-watch8/buy/", 299),
+    ]
+    async with _catalog(factory) as source:
+        rows = [
+            map_feed_row({
+                "aw_product_id": key, "product_name": title, "brand_name": "Samsung", "merchant_category": watches,
+                "merchant_deep_link": web + path, "search_price": str(price),
+            })
+            for key, title, path, price in feed
+        ]
+        await _add(factory, source, [
+            (r["product_key"], r["title"], r["brand"], r["category"], r["price"], {"merchant_url": r["merchant_url"]})
+            for r in rows
+        ])
+        assert [o.title for o in (await source.search("galaxy watch ultra")).offers] == [feed[2][1]]
+        assert [o.title for o in (await source.search("galaxy watch")).offers] == [feed[3][1], feed[2][1]]
 
 
 @pytest.mark.asyncio
@@ -442,7 +521,8 @@ def test_http_busqueda_y_clic(integration_client, monkeypatch):
 
         async def search(self, query):
             offer = StoreOffer(
-                "Sony WH-1000XM5", "https://www.awin1.com/pclick.php?p=9", Decimal("300"), shipping=Decimal("3.94"), updated_at=OLD
+                "Sony WH-1000XM5", "https://www.awin1.com/pclick.php?p=9", Decimal("300"), shipping=Decimal("3.94"), unconfirmed=True,
+                updated_at=OLD,
             )
             return StoreResult("awin-2", "Otra", "ok", NOW, [offer])
 
@@ -461,6 +541,7 @@ def test_http_busqueda_y_clic(integration_client, monkeypatch):
     assert body["stores"][0] == {"key": "awin-1", "name": "Coolmod", "status": "unavailable", "updated_at": None}
     assert datetime.fromisoformat(body["offers"][0]["updated_at"]) == OLD
     assert (body["offers"][0]["price"], body["offers"][0]["shipping"]) == ("300", "3.94")
+    assert body["offers"][0]["unconfirmed"] is True
     offer = body["amazon"]["offers"][0]
     assert (offer["new_price"], offer["used_price"], offer["refurbished"]) == ("227.00", "186.13", False)
 
@@ -475,6 +556,20 @@ def test_http_busqueda_y_clic(integration_client, monkeypatch):
     assert codes == [200] * 5 + [429]
     other = {"CF-Connecting-IP": "192.0.2.78"}
     assert integration_client.post("/v1/store-search", json={"query": "a@b.com"}, headers=other).status_code == 400
+
+
+def test_el_aviso_por_confirmar_se_configura_por_tienda(monkeypatch):
+    from app.modules.store_search import factory as stores
+
+    def flags(**values):
+        settings = get_settings().model_copy(update=values)
+        monkeypatch.setattr(stores, "get_settings", lambda: settings)
+        return {source.key: source.unconfirmed for source in stores.other_sources.__wrapped__()}
+
+    assert flags(store_search_awin_advertisers="124624, 21707,25399") == {
+        "awin-124624": False, "awin-21707": False, "awin-25399": True,  # Carrefour, si algún día se activa
+    }
+    assert flags(store_search_unconfirmed_advertisers="") == {"awin-124624": False}
 
 
 def test_http_apagado(integration_client):

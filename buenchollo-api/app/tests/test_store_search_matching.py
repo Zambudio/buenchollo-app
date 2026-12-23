@@ -1,10 +1,21 @@
 """Coincidencia prudente de modelo, con títulos reales de Amazon y Coolmod."""
 
+import re
 from decimal import Decimal
 
 import pytest
 
-from app.modules.store_search.domain.matching import Article, is_console, matching_articles, relaxations, words_of
+from app.core.text import normalize
+from app.modules.store_search.domain.matching import (
+    Article,
+    is_console,
+    is_generic,
+    is_main_product,
+    main_product_pattern,
+    matching_articles,
+    relaxations,
+    words_of,
+)
 
 IPHONE = Article('Apple iPhone 16 6.1" 8GB 128GB 5G Blanco EU', "Apple", "Smartphones")
 S25 = Article('Samsung Galaxy S25 6.2" 12GB 512GB 5G Gris', "Samsung", "Smartphones")
@@ -134,3 +145,43 @@ def test_una_palabra_no_generica_siempre_cuenta():
 ])
 def test_que_es_una_consola(title, price, expected):
     assert is_console(title, Decimal(price)) is expected
+
+
+@pytest.mark.parametrize(("query", "generic"), [
+    ("lavadora", True), ("macbook air", True), ("portátil", True), ("mochila portatil", True),
+    ("rtx 5070", False), ("galaxy s25 ultra", False), ("lavadora 8 kg", False),  # exactas: como siempre
+    ("funda ipad", False), ("soporte monitor", False), ("cable hdmi", False), ("bateria portatil", False),
+])
+def test_solo_las_busquedas_genericas_adelantan_el_producto(query, generic):
+    assert is_generic(query) is generic
+
+
+# Casos reales de Carrefour (marketplace: la categoría la elige cada vendedor) y de Coolmod.
+@pytest.mark.parametrize(("query", "title", "brand", "category", "marketplace", "main"), [
+    ("lavadora", "Lavadora Balay 3TS993BP, 9 kg", "Balay", "Electrodomésticos > Lavadoras", True, True),
+    ("lavadora", "Aro Interior Puerta Lavadora Balay Bosch 362253", "Balay", "Electrodomésticos > Recambios", True, False),
+    ("lavadora", "Arandela Plana 3403-18 Lennie Zincada", "Lennie", "Electrodomésticos > Lavadoras", True, False),
+    ("lavadora", "Bosch Goma Escotilla Lavadora", "Bosch", "Electrodomésticos > Recambios", True, False),
+    ("portatil", "Ordenador Portátil Acer Chromebook 314", "Acer", "Informática > Portátiles", True, True),
+    ("portatil", "Mochila Portatil 15,6 Con Usb", "Sevilla", "Informática > Maletines Mochilas PC", True, False),
+    ("portatil", "Pantalla Portátil Led Ltn140at21", "", "Informática > Componentes y Cables PC", True, False),
+    ("portatil", "Acer Vero Obp 15.6 Maletín Gris", "Acer", "Informática > Portátiles", True, False),
+    ("portatil", "Asus Vivobook 15 X1504MA", "Asus", "Portátiles", False, True),
+    ("ipad", "Apple iPad, 11'' Liquid Retina, Chip A16", "Apple", "iPad Tablet eBook > iPad Tablet", True, True),
+    ("ipad", "Huion Hs64 Se - Tableta Gráfica", "Huion", "iPad Tablet eBook > iPad Tablet", True, False),
+    ("macbook air", "Portatil Apple Macbook Air (2020), M1", "Apple", "Informática > Portátiles", True, True),
+    ("macbook air", "Macbook Air 2022 M2 T-slot Ledge Lock Adaptador", "", "Informática > Ordenadores", True, False),
+    ("macbook air", "Batería Apple Macbook Air 11 A1465", "Apple", "Informática > Componentes", True, False),
+    ("lapiz ipad", "Lápiz Óptico Para iPad", "Asus", "Accesorios iPad", True, True),
+    ("raton", "Logitech B100 Blanco", "Logitech", "Ratones", False, True),
+    ("disco duro", "Seagate Expansion 2TB USB 3.0", "Seagate", "Discos Duros Externos", False, True),
+    ("raton", "Cherry Stream Desktop", "Cherry", "Combos Teclado Ratón", False, False),
+    ("balay", "Balay 3TS993BP", "Balay", "Lavadoras", True, False),  # solo la marca: por precio
+])
+def test_el_producto_y_no_su_recambio(query, title, brand, category, marketplace, main):
+    article = Article(title, brand, category)
+    trust = not marketplace
+    assert is_main_product(query, article, trust_category=trust) is main
+    if main:  # la preselección de la base de datos no puede dejarlo fuera
+        text = normalize(f"{title} {brand} {category}")
+        assert re.search(main_product_pattern(query, trust_category=trust), text)

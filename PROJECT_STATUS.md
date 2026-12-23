@@ -8,7 +8,12 @@
 - **Estado real de las altas**: aprobadas Samsung, Carrefour y Xiaomi; PcComponentes, pendiente; AliExpress, rechazada; Alternate y
   Powerplanet no constan como solicitadas; Tradedoubler no da ningún catálogo. Tabla en el
   [runbook](docs/guides/AFFILIATE-ACTIVATION-RUNBOOK.md).
-- **Samsung, listo para activar**; Carrefour, apto con reservas por su tamaño (+117 MB); Xiaomi, fuera hasta confirmar que admite comparadores.
+- **Samsung y Carrefour, listas para activar** (pasos en el runbook, § 9 bis); Xiaomi, fuera hasta confirmar que admite comparadores.
+- **Carrefour**: cada artículo avisa «Disponibilidad y envío por confirmar en la tienda» (`STORE_SEARCH_UNCONFIRMED_ADVERTISERS`). Se guarda solo
+  lo necesario para comparar: 117 MB fijos en vez de 204, con los mismos productos.
+- **Búsquedas genéricas** («lavadora», «ipad»): antes el producto que sus recambios, también en Coolmod. Las exactas y las de accesorios, igual.
+- **Corregido en revisión**: ya no se dice que una tienda no tiene algo si no se ha podido mirar todo; «galaxy watch ultra» no enseña móviles; un
+  catálogo que llega vacío no borra el bueno; se reconocen «recondicionado», «seminuevo» y «segunda mano».
 - **Código**: capacidad y categoría de Samsung, sin correas ni seguros; envío a la vista y contado al ordenar; tope de 10 lecturas por
   búsqueda; los accesorios caros ya no tapan la consola; las consultas simultáneas se comparten entre catálogos.
 - **Despliegue**: API y web, en cualquier orden. Sin migraciones. Activar es aparte (runbook, § 9 bis).

@@ -41,7 +41,7 @@ class AmazonBlock(BaseModel):
 class OtherStore(BaseModel):
     key: str
     name: str
-    status: StoreStatus
+    status: StoreStatus | Literal["incomplete"]
     updated_at: datetime | None
 
 
@@ -56,6 +56,8 @@ class OtherOffer(BaseModel):
     shipping: Decimal | None
     in_stock: bool | None
     refurbished: bool
+    # La web avisa de que la disponibilidad y el envío hay que confirmarlos en la tienda.
+    unconfirmed: bool
     updated_at: datetime | None
 
 
@@ -63,5 +65,5 @@ class StoreSearchResponse(BaseModel):
     query: str
     amazon: AmazonBlock
     stores: list[OtherStore]
-    # Por precio con envío, primero lo disponible. Nunca incluye nada de Amazon.
+    # Primero el producto buscado y lo disponible; después, por precio con envío. Nunca incluye nada de Amazon.
     offers: list[OtherOffer]

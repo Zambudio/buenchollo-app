@@ -360,5 +360,25 @@ def test_la_capacidad_que_samsung_da_aparte_va_en_el_titulo(extra, title):
     ("", "Watches"),
 ])
 def test_la_categoria_es_la_ruta_de_la_tienda_si_son_palabras(path, category):
-    row = _feed_row(merchant_category="Watches", merchant_product_category_path=path)
+    row = _feed_row(
+        merchant_category="Watches", merchant_product_category_path=path,
+        merchant_deep_link="https://www.samsung.com/es/watches/galaxy-watch/galaxy-watch8/buy/",
+    )
     assert row["category"] == category
+
+
+@pytest.mark.parametrize(("path", "category"), [
+    ("smartphones/galaxy-s25/galaxy-s25-ultra", None),
+    ("computers/all-computers", None),
+    ("watches/galaxy-watch/galaxy-watch8-44mm", "Jewellery & Watches > Watches"),
+])
+def test_un_movil_sin_ruta_no_se_guarda_como_reloj(path, category):
+    row = _feed_row(
+        merchant_category="Jewellery & Watches > Watches", merchant_deep_link=f"https://www.samsung.com/es/{path}/buy/"
+    )
+    assert row["category"] == category
+
+
+def test_la_capacidad_cabe_aunque_el_nombre_sea_larguisimo():
+    title = _feed_row(product_name="Galaxy " * 60, delivery_weight="256 GB")["title"]
+    assert len(title) <= 300 and title.endswith(" (256 GB)")

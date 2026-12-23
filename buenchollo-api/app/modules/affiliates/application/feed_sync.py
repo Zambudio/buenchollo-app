@@ -21,12 +21,20 @@ from pathlib import Path
 
 from app.modules.affiliates.domain.models import NETWORK_AWIN, AffiliateProgram
 from app.modules.affiliates.infrastructure.awin_client import AwinClient, _parse_dt
-from app.modules.affiliates.infrastructure.http import redact
+from app.modules.affiliates.infrastructure.http import NetworkError, redact
 from app.modules.affiliates.infrastructure.repository import AffiliateRepository
 
 logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 1000
+# Solo los usa el importador del editor. En un catálogo que no se importa (`supports_import=false`), solo
+# para comparar, son más de la mitad de lo que ocupa en la base de datos.
+_IMPORT_ONLY = {
+    **dict.fromkeys((
+        "description", "image_url", "ean", "mpn", "model", "colour", "rrp_price", "normalized_url", "merchant_product_id",
+    )),
+    "specs": {},
+}
 
 
 def merge_feed_metadata(program: AffiliateProgram, listed: list[dict]) -> list[dict]:
@@ -102,6 +110,8 @@ class AwinFeedSync:
                 path = Path(tmp) / "feed.bin"
                 await asyncio.to_thread(self.client.download_feed, url, path)
                 rows_total = await self._load(program, feed_id, generation, path, feed_updated)
+            if not rows_total:
+                raise NetworkError("El catálogo ha llegado vacío; se conserva el anterior.")
             await self.repo.delete_generation(program.id, feed_id, keep=generation)
             await self._update_feed(
                 program,
@@ -154,6 +164,8 @@ class AwinFeedSync:
                         "provider_updated_at": row.get("provider_updated_at") or feed_updated,
                     }
                 )
+                if program.supports_import is False:
+                    row.update(_IMPORT_ONLY)
                 batch.append(row)
             await self.repo.insert_feed_rows(batch)
             await self.repo.session.commit()

@@ -74,7 +74,7 @@ async def search(payload: StoreSearchRequest, settings: Settings = Depends(get_s
                 store=s.key, store_name=s.name, title=o.title, url=o.url,
                 click_token=sign(secret, s.key, o.url, today),
                 price=o.price, shipping=o.shipping, in_stock=o.in_stock, refurbished=o.refurbished,
-                updated_at=o.updated_at or s.updated_at,
+                unconfirmed=o.unconfirmed, updated_at=o.updated_at or s.updated_at,
             )
             for s, o in result.offers
         ],

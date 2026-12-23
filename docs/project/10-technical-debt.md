@@ -155,7 +155,11 @@
   - Los lotes («7800X3D + placa») salen con su título, y también algún accesorio de marca poco conocida que no diga qué es.
   - La consola solo va delante si el título empieza por su nombre y cuesta 150 € o más (`is_console`). Si la tienda no la tiene, salen
     sus juegos y mandos.
-  - Con más de 2.000 artículos que no valen por delante, una búsqueda puede decir que no hay nada aunque lo haya: es el tope de lecturas.
+  - Con más de 2.000 artículos que no valen por delante, una búsqueda no llega al que sí vale: es el tope de lecturas. La pantalla lo dice.
+  - El orden de las genéricas falla en casos sueltos: un cargador llamado «Portátil y Móvil Tipo C» sale como portátil, y las lavadoras de
+    juguete o de camping, por baratas, van delante. «xbox» sigue enseñando antes mandos que consolas.
+  - Quien busca un juego de consola («mario kart 8 switch») ve antes la consola.
+  - Un envío que la tienda no indica cuenta como 0 al ordenar, y los 12 artículos de cada tienda se eligen por precio sin envío.
   - Los avisos «Disponible» y el precio son los del catálogo diario. En Carrefour, 2 de 14 fichas miradas estaban agotadas.
   - Un enlace firmado se puede reenviar 30 veces por minuto e IP durante dos días: solo infla el recuento de clics.
   - Con unas 8 publicaciones a la vez, las últimas llamarían juntas a Amazon, porque el turno espera 5 s como mucho

@@ -28,5 +28,13 @@ def amazon_source() -> AmazonSource:
 def other_sources() -> list[StoreSource]:
     """Una vez por proceso: todos los catálogos comparten las consultas simultáneas."""
     slots = asyncio.Semaphore(MAX_CONCURRENT)
-    advertisers = [a.strip() for a in get_settings().store_search_awin_advertisers.split(",") if a.strip()]
-    return [AwinCatalogSource(advertiser, _open_session, slots) for advertiser in advertisers]
+    settings = get_settings()
+    unconfirmed = _ids(settings.store_search_unconfirmed_advertisers)
+    return [
+        AwinCatalogSource(advertiser, _open_session, slots, unconfirmed=advertiser in unconfirmed)
+        for advertiser in _ids(settings.store_search_awin_advertisers)
+    ]
+
+
+def _ids(csv: str) -> list[str]:
+    return [item.strip() for item in csv.split(",") if item.strip()]

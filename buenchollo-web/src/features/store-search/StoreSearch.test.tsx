@@ -202,6 +202,45 @@ describe("StoreSearch", () => {
     expect(screen.getByRole("link", { name: /en amazon/i })).toBeInTheDocument();
   });
 
+  it("regresión: si no se ha podido mirar todo no se afirma que no lo tiene", async () => {
+    api.search.mockResolvedValue(
+      result({ stores: [{ ...COOLMOD, status: "incomplete" }], offers: [] }),
+    );
+    await open();
+    expect(await screen.findByText(/muchos artículos parecidos en Coolmod/)).toBeInTheDocument();
+    expect(screen.queryByText(/no hemos encontrado este producto en Coolmod/i)).toBeNull();
+    expect(screen.queryByText(/Coolmod no está disponible/)).toBeNull();
+  });
+
+  it("solo la tienda que lo necesita avisa de disponibilidad y envío por confirmar", async () => {
+    const offer = RESULT.offers[0]!;
+    const carrefour = {
+      ...offer,
+      store: "awin-2",
+      store_name: "Carrefour",
+      url: "https://www.awin1.com/pclick.php?p=2",
+      shipping: null,
+      in_stock: null,
+      unconfirmed: true,
+    };
+    const other = { ...offer, in_stock: true, unconfirmed: false };
+    api.search.mockResolvedValue(
+      result({
+        stores: [COOLMOD, { ...COOLMOD, key: "awin-2", name: "Carrefour" }],
+        offers: [other, carrefour],
+      }),
+    );
+    await open();
+    const notice = "Disponibilidad y envío por confirmar en la tienda";
+    const rows = within(await screen.findByRole("region", { name: "Otras tiendas" })).getAllByRole(
+      "listitem",
+    );
+    expect(within(rows[0]!).queryByText(notice)).toBeNull();
+    expect(within(rows[0]!).getByText("Disponible")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText(notice)).toBeInTheDocument();
+    expect(within(rows[1]!).queryByText(/^disponible$|envío no indicado/i)).toBeNull();
+  });
+
   it("avisa mientras busca y lleva allí el foco", async () => {
     api.search.mockReturnValue(new Promise(() => undefined));
     await open();

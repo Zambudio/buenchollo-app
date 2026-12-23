@@ -183,6 +183,7 @@ valores de Telegram; sin ellos la programación queda en `error` y no se activa.
 | `STORE_SEARCH_ENABLED` | `true` | `false` oculta el botón y cierra la búsqueda |
 | `STORE_SEARCH_AMAZON_DAILY_LIMIT` | `150` | Búsquedas en Amazon al día, aparte de las de las publicaciones; `0` = solo las demás tiendas |
 | `STORE_SEARCH_AWIN_ADVERTISERS` | `124624` | Tiendas de Awin que se consultan (advertiser id, separados por comas); solo si su programa admite comparadores |
+| `STORE_SEARCH_UNCONFIRMED_ADVERTISERS` | `25399` | De ellas, las que llevan en cada artículo «Disponibilidad y envío por confirmar en la tienda» (Carrefour); vacío = ninguna |
 | `AMAZON_PACE_ENABLED` | `true` | Turno común de llamadas a Amazon entre la API, el scheduler y el blog; reiniciar también el scheduler |
 
 **Publicación automática de chollos** ([ADR-029](../adr/ADR-029-publicacion-automatica-chollos.md), guía [`PUBLICACION-AUTOMATICA.md`](../guides/PUBLICACION-AUTOMATICA.md)). Todas son opcionales; se enciende desde el panel, no aquí:

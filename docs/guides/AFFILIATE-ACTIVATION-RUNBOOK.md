@@ -20,7 +20,7 @@
 | Awin | 124624 | Coolmod | **`joined`** (12-nov) | **habilitado** el 21-nov; feed 114170 «Predeterminado» (es, 12.995 productos); espacios web + Telegram; imágenes web + Telegram marcadas por Pedro (las condiciones no dicen nada de imágenes) |
 | Awin | 77630 | Fnac ES | **`rejected`** (21-nov) | deshabilitado, sin tienda vinculada |
 | Awin | 21707 | Samsung ES | **`joined`** (21-nov) | deshabilitado; feed 53975 (809 productos). **Listo para activar** en el comparador (§9 bis) |
-| Awin | 25399 | Carrefour | **`joined`** | no está en la BD; feed 76395 (75.107 productos). Apto con reservas (§9 bis) |
+| Awin | 25399 | Carrefour | **`joined`** | no está en la BD; feed 76395 (75.107 productos). El dueño quiere activarla con aviso: pasos en el §9 bis |
 | Awin | 23677 | Xiaomi ES | **`joined`** | no está en la BD; feed 65439 (1.101). Su ficha no menciona comparadores: fuera hasta confirmarlo |
 | Awin | 9294 | Alternate ES | `notjoined`: **no consta la solicitud** | no está en la BD |
 | Awin | 77138 | Powerplanet | `notjoined`: **no consta la solicitud** | no está en la BD |
@@ -232,7 +232,7 @@ tamaño; pasar búsquedas reales por `AwinCatalogSource` y comparar unas fichas 
 | Envío | 0 €; su ficha dice «Envíos gratuitos siempre» | no lo indica |
 | Reacondicionados | ninguno | 1.507 marcados y 34 que solo lo dicen en el título |
 | Vendedor | Samsung | 98 % vendedores externos |
-| Base de datos | +1,2 MB | +117 MB, y el doble mientras se renueva |
+| Base de datos | +1,2 MB | +117 MB fijos, solo para comparar; con el catálogo completo, unos 204 |
 | Límites | seguros y lotes retirados llevan a la portada: no se enseñan | nada por debajo de 50 €; sin iPhone 17 ni Galaxy S26 |
 
 **Activar Samsung** (con la versión que incluye este apartado ya desplegada; si se sincroniza antes, los títulos salen sin capacidad y hay
@@ -245,11 +245,77 @@ que volver a sincronizar con `--force`):
 5. En el `.env` del NAS, `STORE_SEARCH_AWIN_ADVERTISERS=124624,21707`. Recrear `buenchollo-api` para que lo lea ([`NAS-SSH.md`](NAS-SSH.md)).
 6. En la web, buscar «galaxy s26 256gb» en otras tiendas: Samsung sale con «(256 GB)» y «Envío gratis».
 
-Marcha atrás: quitar `21707` de la variable y recrear la API.
+Marcha atrás: quitar `21707` de la variable y recrear la API oculta la tienda, pero el catálogo se sigue descargando cada día. Para pararlo,
+además, desmarcar **Habilitado** (§10).
 
-**Carrefour**, solo si Pedro acepta el tamaño: la base de datos pasaría de 73 a unos 190 MB, con picos de unos 310 durante la renovación
-diaria, de los 500 del plan gratuito. Hay que darlo de alta con `POST /v1/affiliates/programs` (red `awin`, id `25399`, dominio
-`carrefour.es`) y elegir solo el feed **76395**: el 98228 tiene 819.197 productos y supera el tope. El resto, igual que Samsung.
+### Carrefour, con el aviso «Disponibilidad y envío por confirmar en la tienda»
+
+El dueño quiere activarla (2026-12-23). El aviso sale en cada artículo suyo, en lugar de «Disponible», porque
+`STORE_SEARCH_UNCONFIRMED_ADVERTISERS` ya trae `25399` por defecto. No hay que poner nada en el `.env`, salvo para cambiar la lista.
+
+**Tamaño medido** con el sincronizador real, VACUUM tras cada renovación:
+
+| `affiliate_feed_products`, solo Carrefour | Primera carga | Tras cada renovación diaria |
+|---|---|---|
+| Catálogo completo | 106-111 MB | 197, 204, 204 MB (medido en la revisión) |
+| **Solo para comparar** (`supports_import=false`) | **52 MB** | **105, 114, 117, 117, 118 MB** |
+
+- Están los mismos 75.107 productos. No se guarda lo que solo usa el importador del editor: descripción, fotos, EAN, referencias y
+  características. Por eso **no se puede importar un chollo desde el catálogo de Carrefour**; con su enlace, sí (§5, «solo enlace»).
+- El espacio de la primera renovación no se devuelve: se reutiliza en la siguiente. La base de datos pasaría de 73 a unos **190 MB fijos**
+  de los 500 del plan gratuito.
+- `supports_import=false` tiene que estar puesto **antes** de la primera sincronización. El alta de abajo ya lo hace.
+
+**Alta** (con esta versión ya desplegada, API y web):
+
+1. Copia de la base de datos ([`BACKUP-RESTORE.md`](BACKUP-RESTORE.md)) y anotar el tamaño:
+
+   ```sql
+   SELECT pg_size_pretty(pg_database_size(current_database())), pg_size_pretty(pg_total_relation_size('affiliate_feed_products'));
+   ```
+2. En el editor SQL de Supabase (el panel no crea programas). Queda deshabilitada y con el feed bueno elegido; repetirlo no hace nada:
+
+   ```sql
+   INSERT INTO affiliate_programs (id, network, advertiser_id, name, domains, country, currency, membership_status, promo_spaces,
+     feeds, supports_import, supports_links, restrictions, max_data_age_hours, enabled)
+   VALUES (gen_random_uuid(), 'awin', '25399', 'Carrefour', '["carrefour.es"]', 'ES', 'EUR', 'unknown', '[]',
+     '[{"feed_id": "76395", "selected": true}]', false, true, '{"marketplace": true, "image_channels": []}', 24, false)
+   ON CONFLICT (network, advertiser_id) DO NOTHING;
+   ```
+3. En `/admin/afiliacion`: COMPROBAR ADHESIÓN (Carrefour pasa a `joined`), marcar **Habilitado** y GUARDAR. No marcar permisos de imagen, ni el
+   feed 98228: tiene 819.197 productos y supera el tope.
+4. SINCRONIZAR ESTE PROGRAMA (en un PC tarda 1 min; en el NAS, varios). Con el script del §2, comprobar `last_status: ok` y unas 75.000 filas.
+5. Repetir la consulta del paso 1: la tabla debe crecer unos 52 MB. Si crece más de 100, `supports_import` no estaba a `false`: apagarla,
+   recuperar el espacio y empezar de nuevo.
+6. En el `.env` del NAS, añadir `25399` a `STORE_SEARCH_AWIN_ADVERTISERS` (con Samsung: `124624,21707,25399`). Recrear `buenchollo-api`
+   ([`NAS-SSH.md`](NAS-SSH.md)).
+
+**Comprobación** en `/explorar`, desde el móvil y el ordenador:
+
+- «lavadora balay»: primero lavadoras, no aros ni gomas. Cada una con el aviso, y ninguna de Carrefour con «Disponible».
+- «ipad», «macbook air» y «portatil»: antes el producto que sus fundas y baterías. «funda ipad»: fundas.
+- «rtx 5070»: Coolmod sin el aviso.
+- A los dos o tres días, otra vez la consulta del paso 1: la tabla, unos 117 MB más que al empezar.
+
+**Marcha atrás:**
+
+1. Ocultarla ya: quitar `25399` de `STORE_SEARCH_AWIN_ADVERTISERS` y recrear la API.
+2. Que deje de descargarse: desmarcar **Habilitado** y GUARDAR.
+3. Recuperar el espacio. Borrar las filas no lo devuelve; `VACUUM FULL` sí, y bloquea la tabla unos segundos (mientras, «Otras tiendas» y el
+   importador esperan). No hacerlo a las 05:17, cuando se sincroniza. En el editor SQL, **cada sentencia por separado**:
+
+   ```sql
+   DELETE FROM affiliate_feed_products WHERE program_id = (SELECT id FROM affiliate_programs WHERE network = 'awin' AND advertiser_id = '25399');
+   ```
+   ```sql
+   UPDATE affiliate_programs SET feeds = '[{"feed_id": "76395", "selected": true}]' WHERE network = 'awin' AND advertiser_id = '25399';
+   ```
+   ```sql
+   VACUUM FULL affiliate_feed_products;
+   ```
+
+   La segunda hace que, si se vuelve a habilitar, se descargue entero aunque Awin no lo haya cambiado. También recupera el hueco que deja
+   Coolmod.
 
 ## 10. Marcha atrás
 

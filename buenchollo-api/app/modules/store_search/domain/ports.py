@@ -7,6 +7,8 @@ from decimal import Decimal
 from typing import Protocol
 
 OK, EMPTY, LIMIT, UNAVAILABLE = "ok", "empty", "limit", "unavailable"
+# Nada que enseñar, pero sin haber podido mirarlo todo: no se puede decir que no lo tiene.
+INCOMPLETE = "incomplete"
 
 
 @dataclass(frozen=True)
@@ -20,6 +22,10 @@ class StoreOffer:
     # Gastos de envío que se suman al precio: 0 si es gratis, None si la tienda no lo dice.
     shipping: Decimal | None = None
     refurbished: bool = False
+    # Lo buscado y no un recambio o un accesorio suyo: va delante aunque cueste más.
+    main: bool = False
+    # La tienda no permite dar por ciertos la disponibilidad ni el envío: se avisa en cada artículo.
+    unconfirmed: bool = False
     image_url: str | None = None
     # Hora del precio de este artículo, si la tienda la da por artículo.
     updated_at: datetime | None = None
