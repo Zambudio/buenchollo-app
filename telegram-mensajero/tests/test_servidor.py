@@ -7,8 +7,9 @@ import threading
 import time
 
 import pytest
+from telethon.tl.functions import messages
 
-from mensajero import servidor
+from mensajero import relevo, servidor
 from mensajero.registro import Ledger
 from mensajero.relevo import Relay
 from mensajero.terminal import UserError
@@ -64,6 +65,17 @@ def test_publishes_and_repeats_the_same_answer(ask, telegram):
     assert ask("POST", "/relays", body()) == (200, first)
     assert ask("POST", "/relays/p-1/cancel")[1] == first
     assert len(telegram.writes) == 1
+
+
+def test_asking_for_a_doubtful_one_looks_in_the_channel(ask, telegram, monkeypatch):
+    monkeypatch.setattr(relevo, "SETTLE_SECONDS", 0)
+    telegram.lose.add(messages.SendMediaRequest)
+    telegram.hide = True
+    assert ask("POST", "/relays", body())[1]["estado"] == "dudoso"
+    telegram.hide = False
+    answer = ask("GET", "/relays/p-1")[1]
+    assert (answer["estado"], answer["message_id"]) == ("enviado", 900)
+    assert len(telegram.writes) == 1 and ask("GET", "/relays/otra")[0] == 404
 
 
 def test_a_request_after_its_cancel_does_not_send(ask, telegram):

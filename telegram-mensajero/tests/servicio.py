@@ -26,8 +26,6 @@ class FakeAccount(FakeTelegram):
         self.clock = clock
         self.history = None    # None: lo enviado y un mensaje de ayer
         self.hide = False      # lo enviado aún no se ve en el canal
-        self.fail_once = {}    # como `fail`, pero solo la primera vez
-        self.before_second = None
         self.public = [main or main_channel()]
         self.groups = [admin_chat()]
         self.admin_posts = list(admin_posts)
@@ -58,12 +56,6 @@ class FakeAccount(FakeTelegram):
     async def __call__(self, request):
         if self.during_send and isinstance(request, (messages.SendMediaRequest, messages.SendMessageRequest)):
             await self.during_send()
-        if type(request) in self.fail_once:
-            self.calls.append(request)
-            error = self.fail_once.pop(type(request))
-            if self.before_second:
-                self.before_second()
-            raise error
         return await super().__call__(request)
 
     def _answer(self, request):

@@ -157,20 +157,17 @@ class MainChannel(PostDoor):
         self.channel_id = chat.id
 
     async def find(self, text: str, since: float, known: Collection[int]) -> int | None:
-        """El mensaje publicado desde `since` con ese texto, salvo los ya `known`. None es
-        una prueba de que no está: si lo leído no alcanza hasta entonces, lanza."""
+        """El mensaje publicado desde `since` con ese texto, salvo los ya `known`.
+        None no demuestra que no haya salido."""
         found = await self._call(messages.GetHistoryRequest(
             peer=self._target, offset_id=0, offset_date=None, add_offset=0, limit=RECENT, max_id=0, min_id=0, hash=0,
         ))
-        posts = [m for m in found.messages if getattr(m, "peer_id", None) == types.PeerChannel(self.channel_id) and m.date]
-        for post in posts:
+        for post in found.messages:
             if (
-                isinstance(post, types.Message) and post.id not in known and post.date.timestamp() >= since
-                and _same_text(post.message, text)
+                isinstance(post, types.Message) and post.peer_id == types.PeerChannel(self.channel_id)
+                and post.id not in known and post.date.timestamp() >= since and _same_text(post.message, text)
             ):
                 return post.id
-        if all(post.date.timestamp() >= since for post in posts):
-            raise NotReady("no se puede releer el canal hasta la hora del envío")
         return None
 
     def is_same(self, channel: str) -> bool:
