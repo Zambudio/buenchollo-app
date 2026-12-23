@@ -15,6 +15,7 @@ Runbooks vigentes para operar el proyecto. La operativa general (instalar, confi
 | Cambiar o añadir los emojis premium de los posts (icono de cada tienda) | [`TELEGRAM-EMOJIS.md`](TELEGRAM-EMOJIS.md) |
 | Entender o ajustar la imagen de cada chollo (tarjeta de oferta) y preparar una tienda nueva | [`TELEGRAM-TARJETA-OFERTA.md`](TELEGRAM-TARJETA-OFERTA.md) |
 | Operar la publicación automática en Instagram, el Canal de WhatsApp o la página de Facebook | [`INSTAGRAM.md`](INSTAGRAM.md) · [`WHATSAPP.md`](WHATSAPP.md) · [`FACEBOOK.md`](FACEBOOK.md) |
+| Encender, probar, pausar o desplegar la publicación automática de chollos | [`PUBLICACION-AUTOMATICA.md`](PUBLICACION-AUTOMATICA.md) |
 | Entender o ajustar el publicador automático del blog desde Drive | [`BLOG-AUTOPUBLICADOR.md`](BLOG-AUTOPUBLICADOR.md) |
 | Autorizar (una vez) el acceso a Drive del publicador del blog | [`BLOG-DRIVE-OAUTH.md`](BLOG-DRIVE-OAUTH.md) |
 

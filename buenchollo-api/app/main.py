@@ -35,6 +35,8 @@ from app.modules.telegram.api.router import router as telegram_router
 from app.modules.alerts.api.router import router as alerts_router
 from app.modules.notifications.api.router import router as notifications_router
 from app.modules.comments.api.router import router as comments_router
+from app.modules.deal_autopilot.api.router import router as deal_autopilot_router
+from app.modules.deal_autopilot.application.heartbeat import start_autopilot_heartbeat
 from app.modules.scheduled_deals.api.router import router as scheduled_deals_router
 from app.modules.scheduled_deals.application.overdue_watchdog import start_overdue_watchdog
 from app.modules.scheduled_tasks.api.router import router as scheduled_tasks_router
@@ -83,11 +85,16 @@ async def lifespan(app: FastAPI):
 
     # Aviso de programaciones atrasadas: aquí y no en el scheduler, que es lo
     # que vigila (incidente del 2026-12-10).
-    watchdog = start_overdue_watchdog(settings, AsyncSessionLocal)
+    watchdogs = [
+        task for task in (
+            start_overdue_watchdog(settings, AsyncSessionLocal),
+            start_autopilot_heartbeat(settings, AsyncSessionLocal),
+        ) if task is not None
+    ]
 
     yield  # La aplicación está en funcionamiento
 
-    if watchdog is not None:
+    for watchdog in watchdogs:
         watchdog.cancel()
         with suppress(asyncio.CancelledError):
             await watchdog
@@ -237,6 +244,7 @@ v1.include_router(alerts_router)
 v1.include_router(notifications_router)
 v1.include_router(comments_router)
 v1.include_router(scheduled_deals_router)
+v1.include_router(deal_autopilot_router)
 v1.include_router(scheduled_tasks_router)
 v1.include_router(blog_router)
 v1.include_router(blog_comments_router)

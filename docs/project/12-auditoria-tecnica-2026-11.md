@@ -326,7 +326,7 @@ Fase 1 cerrada, el riesgo de compra pasa a ser bajo.
 | AUD-07 *Soft 404* | ✅ 404 y 5xx reales con `noindex` (ver [`13-seo.md`](13-seo.md)) |
 | AUD-08 Logo de 588 KB | ✅ 7 KB (WebP) y favicons optimizados |
 | AUD-09 E/S síncrona en rutas `async` | ✅ Telegram, Supabase y JWKS fuera del bucle; JWKS con timeout y sin respaldo remoto ante `kid` desconocido |
-| AUD-10 Doble publicación en Telegram | 🟡 Commit por programación con bloqueo por fila; queda el caso límite TD-56 |
+| AUD-10 Doble publicación en Telegram | ✅ Commit por programación con bloqueo por fila; el caso límite (TD-56) se cierra con la PR #188 |
 | AUD-11 Transacciones | ⏳ TD-54 |
 | AUD-12 Borradores por slug | ⏳ TD-55 |
 | AUD-13 Moderación de comentarios | ✅ Borrado admin (API y web), rate limit en votos |

@@ -45,6 +45,8 @@ class DealPostPublished:
     # Versión WhatsApp del post (la editada en el panel o la generada por
     # Telegram): así `whatsapp` no depende del formato de Telegram.
     whatsapp_text: str | None = None
+    # Lo publicó el sistema solo (ADR-029): cada red puede limitar cuántos acepta.
+    automatic: bool = False
 
 
 @dataclass(frozen=True)

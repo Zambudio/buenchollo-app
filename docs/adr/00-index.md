@@ -182,6 +182,12 @@
   <td>✅ Aceptado</td>
   <td>2026-12-13</td>
 </tr>
+<tr>
+  <td><a href="ADR-029-publicacion-automatica-chollos.md">029</a></td>
+  <td>🤖 Publicación automática de chollos</td>
+  <td>✅ Aceptado</td>
+  <td>2026-12-22</td>
+</tr>
 </tbody>
 </table>
 

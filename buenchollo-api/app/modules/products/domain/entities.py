@@ -30,3 +30,4 @@ class ProductPreview:
     currency: str = "EUR"
     in_stock: bool = False
     shipping_type: str | None = None
+    seller_id: str | None = None

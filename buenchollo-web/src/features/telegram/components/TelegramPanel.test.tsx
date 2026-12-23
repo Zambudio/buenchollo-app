@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithProviders } from "@/test/utils";
@@ -509,6 +510,25 @@ describe("TelegramPanel · registro de publicaciones", () => {
 
       await waitFor(() => expect(mocks.notify).toHaveBeenCalled());
       expect(mocks.notify.mock.calls[0]?.[0]).toMatchObject({ whatsapp_text: "Mi versión WA" });
+    });
+
+    it("si Telegram no confirma el envío, no dice que se ha publicado", async () => {
+      const user = userEvent.setup();
+      const warning = vi.spyOn(toast, "warning");
+      const success = vi.spyOn(toast, "success");
+      mocks.notify.mockResolvedValue({ ok: false, unconfirmed: true });
+      renderWithProviders(<TelegramPanel dealData={dealData} onClose={vi.fn()} />);
+      const publish = await screen.findByRole("button", { name: /PUBLICAR AHORA/ });
+      await waitFor(() => expect(publish).toBeEnabled());
+      await user.click(publish);
+
+      await waitFor(() =>
+        expect(warning).toHaveBeenCalledWith(
+          expect.stringMatching(/sin confirmar/i),
+          expect.anything(),
+        ),
+      );
+      expect(success).not.toHaveBeenCalled();
     });
 
     it("copia el texto de WhatsApp al portapapeles", async () => {

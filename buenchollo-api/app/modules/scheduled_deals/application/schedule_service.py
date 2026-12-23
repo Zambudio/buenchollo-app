@@ -8,10 +8,12 @@ from app.modules.deals.domain.exceptions import DealNotFound
 from app.modules.scheduled_deals.domain.exceptions import (
     DealAlreadyScheduled,
     InvalidSchedule,
+    ScheduledDealBeingSent,
     ScheduledDealNotEditable,
     ScheduledDealNotFound,
 )
-from app.modules.scheduled_deals.domain.models import ScheduledDeal, ScheduledDealStatus
+from app.modules.scheduled_deals.application.auto_release import AutoScheduleCoordinator, apply_auto_data, release_auto, snapshot, to_json
+from app.modules.scheduled_deals.domain.models import ORIGIN_AUTO, ORIGIN_MANUAL, ScheduledDeal, ScheduledDealStatus
 from app.modules.scheduled_deals.infrastructure.repository import ScheduledDealRepository
 from app.modules.telegram.application.post_generator import TelegramPostGenerator
 
@@ -20,9 +22,16 @@ class ScheduleService:
     PUBLICATION_TIMEZONE = ZoneInfo("Europe/Madrid")
     PUBLICATION_HOURS = range(8, 23, 2)
 
-    def __init__(self, repo: ScheduledDealRepository, deal_service: DealService):
+    def __init__(
+        self,
+        repo: ScheduledDealRepository,
+        deal_service: DealService,
+        coordinator: AutoScheduleCoordinator | None = None,
+    ):
+        """`coordinator` hace que lo programado a mano mande sobre lo automático."""
         self.repo = repo
         self.deal_service = deal_service
+        self.coordinator = coordinator
 
     @staticmethod
     def _as_utc(value: datetime) -> datetime:
@@ -98,14 +107,27 @@ class ScheduleService:
             raise DealAlreadyScheduled()
         return deal, previous
 
-    async def create(self, data: dict, user_id: str) -> ScheduledDeal:
+    @staticmethod
+    def _ensure_editable(scheduled: ScheduledDeal) -> None:
+        if scheduled.status != ScheduledDealStatus.SCHEDULED:
+            raise ScheduledDealNotEditable()
+        if getattr(scheduled, "claimed_at", None) is not None:
+            raise ScheduledDealBeingSent()
+
+    async def create(self, data: dict, user_id: str, *, origin: str = ORIGIN_MANUAL) -> ScheduledDeal:
         data = dict(data)
         data["scheduled_at"] = self._validate_future(data["scheduled_at"])
         self._validate_before_expiry(data["scheduled_at"], data.get("expires_at"))
         data["telegram_text"] = self._telegram_text(data)
         web_ready = bool(data.get("web_ready", True)) and self._web_ready(data)
         reuse_id = data.get("deal_id")
+        if self.coordinator is not None and origin == ORIGIN_MANUAL:
+            if await self.coordinator.give_way_to_manual(data.get("asin")) == reuse_id:
+                reuse_id = None
         reused, previous = await self._reusable(reuse_id, data.get("asin")) if reuse_id else (None, None)
+        auto = origin == ORIGIN_AUTO
+        if auto and reused is not None:
+            data["source"] = reused.source  # el chollo sigue siendo de quien lo creó
         keep_published = reused is not None and reused.status == "active"
         if keep_published:
             web_status, scheduled_for = "active", None
@@ -138,8 +160,18 @@ class ScheduleService:
             "show_keepa_chart": data.get("show_keepa_chart", False),
             "telegram_text": data.get("telegram_text") or None,
         }
-        # Con `revive_id` se actualiza ese mismo registro con los datos nuevos.
-        deal = await self.deal_service.create_deal(deal_data, user_id, revive_id=reuse_id)
+        auto_data = {"seller_id": data.get("seller_id")} if auto else None
+        if auto and reused is not None:
+            # La ficha no se toca hasta que salga: los datos esperan aquí.
+            deal = reused
+            auto_data["deal"] = to_json({**deal_data, "created_by": reused.created_by or user_id})
+            if previous is not None:
+                auto_data["previous"] = snapshot(previous)
+                await self.repo.delete(previous)
+                previous = None
+        else:
+            # Con `revive_id` se actualiza ese mismo registro con los datos nuevos.
+            deal = await self.deal_service.create_deal(deal_data, user_id, revive_id=reuse_id)
         fields = {
             "deal": deal,
             "deal_id": deal.id,
@@ -157,6 +189,9 @@ class ScheduleService:
             "store_name": data.get("store_name", "Amazon"),
             "category_id": data.get("category_id"),
             "scheduled_at": data["scheduled_at"],
+            "origin": origin,
+            "auto_data": auto_data,
+            "claimed_at": None,
         }
         if previous is not None:
             # `deal_id` es único en scheduled_deals: se reutiliza la fila de la
@@ -201,11 +236,16 @@ class ScheduleService:
         return self.calculate_next_slot(latest)
 
     async def update(self, scheduled_id: str, changes: dict) -> ScheduledDeal:
+        if self.coordinator is not None:
+            await self.coordinator.lock()
         scheduled = await self.repo.get_by_id(scheduled_id)
         if not scheduled:
             raise ScheduledDealNotFound(scheduled_id)
-        if scheduled.status != ScheduledDealStatus.SCHEDULED:
-            raise ScheduledDealNotEditable()
+        self._ensure_editable(scheduled)
+        if getattr(scheduled, "origin", ORIGIN_MANUAL) == ORIGIN_AUTO:
+            # Retocada por el dueño: pasa a ser suya y sale siempre a su hora.
+            scheduled.origin = ORIGIN_MANUAL
+            await apply_auto_data(self.deal_service, scheduled)
 
         changes = dict(changes)
         if "scheduled_at" in changes:
@@ -283,11 +323,15 @@ class ScheduleService:
         return await self.update(scheduled_id, {"scheduled_at": scheduled_at})
 
     async def delete(self, scheduled_id: str) -> None:
+        if self.coordinator is not None:
+            await self.coordinator.lock()
         scheduled = await self.repo.get_by_id(scheduled_id)
         if not scheduled:
             raise ScheduledDealNotFound(scheduled_id)
-        if scheduled.status != ScheduledDealStatus.SCHEDULED:
-            raise ScheduledDealNotEditable()
+        self._ensure_editable(scheduled)
+        if getattr(scheduled, "origin", ORIGIN_MANUAL) == ORIGIN_AUTO:
+            await release_auto(self.repo, self.deal_service, scheduled)
+            return
         if not self._keeps_published(scheduled):
             await self.deal_service.update_deal(
                 scheduled.deal_id, {"status": "draft", "scheduled_for": None}

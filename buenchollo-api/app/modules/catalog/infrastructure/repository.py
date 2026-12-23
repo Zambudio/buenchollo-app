@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import case, delete, exists, func, select, update
@@ -26,6 +26,18 @@ from app.modules.stores.domain.models import Store
 
 # Estados en los que un deal representa la oferta pública de su listing.
 _PRIMARY_STATUSES = ("active", "expired")
+
+
+# Chollo automático terminado hace más de esto: ya no se consulta (cada uno
+# gastaría una petición a Amazon al día para siempre).
+AUTO_CHECKED_FOR = timedelta(days=30)
+
+
+def _forgotten(deal: Deal | None) -> bool:
+    return (
+        deal is not None and deal.source == "auto" and deal.status == "expired" and deal.published_at is not None
+        and deal.published_at < datetime.now(timezone.utc) - AUTO_CHECKED_FOR
+    )
 
 
 class CatalogRepository:
@@ -84,7 +96,8 @@ class CatalogRepository:
             ).scalars()
             for deal in parked:
                 primary.setdefault(deal.listing_id, deal)
-        return [(listing, primary.get(listing.id)) for listing in listings]
+        pairs = [(listing, primary.get(listing.id)) for listing in listings]
+        return [(listing, deal) for listing, deal in pairs if not _forgotten(deal)]
 
     async def link_new_deal(self, deal: Deal) -> None:
         """Vincula un deal recién creado a su producto/listing (reutiliza el listing

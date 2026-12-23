@@ -33,6 +33,8 @@ export interface ScheduledDealData {
   scheduled_at: string;
   expires_at: string | null;
   status: ScheduledDealStatus;
+  /** `auto`: la creó el publicador automático; al editarla pasa a ser manual. */
+  origin?: "manual" | "auto";
   cancellation_reason: string | null;
   created_at: string;
   updated_at: string;
