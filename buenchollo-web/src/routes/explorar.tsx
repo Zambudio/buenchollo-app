@@ -6,6 +6,7 @@ import { type DealCardData } from "@/features/deals/components/DealCard";
 import { DealResults } from "@/features/deals/components/DealResults";
 import { includesNoOffer } from "@/features/deals/lib/search";
 import { DealPagination } from "@/features/deals/components/DealPagination";
+import { StoreSearch } from "@/features/store-search/StoreSearch";
 import { useAuth } from "@/hooks/useAuth";
 import { z } from "zod";
 import { dealsService, favoritesApi } from "@/services/api/deals";
@@ -78,6 +79,7 @@ function ExplorePage() {
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const requestedPage = params.page ?? 1;
+  const query = params.q?.trim();
   const currentPage = Math.min(requestedPage, totalPages);
   const resultsRef = useRef<HTMLDivElement>(null);
 
@@ -378,6 +380,14 @@ function ExplorePage() {
                   />
                 </div>
               </>
+            )}
+            {query && !tooManySearches && (
+              <StoreSearch
+                key={query}
+                query={query}
+                prominent={deals.length === 0}
+                ready={filtersReady && !loading}
+              />
             )}
           </div>
         </div>

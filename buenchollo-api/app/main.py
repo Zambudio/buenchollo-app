@@ -50,6 +50,7 @@ from app.modules.affiliates.api.router import router as affiliates_router
 from app.modules.facebook.api.router import router as facebook_router
 from app.modules.instagram.api.router import router as instagram_router
 from app.modules.whatsapp.api.router import router as whatsapp_router
+from app.modules.store_search.api.router import router as store_search_router
 
 settings = get_settings()
 # Conecta los suscriptores del bus de eventos (Instagram, avisos al admin…).
@@ -256,6 +257,7 @@ v1.include_router(affiliates_router)
 v1.include_router(instagram_router)
 v1.include_router(facebook_router)
 v1.include_router(whatsapp_router)
+v1.include_router(store_search_router)
 
 app.include_router(v1)
 app.include_router(health_router)  # /health y /health/ready — sin /v1

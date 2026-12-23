@@ -111,6 +111,8 @@ class Settings(BaseSettings):
     amazon_marketplace: str = "www.amazon.es"
     amazon_auth_endpoint: str = "https://api.amazon.co.uk/auth/o2/token"
     amazon_oauth_scope: str = "creatorsapi::default"
+    # Turno común de llamadas a Amazon entre procesos (ADR-032).
+    amazon_pace_enabled: bool = True
     amazon_supported_credential_versions: tuple[str, ...] = Field(default=("3.2", "3.1", "3.3"))
 
     # ── Redes de afiliación (Awin / Tradedoubler) ──────────────────────────────
@@ -362,6 +364,13 @@ class Settings(BaseSettings):
     whatsapp_auto_daily_total: int = 30
     facebook_auto_daily_total: int = 30
     instagram_auto_daily_total: int = 45
+
+    # «Buscar en otras tiendas» (ADR-032). false la apaga: la web deja de ofrecerla.
+    store_search_enabled: bool = True
+    # Búsquedas en Amazon al día, aparte de las de las publicaciones. 0 = solo las demás tiendas.
+    store_search_amazon_daily_limit: int = Field(default=150, ge=0, le=2000)
+    # Tiendas de Awin (advertiser id, CSV) cuyas condiciones admiten un comparador.
+    store_search_awin_advertisers: str = "124624"
 
     # Dominios extra (CSV) permitidos para enlaces de afiliado manuales del
     # blog, además de los ya soportados por defecto (ver domain/affiliate_domains.py).

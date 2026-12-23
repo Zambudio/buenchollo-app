@@ -1,0 +1,63 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+StoreStatus = Literal["ok", "empty", "limit", "unavailable"]
+
+
+class StoreSearchRequest(BaseModel):
+    query: str = Field(max_length=500)
+
+
+class SearchAvailability(BaseModel):
+    enabled: bool
+
+
+class ClickRequest(BaseModel):
+    store: str = Field(max_length=40)
+    url: str = Field(max_length=2048)
+    token: str = Field(max_length=64)
+
+
+class AmazonOffer(BaseModel):
+    title: str
+    url: str
+    click_token: str
+    new_price: Decimal | None
+    used_price: Decimal | None
+    image_url: str | None
+
+
+class AmazonBlock(BaseModel):
+    status: StoreStatus
+    checked_at: datetime | None
+    offers: list[AmazonOffer]
+
+
+class OtherStore(BaseModel):
+    key: str
+    name: str
+    status: StoreStatus
+    updated_at: datetime | None
+
+
+class OtherOffer(BaseModel):
+    store: str
+    store_name: str
+    title: str
+    url: str
+    click_token: str
+    price: Decimal
+    in_stock: bool | None
+    refurbished: bool
+    updated_at: datetime | None
+
+
+class StoreSearchResponse(BaseModel):
+    query: str
+    amazon: AmazonBlock
+    stores: list[OtherStore]
+    # Por precio, primero lo disponible. Nunca incluye nada de Amazon.
+    offers: list[OtherOffer]

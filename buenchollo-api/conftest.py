@@ -32,6 +32,8 @@ load_dotenv(dotenv_path=env_path, override=False)
 import os  # noqa: E402
 
 os.environ["TELEGRAM_ENABLED"] = "false"
+# Ni esperan turno para llamar a Amazon (está simulado).
+os.environ["AMAZON_PACE_ENABLED"] = "false"
 
 # ── Registro completo del grafo de modelos SQLAlchemy ────────────────────────
 # Los relationship("Category"|"Store"|...) se resuelven por nombre en la

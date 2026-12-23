@@ -16,6 +16,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    Computed,
     DateTime,
     ForeignKey,
     Index,
@@ -30,6 +31,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
 from app.core.database import Base
+from app.core.text import normalized_sql
 
 import app.modules.stores.domain.models  # noqa: F401  (FK stores.id)
 
@@ -147,5 +149,13 @@ class AffiliateFeedProduct(Base):
     image_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     category: Mapped[str | None] = mapped_column(String(200), nullable=True)
     specs: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+    # Título, marca y categoría normalizados para buscar (ADR-032); los calcula PostgreSQL.
+    search_text: Mapped[str | None] = mapped_column(
+        String,
+        Computed(
+            normalized_sql("title || ' ' || coalesce(brand, '') || ' ' || coalesce(category, '')"), persisted=True
+        ),
+        deferred=True,
+    )
     provider_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_now)

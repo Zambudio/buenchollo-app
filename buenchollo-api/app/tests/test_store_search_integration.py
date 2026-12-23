@@ -1,0 +1,365 @@
+"""Buscar en otras tiendas contra PostgreSQL real."""
+
+import asyncio
+import random
+import uuid
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import delete, select, update
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.core.config import get_settings
+from app.modules.affiliates.domain.models import AffiliateProgram
+from app.modules.affiliates.infrastructure.repository import AffiliateRepository
+from app.modules.deal_autopilot.domain.models import AutopilotState
+from app.modules.products.application.preview_product_from_url import ProductProviderBusyError
+from app.modules.products.domain.models import AmazonApiState
+from app.modules.products.infrastructure import amazon_pace
+from app.modules.store_search.application.amazon_source import AmazonSource
+from app.modules.store_search.domain.matching import Article
+from app.modules.store_search.domain.models import StoreSearchCache, StoreSearchClick
+from app.modules.store_search.domain.ports import StoreOffer
+from app.modules.store_search.infrastructure.awin_source import AwinCatalogSource
+from app.modules.store_search.infrastructure.repository import (
+    BUSY,
+    OVER_LIMIT,
+    PAUSED,
+    TAKEN,
+    StoreSearchRepository,
+)
+
+pytestmark = pytest.mark.integration
+NOW = datetime.now(timezone.utc)
+
+
+@pytest_asyncio.fixture
+async def factory():
+    """Sesiones independientes (hace falta más de una a la vez); limpia al salir."""
+    engine = create_async_engine(get_settings().database_url, connect_args={"statement_cache_size": 0})
+    make = async_sessionmaker(engine, expire_on_commit=False)
+
+    async def clean():
+        async with make() as s:
+            for model in (AmazonApiState, StoreSearchCache, StoreSearchClick):
+                await s.execute(delete(model))
+            await s.execute(update(AutopilotState).values(amazon_backoff_until=None))
+            await s.commit()
+
+    await clean()
+    try:
+        yield make
+    finally:
+        await clean()
+        await engine.dispose()
+
+
+async def _take(factory, limit=5, now=NOW) -> str:
+    async with factory() as s:
+        turn = await StoreSearchRepository(s).take_amazon_turn(limit, now)
+        await s.commit()
+        return turn
+
+
+async def _free_turn(factory):
+    async with factory() as s:
+        await s.execute(update(AmazonApiState).values(next_call_at=None))
+        await s.commit()
+
+
+# ── Cuota ───────────────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_de_varios_procesos_a_la_vez_solo_pasa_uno(factory):
+    turns = await asyncio.gather(*(_take(factory) for _ in range(5)))
+    assert sorted(turns) == [BUSY] * 4 + [TAKEN]
+
+
+@pytest.mark.asyncio
+async def test_el_tope_diario_sobrevive_y_se_renueva_al_dia_siguiente(factory):
+    for expected in (TAKEN, TAKEN, OVER_LIMIT):
+        assert await _take(factory, limit=2) == expected
+        await _free_turn(factory)
+    assert await _take(factory, limit=2, now=NOW + timedelta(days=1)) == TAKEN
+
+
+@pytest.mark.asyncio
+async def test_con_tope_cero_no_se_llama(factory):
+    assert await _take(factory, limit=0) == OVER_LIMIT
+
+
+@pytest.mark.asyncio
+async def test_una_publicacion_reserva_turno_y_el_buscador_espera(factory):
+    url = get_settings().database_url
+    assert await asyncio.to_thread(amazon_pace._take_turn, url) <= 0
+    assert await _take(factory) == BUSY
+    # Otra publicación se pone detrás de la primera, no del buscador.
+    assert 0 < await asyncio.to_thread(amazon_pace._take_turn, url) <= amazon_pace.SECONDS_PER_CALL
+
+
+@pytest.mark.asyncio
+async def test_una_publicacion_espera_como_mucho_una_busqueda(factory):
+    assert await _take(factory) == TAKEN
+    wait = await asyncio.to_thread(amazon_pace._take_turn, get_settings().database_url)
+    assert 0 < wait <= amazon_pace.SECONDS_PER_CALL
+
+
+@pytest.mark.asyncio
+async def test_no_se_busca_mientras_amazon_frena_a_la_publicacion_automatica(factory):
+    async with factory() as s:
+        if await s.get(AutopilotState, 1) is None:
+            s.add(AutopilotState(id=1))
+            await s.flush()
+        await s.execute(update(AutopilotState).values(amazon_backoff_until=NOW + timedelta(minutes=5)))
+        await s.commit()
+    assert await _take(factory) == PAUSED
+
+
+@pytest.mark.asyncio
+async def test_cada_429_dobla_la_espera_y_una_respuesta_la_quita(factory):
+    await _take(factory)
+    for minutes in (10, 20, 40, 80, 120, 120):
+        async with factory() as s:
+            await StoreSearchRepository(s).back_off_amazon(NOW)
+            await s.commit()
+            state = await s.get(AmazonApiState, 1, populate_existing=True)
+            assert state.search_backoff_until == NOW + timedelta(minutes=minutes)
+    await _free_turn(factory)
+    assert await _take(factory) == PAUSED
+    async with factory() as s:
+        await StoreSearchRepository(s).amazon_answered()
+        await s.commit()
+    assert await _take(factory) == TAKEN
+
+
+# ── Amazon: caché y peticiones simultáneas ──────────────────────────────────
+
+class FakeAmazon:
+    def __init__(self, found=None, error=None):
+        self.calls, self.found, self.error = 0, found or [], error
+
+    def _get_token(self):
+        return "t"
+
+    def search(self, query):
+        self.calls += 1
+        if self.error:
+            raise self.error
+        return self.found
+
+
+def _found(title="Sony WH-1000XM5", price="227.00", used="186.13"):
+    return Article(title, "Sony"), StoreOffer(
+        title=title, url="https://www.amazon.es/dp/B09Y2MYL5C?tag=x", price=Decimal(price), used_price=Decimal(used),
+        in_stock=True, image_url="https://m.media-amazon.com/a.jpg",
+    )
+
+
+@pytest.mark.asyncio
+async def test_la_segunda_busqueda_sale_de_la_cache_hasta_una_hora(factory):
+    amazon, now = FakeAmazon([_found()]), [NOW]
+    source = AmazonSource(amazon, factory, 10, clock=lambda: now[0])
+    first = await source.search("sony wh 1000xm5")
+    assert (first.status, first.offers[0].used_price) == ("ok", Decimal("186.13"))
+    now[0] = NOW + timedelta(minutes=59)
+    assert await source.search("sony wh 1000xm5") == first
+    assert amazon.calls == 1
+    now[0] = NOW + timedelta(minutes=61)
+    await _free_turn(factory)
+    assert (await source.search("sony wh 1000xm5")).updated_at == now[0]
+    assert amazon.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_diez_personas_a_la_vez_gastan_una_llamada(factory):
+    amazon = FakeAmazon([_found()])
+    source = AmazonSource(amazon, factory, 10)
+    results = await asyncio.gather(*(source.search("sony wh 1000xm5") for _ in range(10)))
+    assert {r.status for r in results} == {"ok"}
+    assert amazon.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_en_otro_proceso_espera_el_turno_y_aprovecha_su_respuesta(factory):
+    amazon = FakeAmazon([_found()])
+    sources = [AmazonSource(amazon, factory, 10) for _ in range(2)]
+    results = await asyncio.gather(*(s.search("sony wh 1000xm5") for s in sources))
+    assert [r.status for r in results] == ["ok", "ok"]
+    assert amazon.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_al_llegar_al_tope_avisa_sin_llamar(factory):
+    amazon = FakeAmazon([_found()])
+    source = AmazonSource(amazon, factory, 1)
+    assert (await source.search("sony wh 1000xm5")).status == "ok"
+    await _free_turn(factory)
+    assert (await source.search("sony wh 1000xm4")).status == "limit"
+    assert (await source.search("sony wh 1000xm5")).status == "ok"  # lo ya buscado sigue
+    assert amazon.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_un_429_frena_al_buscador_y_no_a_las_publicaciones(factory):
+    amazon = FakeAmazon(error=ProductProviderBusyError("429", rate_limited=True))
+    source = AmazonSource(amazon, factory, 10)
+    assert (await source.search("sony wh 1000xm5")).status == "unavailable"
+    await _free_turn(factory)
+    assert (await source.search("sony wh 1000xm5")).status == "unavailable"
+    assert amazon.calls == 1
+    async with factory() as s:
+        paused = (await s.execute(select(AutopilotState.amazon_backoff_until))).scalar()
+    assert paused is None
+
+
+# ── Catálogo de Awin ────────────────────────────────────────────────────────
+
+def _row(program_id, key, title, brand, category, price, **extra):
+    return {
+        "id": str(uuid.uuid4()), "program_id": program_id, "feed_id": "90001", "generation": 1, "product_key": key,
+        "title": title, "brand": brand, "category": category, "price": price, "currency": "EUR", "in_stock": True,
+        "condition": "New", "tracking_url": f"https://www.awin1.com/pclick.php?p={key}", "specs": {},
+        "imported_at": NOW, "provider_updated_at": NOW - timedelta(hours=27), **extra,
+    }
+
+
+@asynccontextmanager
+async def _catalog(factory, *, updated_at=None, **program_values):
+    advertiser = str(900000 + random.randrange(99999))
+    values = {"enabled": True, "membership_status": "joined", **program_values}
+    async with factory() as s:
+        program = AffiliateProgram(
+            network="awin", advertiser_id=advertiser, name="Coolmod", domains=["x.example.com"],
+            feeds=[{"feed_id": "90001", "selected": True, "generation": 1}], **values,
+        )
+        s.add(program)
+        await s.flush()
+        rows = [
+            _row(program.id, "1", 'Samsung Galaxy S25 6.2" 12GB 256GB 5G Gris', "Samsung", "Smartphones", 1024.95),
+            _row(program.id, "2", 'Samsung Galaxy S25 6.2" 12GB 512GB 5G Gris', "Samsung", "Smartphones", 853.95),
+            _row(program.id, "3", 'Samsung Galaxy S25 6.2" 12GB 128GB', "Samsung", "Smartphones", 604.95, in_stock=False),
+            _row(program.id, "4", 'Samsung Galaxy S25 Ultra 6.9" 256GB', "Samsung", "Smartphones", 900),
+            _row(program.id, "5", "Nevox Samsung Galaxy S25 Con Tapa", "Nevox", "Fundas y Protectores de Pantalla", 12.95),
+            _row(program.id, "6", "Logitech M185 Inalámbrico", "Logitech", "Ratones", 12.5),
+            _row(program.id, "7", "Logitech M170", "Logitech", "Ratones", 9, tracking_url="https://malo.com/x"),
+            _row(program.id, "8", "Logitech G502 Hero", "Logitech", "Ratones", 40, condition="Refurbished"),
+        ]
+        if updated_at:
+            rows = [{**row, "provider_updated_at": updated_at} for row in rows]
+        await AffiliateRepository(s).insert_feed_rows(rows)
+        await s.commit()
+        program_id = program.id
+    try:
+        yield AwinCatalogSource(advertiser, factory)
+    finally:
+        async with factory() as s:
+            await s.execute(delete(AffiliateProgram).where(AffiliateProgram.id == program_id))
+            await s.commit()
+
+
+@pytest.mark.asyncio
+async def test_catalogo_por_precio_con_lo_agotado_al_final_y_sin_otros_modelos(factory):
+    async with _catalog(factory) as source:
+        result = await source.search("galaxy s25")
+    assert (result.status, result.name, result.updated_at) == ("ok", "Coolmod", NOW - timedelta(hours=27))
+    assert [(o.price, o.in_stock) for o in result.offers] == [
+        (Decimal("853.95"), True), (Decimal("1024.95"), True), (Decimal("604.95"), False),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("query", "titles"), [
+    ("galaxy s25 512gb", ['Samsung Galaxy S25 6.2" 12GB 512GB 5G Gris']),
+    ("raton logitech", ["Logitech M185 Inalámbrico", "Logitech G502 Hero"]),  # por categoría; sin el enlace ajeno
+    ("raton logtech", ["Logitech M185 Inalámbrico", "Logitech G502 Hero"]),  # errata
+    ("movil samsung s25 512gb", ['Samsung Galaxy S25 6.2" 12GB 512GB 5G Gris']),
+    ("movil samsung s25 ultra", ['Samsung Galaxy S25 Ultra 6.9" 256GB']),
+    ("playstation 5", []),
+])
+async def test_busquedas_en_el_catalogo(factory, query, titles):
+    async with _catalog(factory) as source:
+        result = await source.search(query)
+    assert [o.title for o in result.offers] == titles
+    assert result.status == ("ok" if titles else "empty")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("values", [
+    {"enabled": False}, {"membership_status": "suspended"}, {"updated_at": NOW - timedelta(days=4)},
+])
+async def test_un_catalogo_viejo_o_un_programa_sin_permiso_no_se_ensena(factory, values):
+    async with _catalog(factory, **values) as source:
+        assert (await source.search("galaxy s25")).status == "unavailable"
+
+
+# ── Limpieza y clics ────────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_la_limpieza_vacia_la_cache_y_solo_los_clics_antiguos(factory):
+    async with factory() as s:
+        repo = StoreSearchRepository(s)
+        await repo.save("x", [], NOW)
+        await repo.add_click("amazon", NOW.date())
+        await repo.add_click("amazon", NOW.date())
+        await repo.add_click("amazon", NOW.date() - timedelta(days=800))
+        await repo.delete_expired()
+        await s.commit()
+        assert (await s.execute(select(StoreSearchCache))).first() is None
+        assert (await s.execute(select(StoreSearchClick.clicks))).scalars().all() == [2]
+
+
+# ── HTTP ────────────────────────────────────────────────────────────────────
+
+def test_http_busqueda_y_clic(integration_client, monkeypatch):
+    from app.modules.store_search import factory as stores
+
+    class Fixed:
+        key, name = "amazon", "Amazon"
+
+        async def search(self, query):
+            from app.modules.store_search.domain.ports import StoreResult
+            return StoreResult("amazon", "Amazon", "ok", NOW, [_found()[1]])
+
+    class Broken(Fixed):
+        key, name = "awin-1", "Coolmod"
+
+        async def search(self, query):
+            raise RuntimeError("caída")
+
+    monkeypatch.setattr(stores, "amazon_source", Fixed)
+    monkeypatch.setattr(stores, "other_sources", lambda: [Broken()])
+    assert integration_client.get("/v1/store-search/status").json() == {"enabled": True}
+    assert integration_client.get("/v1/store-search", params={"query": "sony"}).status_code == 405
+    headers = {"CF-Connecting-IP": "192.0.2.77"}
+    body = integration_client.post("/v1/store-search", json={"query": "Sony WH-1000XM5"}, headers=headers).json()
+    assert body["stores"] == [{"key": "awin-1", "name": "Coolmod", "status": "unavailable", "updated_at": None}]
+    offer = body["amazon"]["offers"][0]
+    assert (offer["new_price"], offer["used_price"]) == ("227.00", "186.13")
+
+    click = {"store": "amazon", "url": offer["url"], "token": offer["click_token"]}
+    assert integration_client.post("/v1/store-search/click", json=click, headers=headers).status_code == 204
+    forged = {**click, "url": "https://malo.example.com"}
+    assert integration_client.post("/v1/store-search/click", json=forged, headers=headers).status_code == 400
+
+    codes = [
+        integration_client.post("/v1/store-search", json={"query": "sony"}, headers=headers).status_code for _ in range(6)
+    ]
+    assert codes == [200] * 5 + [429]
+    other = {"CF-Connecting-IP": "192.0.2.78"}
+    assert integration_client.post("/v1/store-search", json={"query": "a@b.com"}, headers=other).status_code == 400
+
+
+def test_http_apagado(integration_client):
+    from app.core.config import get_settings as dependency
+
+    app = integration_client.app
+    app.dependency_overrides[dependency] = lambda: dependency().model_copy(update={"store_search_enabled": False})
+    try:
+        headers = {"CF-Connecting-IP": "192.0.2.79"}
+        assert integration_client.get("/v1/store-search/status").json() == {"enabled": False}
+        assert integration_client.post("/v1/store-search", json={"query": "sony"}, headers=headers).status_code == 503
+    finally:
+        app.dependency_overrides.pop(dependency)
