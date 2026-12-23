@@ -7,6 +7,7 @@ import {
   storeSearchService,
   type AmazonOffer,
   type OtherOffer,
+  type OtherStore,
   type StoreSearchResult,
   type StoreStatus,
 } from "@/services/api/store-search";
@@ -189,6 +190,12 @@ function Results({ result: { amazon, stores, offers } }: { result: StoreSearchRe
             </ul>
           )}
           <div className="space-y-1">
+            {offers.length > 0 && (
+              <Notice>
+                Primero lo más parecido a tu búsqueda y, después, por precio, con el envío incluido
+                si la tienda lo indica.
+              </Notice>
+            )}
             {stores.map((store) => (
               <Notice key={store.key}>
                 {storeNotice(store.name, store.status, [...hoursOf(store.key)])}
@@ -212,8 +219,10 @@ const AMAZON_NOTICE: Record<Exclude<StoreStatus, "ok">, string> = {
   unavailable: "Amazon no responde en este momento. Vuelve a probar en unos minutos.",
 };
 
-function storeNotice(name: string, status: StoreStatus, hours: (string | null)[]): string {
+function storeNotice(name: string, status: OtherStore["status"], hours: (string | null)[]): string {
   if (status === "empty") return `No hemos encontrado este producto en ${name}.`;
+  if (status === "incomplete")
+    return `Hay muchos artículos parecidos en ${name} y no hemos podido revisarlos todos. Prueba con una búsqueda más concreta.`;
   if (status === "ok" && hours.length === 1 && hours[0])
     return `Precios de ${name} del ${when(hours[0])}. Pueden haber cambiado desde entonces.`;
   if (status === "ok") return `Los precios de ${name} pueden haber cambiado.`;
@@ -272,15 +281,29 @@ function OtherRow({ offer, showHour }: { offer: OtherOffer; showHour: boolean })
             <span className="text-muted-foreground">Precio del {when(offer.updated_at)}</span>
           )}
         </p>
+        {offer.unconfirmed && (
+          <p className="mt-1 text-xs font-bold text-amber-800 dark:text-amber-300">
+            Disponibilidad y envío por confirmar en la tienda
+          </p>
+        )}
       </div>
       <div className={PRICE_AND_LINK}>
-        <span className="text-lg font-bold whitespace-nowrap">
-          {formatPrice(Number(offer.price))}
-        </span>
+        <div>
+          <p className="text-lg font-bold whitespace-nowrap">{formatPrice(Number(offer.price))}</p>
+          {!(offer.unconfirmed && offer.shipping == null) && (
+            <p className="text-xs text-muted-foreground">{shippingText(offer.shipping)}</p>
+          )}
+        </div>
         <StoreLink store={offer.store} name={offer.store_name} offer={offer} />
       </div>
     </li>
   );
+}
+
+function shippingText(shipping: string | null | undefined): string {
+  if (shipping == null) return "Envío no indicado";
+  const cost = Number(shipping);
+  return cost > 0 ? `+ ${formatPrice(cost)} de envío aparte` : "Envío gratis";
 }
 
 function Price({ label, value, strong }: { label: string; value: string; strong: boolean }) {

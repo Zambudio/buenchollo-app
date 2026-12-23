@@ -16,6 +16,7 @@ from app.modules.affiliates.infrastructure.awin_client import (
     AwinClient,
     AwinLinkUnavailable,
     iter_feed_rows,
+    map_feed_row,
     parse_feed_list,
 )
 from app.modules.affiliates.infrastructure.http import (
@@ -337,3 +338,47 @@ def test_feed_unknown_schema_is_error_not_empty_catalog(tmp_path):
     path.write_text("id,title,price\n1,Product,100\n", encoding="utf-8")
     with pytest.raises(NetworkError):
         list(iter_feed_rows(path, 10000, 10))
+
+
+def _feed_row(**extra) -> dict:
+    return map_feed_row({"aw_product_id": "1", "product_name": "Samsung Galaxy S26 - Negro, Negro", **extra})
+
+
+@pytest.mark.parametrize(("extra", "title"), [
+    ({"delivery_weight": "256 GB"}, "Samsung Galaxy S26 - Negro, Negro (256 GB)"),
+    ({"delivery_weight": "1 TB"}, "Samsung Galaxy S26 - Negro, Negro (1 TB)"),
+    ({"delivery_weight": "0.5000"}, "Samsung Galaxy S26 - Negro, Negro"),  # el peso de verdad, en Coolmod
+    ({"delivery_weight": "8 GB", "product_name": "Samsung 870 QVO 8TB"}, "Samsung 870 QVO 8TB"),
+])
+def test_la_capacidad_que_samsung_da_aparte_va_en_el_titulo(extra, title):
+    assert _feed_row(**extra)["title"] == title
+
+
+@pytest.mark.parametrize(("path", "category"), [
+    ("Home > Mobile > Smartphones > Galaxy S26 Ultra", "Home > Mobile > Smartphones > Galaxy S26 Ultra"),
+    ("267", "Watches"),  # Xiaomi: un número interno
+    ("", "Watches"),
+])
+def test_la_categoria_es_la_ruta_de_la_tienda_si_son_palabras(path, category):
+    row = _feed_row(
+        merchant_category="Watches", merchant_product_category_path=path,
+        merchant_deep_link="https://www.samsung.com/es/watches/galaxy-watch/galaxy-watch8/buy/",
+    )
+    assert row["category"] == category
+
+
+@pytest.mark.parametrize(("path", "category"), [
+    ("smartphones/galaxy-s25/galaxy-s25-ultra", None),
+    ("computers/all-computers", None),
+    ("watches/galaxy-watch/galaxy-watch8-44mm", "Jewellery & Watches > Watches"),
+])
+def test_un_movil_sin_ruta_no_se_guarda_como_reloj(path, category):
+    row = _feed_row(
+        merchant_category="Jewellery & Watches > Watches", merchant_deep_link=f"https://www.samsung.com/es/{path}/buy/"
+    )
+    assert row["category"] == category
+
+
+def test_la_capacidad_cabe_aunque_el_nombre_sea_larguisimo():
+    title = _feed_row(product_name="Galaxy " * 60, delivery_weight="256 GB")["title"]
+    assert len(title) <= 300 and title.endswith(" (256 GB)")

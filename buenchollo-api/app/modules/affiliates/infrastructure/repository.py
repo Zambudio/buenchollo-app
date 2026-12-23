@@ -123,7 +123,10 @@ class AffiliateRepository:
             return []
         p = AffiliateFeedProduct
         result = await self.session.execute(
-            select(p.title, p.brand, p.category, p.price, p.in_stock, p.condition, p.tracking_url, p.provider_updated_at)
+            select(
+                p.title, p.brand, p.category, p.price, p.delivery_cost, p.in_stock, p.condition, p.tracking_url,
+                p.merchant_url, p.provider_updated_at,
+            )
             .where(
                 base,
                 p.search_text.op("~")(all_(array(patterns))),

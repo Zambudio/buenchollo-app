@@ -224,13 +224,14 @@ class ImportOfferUseCase:
                     words = slug_keywords(url)
                     candidates = rank_candidates(await self.repo.feed_candidates(program, words), words, lambda r: r.title)
 
+        compare_only = not program.supports_import and bool(active_generations(program))
         link_dest = row.merchant_url if row and row.merchant_url else dest
         link = await self._awin_link(program, link_dest, row, warnings)
 
         if row is None:
             result = ImportResult(
                 status or ST_LINK_ONLY,
-                _no_product_message(status, link),
+                _no_product_message(status, link, compare_only=compare_only),
                 stage="link_generated" if link.get("affiliate_url") else "none",
                 program=summary,
                 link=link,
@@ -502,13 +503,15 @@ class ImportOfferUseCase:
         )
 
 
-def _no_product_message(status: str | None, link: dict) -> str:
+def _no_product_message(status: str | None, link: dict, *, compare_only: bool = False) -> str:
     base = {
         ST_CATALOG_UNAVAILABLE: "Catálogo no disponible para este programa (sin feeds seleccionados o sin sincronizar).",
         ST_NO_MATCH: "Sin coincidencia exacta en el catálogo. Elige un candidato o indica EAN/SKU.",
         ST_AMBIGUOUS: "Varias variantes coinciden: elige la correcta (no se selecciona automáticamente).",
         None: "Solo se ha pedido el enlace.",
     }.get(status, "Sin ficha de producto.")
+    if status == ST_CATALOG_UNAVAILABLE and compare_only:
+        base = "El catálogo de esta tienda solo se usa para comparar. Rellena los datos a mano."
     if link.get("affiliate_url"):
         return base + " Enlace generado."
     if link.get("message"):

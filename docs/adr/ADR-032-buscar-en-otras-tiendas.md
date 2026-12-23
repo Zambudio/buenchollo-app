@@ -25,8 +25,17 @@ Opción 3, en el módulo `store_search`, con un puerto por tienda (`StoreSource`
   en otra lista por precio, con la hora real de cada artículo.
 - **Coincidencia prudente:** las reglas del ADR-030 más versiones (Ti, Pro, Ultra…), accesorios, fundas y equipos que contienen la pieza.
   Ante la duda, el artículo no sale. La consola va antes que sus juegos y mandos, que por precio la taparían.
+- **El producto, antes que sus recambios:** en las búsquedas genéricas («lavadora», «macbook air») va primero lo que empieza por lo buscado, o
+  por la marca si está en esa categoría (`is_main_product`). No se quita nada, solo cambia el orden. No se aplica con números («rtx 5070») ni
+  a quien busca un accesorio («funda ipad»). En un marketplace (`restrictions.marketplace`) la categoría la elige cada vendedor y sola no basta.
+  Si solo se busca una marca, va delante lo suyo, por precio. «TV», «Smart TV» y «Televisor» cuentan como la misma palabra.
+- **Sin terminar de mirar no se niega:** si se agotan las lecturas sin encontrar nada, la tienda responde `incomplete` y la pantalla dice que no
+  se han podido revisar todos los artículos parecidos, no que no lo tiene.
+- **Tiendas por confirmar:** las de `STORE_SEARCH_UNCONFIRMED_ADVERTISERS` llevan en cada artículo «Disponibilidad y envío por confirmar en la
+  tienda», nunca «Disponible». Por defecto, solo Carrefour: su catálogo siempre dice que hay y no indica el envío.
 - **Estado del producto:** Amazon da por nuevos muchos reacondicionados (`condition.value = New`) y solo lo dice el título. Se detecta ahí y se
   enseña como «Reacondicionado». Al unir colores se conservan el nuevo y el usado más baratos.
+- **Envío:** si el catálogo dice que se paga aparte, se enseña y cuenta para ordenar. «Gratis» solo si pone 0; si no pone nada, «Envío no indicado».
 - **«No lo tenemos»** solo se dice sin filtros y si nuestra búsqueda ha respondido bien.
 - **Estado en PostgreSQL**, porque la API tiene 2 procesos y el scheduler es otro: turno común de llamadas, tope diario y caché.
 - **Clics:** el servidor firma cada enlace que genera y solo cuenta los suyos. No redirige, así que no hay redirección abierta.
@@ -41,7 +50,8 @@ Opción 3, en el módulo `store_search`, con un puerto por tienda (`StoreSource`
 | Tras un 429 | De 10 a 120 min sin buscar | También se para mientras espera la publicación automática |
 | Por IP | 6 al minuto y 40 al día | Por proceso de la API, como el resto de límites |
 | Caché de Amazon | 1 h; se vacía cada noche | Lo que su licencia permite para precios. Se guarda el enlace a la foto, nunca la foto |
-| Consultas al catálogo | 2 a la vez por proceso | La web comparte pocas conexiones; las demás esperan |
+| Consultas a los catálogos | 2 a la vez por proceso, entre todos | La web comparte pocas conexiones; las demás esperan |
+| Lecturas por búsqueda y catálogo | 10 de 200 artículos (otras 10 para la consola o el producto; el doble si se corrige una errata) | Miles de artículos que no valen no ocupan la base de datos |
 | Catálogo de Awin | 72 h | Más viejo, la tienda sale como no disponible |
 | Clics | Por tienda y día, 25 meses | Sin IP, cuenta ni producto |
 
@@ -57,7 +67,10 @@ Opción 3, en el módulo `store_search`, con un puerto por tienda (`StoreSource`
 - Los precios de Coolmod tienen entre 1 y 2 días: la pantalla lo dice. Consultar en directo exigiría otra vía.
 - Solo salen tiendas de Awin incluidas en `STORE_SEARCH_AWIN_ADVERTISERS`, tras comprobar que su programa admite comparadores.
 - El navegador carga las fotos desde los servidores de Amazon, sin enviar la página de origen. La política de privacidad lo explica.
-- El catálogo se lee de 200 en 200 filas hasta reunir 12 artículos válidos: lo más barato suelen ser fundas. Límites conocidos, en TD-99.
+- El catálogo se lee de 200 en 200 filas hasta reunir 12 artículos válidos o llegar al tope: lo más barato suelen ser fundas. Límites conocidos, en TD-99.
+- Un programa con `supports_import=false` guarda solo lo necesario para comparar. Carrefour ocupa así 117 MB fijos en vez de 204.
+- Cada catálogo se mide antes de activarlo (runbook, § 9 bis). Al importar, la capacidad que Samsung da aparte pasa al título, y la
+  categoría es la ruta de la propia tienda. No salen los artículos cuyo enlace lleva a la portada (seguros y lotes retirados).
 - La migración calcula `affiliate_feed_products.search_text` y bloquea esa tabla 1-2 s con 13.600 filas. El código anterior funciona con el
   esquema nuevo.
 

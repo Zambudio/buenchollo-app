@@ -20,16 +20,21 @@ export interface OtherOffer {
   url: string;
   click_token: string;
   price: string;
+  /** Se suma al precio: "0" si es gratis, null si la tienda no lo dice. */
+  shipping: string | null;
   /** null: la tienda no informa de si le queda. */
   in_stock: boolean | null;
   refurbished: boolean;
+  /** Hay que avisar de que la disponibilidad y el envío se confirman en la tienda. */
+  unconfirmed?: boolean;
   updated_at: string | null;
 }
 
 export interface OtherStore {
   key: string;
   name: string;
-  status: StoreStatus;
+  /** incomplete: nada que enseñar, pero sin haber podido mirar todo su catálogo. */
+  status: StoreStatus | "incomplete";
   updated_at: string | null;
 }
 
