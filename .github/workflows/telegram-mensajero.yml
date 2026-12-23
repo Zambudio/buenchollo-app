@@ -48,21 +48,40 @@ jobs:
       - name: Ruff
         run: ruff check .
 
-      - name: Activar el historial del portapapeles
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          reg add HKLM\SOFTWARE\Policies\Microsoft\Windows\System /v AllowClipboardHistory /t REG_DWORD /d 1 /f
-          reg add HKCU\Software\Microsoft\Clipboard /v EnableClipboardHistory /t REG_DWORD /d 1 /f
-          Get-Service cbdhsvc* | Format-Table Name, Status, StartType -AutoSize | Out-String
-          Get-Service cbdhsvc_* | Restart-Service -Force -ErrorAction Continue
-          Start-Sleep 3
-          Get-Service cbdhsvc* | Format-Table Name, Status, StartType -AutoSize | Out-String
-          $c = [Windows.ApplicationModel.DataTransfer.Clipboard, Windows.ApplicationModel.DataTransfer, ContentType=WindowsRuntime]
-          "Historial activo: $($c::IsHistoryEnabled())"
-
       - name: Tests (cliente simulado, sin red)
         run: pytest -q
 
       - name: pip-audit
         run: pip-audit -r requirements.txt -r requirements-build.txt --strict
+
+  clipboard:
+    name: Portapapeles (Windows 11)
+    # Windows Server no tiene historial del portapapeles.
+    runs-on: windows-11-arm
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: powershell
+        working-directory: telegram-mensajero
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.11"
+
+      - name: Activar el historial
+        run: |
+          reg add HKCU\Software\Microsoft\Clipboard /v EnableClipboardHistory /t REG_DWORD /d 1 /f
+          Get-Service cbdhsvc_* | Restart-Service -Force
+          Start-Sleep 3
+          $c = [Windows.ApplicationModel.DataTransfer.Clipboard, Windows.ApplicationModel.DataTransfer, ContentType=WindowsRuntime]
+          "Historial activo: $($c::IsHistoryEnabled())"
+
+      - name: Borra solo lo copiado
+        env:
+          MENSAJERO_PORTAPAPELES: "1"
+        run: |
+          pip install -r requirements-dev.txt
+          pytest -q tests/test_acceso.py -k clipboard

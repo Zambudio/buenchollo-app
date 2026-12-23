@@ -185,7 +185,7 @@ def history():
 
 
 @windows
-@pytest.mark.skipif("CI" not in os.environ, reason="usa el portapapeles real")
+@pytest.mark.skipif("MENSAJERO_PORTAPAPELES" not in os.environ, reason="usa el portapapeles real")
 def test_real_clipboard_forgets_only_what_was_copied():
     from mensajero.keys import WindowsClipboard
 
