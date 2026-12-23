@@ -85,8 +85,8 @@ reconstruye nada y es lo más parecido al gesto manual.
 - Lo automático (188, 200), lo programado a mano y el panel ya comparten el mismo envío. El mensajero se pone ahí y **solo actúa si el
   destino es el canal principal**; Admin y las pruebas siguen saliendo por el bot.
 - **Cambio de método: el servicio escribe el post directamente en el canal; no lo reenvía desde el chat de admin.** La prueba dio por buenos
-  los dos. Reenviar obligaría a publicar antes cada chollo automático en el chat de admin, que hoy leen los suscriptores (`PROJECT_STATUS.md`):
-  lo verían dos veces. Además, así el servicio **no lee ningún chat**, y el envío es una sola operación en vez de dos.
+  los dos. Reenviar obligaría a publicar antes cada chollo automático en Admin y a dar permiso de lectura. Así el servicio **no lee ese chat** y es
+  una operación en vez de dos.
 - El `message_id` es el del canal, lo publique quien lo publique: registro, enlaces y las demás redes no cambian. El dueño edita y borra desde
   Telegram como siempre. La API no edita ni borra mensajes. Si algún día lo hace el bot, al editar se perderían los iconos.
 - El envío rápido en MarkdownV2 (`send_deal`) sigue por el bot: la web ya no lo usa.
@@ -99,7 +99,7 @@ reconstruye nada y es lo más parecido al gesto manual.
   identificador sea el que pide la API. Cada petición a Telegram pasa por una lista cerrada; el único destino de escritura es ese canal.
 - Un envío cada 15 s como mucho y 100 al día (lo automático no pasa de 64). Tras un `FloodWait` no se pide nada hasta que vence; si
   Telegram limita la cuenta, 24 h de pausa. Mientras tanto publica el bot.
-- Aviso al dueño **solo si se cae la sesión**, una vez, por el chat privado del bot. Lo demás queda en el registro.
+- Aviso al dueño si se cae la sesión, una vez, y si alguna publicación no salió o no se sabe, en un solo mensaje. Por el chat privado del bot.
 - Interruptor: parar el contenedor surte efecto en el siguiente post. `TELEGRAM_RELAY_ENABLED=false` lo apaga del todo.
 
 **5. La sesión**
@@ -137,16 +137,28 @@ Un error de red, un tiempo agotado o un servicio caído después de llamar no so
 
 - Cada paso es un `UPDATE … WHERE estado = <anterior>` confirmado **antes** de la acción externa. Quien no cambia ninguna fila no publica.
 - Un encargo en curso de hace más de 10 minutos es de un proceso que cayó: pasa a `dudoso`. No se reanuda.
-- `dudoso` se da por publicado, como ya hacía el bot: el panel avisa de que se compruebe y nada lo repite solo.
+- `dudoso` no lo repite nunca la API ni el bot. Queda apuntado en `telegram_doubts` hasta que se resuelve: apartado siguiente.
 
 ### Estados en el servicio
 
-SQLite con `clave` única: `reservado` → `enviado` | `rechazado` | `dudoso`; y `anulado`, final desde el principio.
+SQLite con `clave` única: `preparando` → `reservado` → `enviado` | `rechazado` | `dudoso`; `dudoso` → `enviado` | `perdido`; y `anulado`.
 
-- **Reservar** es una sola transacción (`BEGIN IMMEDIATE`): solo envía quien acaba de crear la reserva, y no se crea si ha caducado.
-- **Anular** (`POST /relays/{clave}/cancel`): si la clave no existe, la crea como `anulado`; si existe, devuelve su estado. Una petición
+- **Aceptar** guarda el post como `preparando` antes de esperar turno. **Reservar** es una sola sentencia: solo envía quien la cambia, y no si ha caducado.
+- **Anular** (`POST /relays/{clave}/cancel`): si la clave no existe o se está preparando, queda `anulado`; si no, devuelve su estado. Una petición
   retrasada encuentra `anulado` y no envía.
-- Al arrancar, lo que siga en `reservado` pasa a `dudoso`. Las claves no se borran.
+- Al arrancar, `preparando` pasa a `rechazado` (es seguro que no se envió) y `reservado` a `dudoso`. Las claves no se borran; el post, en cuanto se resuelve.
+
+### Resolver una duda
+
+1. El servicio espera 20 s, se vuelve a conectar y lee los últimos 50 mensajes del canal principal. La lista cerrada solo permite esa lectura.
+2. Busca el mismo texto, publicado desde que llegó el encargo y que no sea de otro encargo conocido. Si está: `enviado`.
+3. Si no está y no han pasado 5 minutos, apunta que lo repite y lo publica otra vez con el **mismo `random_id`**: si el primero hubiera llegado,
+   Telegram rechaza el segundo. Solo una vez.
+4. Si sigue sin estar, si es tarde o si Telegram lo rechaza: `perdido`. Si no puede leer el canal en 15 minutos: `dudoso` para siempre.
+
+La API lo pregunta cada 5 minutos (`GET /relays/{clave}`) y marca la publicación como confirmada, «no salió» o «sin confirmar». Las dos últimas se ven
+en el panel y van juntas en un aviso. Lo que envió el bot no se puede mirar (la Bot API no lee el canal): va directo a «sin confirmar». También se
+apuntan los envíos del panel y las programaciones que quedaron a medias al caer un proceso.
 
 ### Anular antes de usar el bot
 
@@ -175,10 +187,11 @@ Desde `llamando`, la API pide la anulación durante 10 s y decide solo con la re
 | Servicio parado o no listo, foto que no se puede descargar | Bot, sin animación |
 | Telegram lo rechaza (4xx), sesión revocada, cuenta limitada, `FloodWait`, sin Premium, firmas activadas, tope diario, petición caducada | `rechazado`: bot |
 | Corte al conectar o al subir la foto | Aún no se ha enviado nada: `rechazado`, bot |
-| Corte, tiempo agotado o 5xx **al enviar** | `dudoso` |
+| Corte, tiempo agotado o 5xx **al enviar** | `dudoso`: el servicio lo busca en el canal y, si falta, lo publica una vez |
 | La API no recibe respuesta | Anular; sin respuesta clara, `dudoso` |
 | El servicio envió, cayó antes de responder y volvió | `enviado` o `dudoso`; nunca bot |
-| Cae la API a mitad | `dudoso`; la programación se cierra sin reenviar, como ya hacía |
+| Cae la API a mitad | `dudoso` y se resuelve igual; la programación se cierra sin reenviar, como ya hacía |
+| La programación choca con el mismo chollo recién publicado | Se cierra como publicada, sin error ni repetirlo |
 | Llega sin iconos | Se da por publicado y queda en el registro |
 
 ### Riesgos que acepta el dueño

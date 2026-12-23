@@ -34,6 +34,19 @@ def test_publishes_photo_text_and_icons_in_the_main_channel():
     ]
 
 
+def test_does_not_depend_on_which_icons_or_words_the_template_uses():
+    telegram = FakeAccount()
+    text = "🆕 Rótulo nuevo: 10 €\n🔗 Ver oferta"
+    icons = [
+        {"type": "custom_emoji", "offset": start, "length": 2, "custom_emoji_id": str(number)}
+        for start, number in ((0, 1), (text.index("🔗") + 1, 9_223_372_036_854_775_000))
+    ]
+    link = {"type": "text_link", "offset": 26, "length": 10, "url": "https://example.com/x"}
+    assert run(ready(telegram).publish(text, to_entities([*icons, link]), None, 1)) == (900, True)
+    sent = telegram.writes[0]
+    assert sent.message == text and [e.document_id for e in sent.entities[:2]] == [1, 9_223_372_036_854_775_000]
+
+
 def test_notices_when_telegram_drops_the_icons():
     telegram = FakeAccount()
     telegram.change[messages.SendMessageRequest] = {"entities": []}
@@ -83,7 +96,11 @@ def test_everything_else_is_forbidden():
         messages.SendMessageRequest(types.InputPeerSelf(), "x"),
         messages.SendMediaRequest(admin, types.InputMediaUploadedPhoto(None), "x"),
         messages.SendMediaRequest(main, types.InputMediaPhoto(None), "x"),
-        messages.GetHistoryRequest(main, 0, None, 0, 1, 0, 0, 0),
+        messages.GetHistoryRequest(admin, 0, None, 0, 50, 0, 0, 0),
+        messages.GetHistoryRequest(types.InputPeerSelf(), 0, None, 0, 50, 0, 0, 0),
+        messages.GetHistoryRequest(main, 0, None, 0, 51, 0, 0, 0),
+        messages.GetHistoryRequest(main, 9, None, 0, 50, 0, 0, 0),
+        messages.SearchRequest(main, "", types.InputMessagesFilterEmpty(), None, None, 0, 0, 50, 0, 0, 0),
         messages.GetDialogsRequest(None, 0, types.InputPeerEmpty(), 1, 0),
         messages.ForwardMessagesRequest(main, [1], main),
         channels.DeleteMessagesRequest(types.InputChannel(MAIN_ID, 1), [1]),

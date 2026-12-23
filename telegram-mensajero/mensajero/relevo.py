@@ -1,10 +1,13 @@
 """El encargo de publicar un post: una vez como mucho, con ritmo y sin insistir.
 
 Cada respuesta es un estado del registro. «rechazado» y «anulado» garantizan que no
-se ha enviado ni se enviará; ante cualquier duda, «dudoso»."""
+se ha enviado ni se enviará. Un «dudoso» se resuelve releyendo el canal: si está, es
+«enviado»; si no está, se publica una vez más y nunca otra."""
 
 import asyncio
+import base64
 import contextlib
+import json
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -15,9 +18,11 @@ from telethon import errors
 
 from mensajero import network
 from mensajero.canal import MainChannel, NotReady, new_random_id, to_entities
-from mensajero.gateway import AccountLimited, Forbidden, Rejected, SessionLost, UnknownDelivery, WaitRequired
+from mensajero.gateway import (
+    AccountLimited, AlreadyReceived, Forbidden, Rejected, SessionLost, UnknownDelivery, WaitRequired,
+)
 from mensajero.network import limited
-from mensajero.registro import DOUBTFUL, REJECTED, SENT, Entry, Ledger
+from mensajero.registro import DOUBTFUL, LOST, PREPARING, REJECTED, SENT, Doubt, Entry, Ledger
 from mensajero.session import close_client
 from mensajero.terminal import UserError
 
@@ -28,6 +33,12 @@ MAX_PER_DAY = 100
 LIMITED_PAUSE_SECONDS = 24 * 3600
 CHECK_SECONDS = 600
 RETRY_SECONDS = 60
+# Lo que se deja a Telegram para terminar de publicar antes de dar por cierto que no está.
+SETTLE_SECONDS = 20
+CLOCK_MARGIN_SECONDS = 60
+# Pasado este tiempo un chollo que no salió ya no se repite: puede haber cambiado.
+REPEAT_SECONDS = 5 * 60
+GIVE_UP_SECONDS = 15 * 60
 
 PAUSE, OWNER, DOWN = "pausa_hasta", "titular", "sesion_caida"
 PENDING, NOTIFIED = "sin_avisar", "avisada"
@@ -41,6 +52,11 @@ class Order:
     entities: list[dict]
     photo: bytes | None
     expires: float
+
+    def pack(self) -> bytes:
+        """Lo necesario para repetirlo, también tras un reinicio."""
+        photo = base64.b64encode(self.photo).decode() if self.photo else None
+        return json.dumps({"text": self.text, "entities": self.entities, "photo": photo}).encode()
 
 
 class Relay:
@@ -60,20 +76,21 @@ class Relay:
     # ── Publicar ──────────────────────────────────────────────────────────────
 
     async def send(self, order: Order) -> Entry:
+        # Antes de esperar turno: así un reinicio sabe que no llegó a enviarse.
+        created = self.ledger.accept(order.key, order.pack())
         async with self._lock:
-            known = self.ledger.get(order.key)
-            if known:
-                return known
-            try:
-                await self._deliver(order)
-            except Exception as exc:
-                # Si ya estaba reservado, `reject` no cambia nada y sigue contando como enviado.
-                reason = self._note(exc)
-                self.ledger.reject(order.key, reason)
-                self.ledger.finish(order.key, DOUBTFUL, reason=reason)
+            if created and self.ledger.get(order.key).state == PREPARING:
+                try:
+                    await self._deliver(order)
+                except Exception as exc:
+                    # Solo cuenta uno de los dos: rechazado si no se había reservado; si no, dudoso.
+                    reason = self._note(exc)
+                    self.ledger.reject(order.key, reason)
+                    self.ledger.finish(order.key, DOUBTFUL, reason=reason)
+                await self._resolve_doubts(only=order.key)
             entry = self.ledger.get(order.key)
-            logger.info("Encargo %s (%s)", entry.state, entry.reason or "sin incidencias")
-            return entry
+        logger.info("Encargo %s (%s)", entry.state, entry.reason or "sin incidencias")
+        return entry
 
     async def _deliver(self, order: Order) -> None:
         self._check_limits()
@@ -102,13 +119,66 @@ class Relay:
             if not icons_kept:
                 logger.warning("El mensaje ha salido sin todos los iconos animados")
 
+    # ── Resolver dudas ────────────────────────────────────────────────────────
+
+    async def _resolve_doubts(self, only: str | None = None) -> None:
+        """Con el turno cogido. Lo que no se pueda mirar ahora queda para la siguiente vuelta."""
+        for doubt in self.ledger.doubts():
+            if only not in (None, doubt.key):
+                continue
+            try:
+                await self._resolve(doubt)
+            except Exception as exc:
+                self._note(exc)
+                if self._now() - doubt.created > GIVE_UP_SECONDS:
+                    self.ledger.give_up(doubt.key)
+            entry = self.ledger.get(doubt.key)
+            logger.warning("Envío dudoso: %s", entry.state if entry.final else "sin resolver todavía")
+
+    async def _resolve(self, doubt: Doubt) -> None:
+        self._check_pause()
+        await self._sleep(max(0.0, doubt.tried + SETTLE_SECONDS - self._now()))
+        door = await self._ready()
+        post = json.loads(doubt.post)
+
+        async def find() -> int | None:
+            return await door.find(post["text"], doubt.created - CLOCK_MARGIN_SECONDS, self.ledger.message_ids())
+
+        message_id = await find()
+        if message_id is not None:
+            self.ledger.settle(doubt.key, SENT, message_id=message_id)
+            return
+        if doubt.repeated or self._now() - doubt.created > REPEAT_SECONDS:
+            self.ledger.settle(doubt.key, LOST, reason="no está en el canal")
+            return
+        entities = to_entities(post["entities"])
+        photo = await door.upload(base64.b64decode(post["photo"])) if post["photo"] else None
+        self.ledger.repeat(doubt.key)
+        try:
+            # El mismo `random_id`: si el primero hubiera llegado, Telegram rechaza este.
+            message_id, _ = await door.publish(post["text"], entities, photo, doubt.random_id)
+        except AlreadyReceived:
+            # Salió seguro; saber cuál es ya solo sirve para el registro.
+            with contextlib.suppress(Exception):
+                message_id = await find()
+        except (Rejected, WaitRequired, AccountLimited) as exc:
+            self.ledger.settle(doubt.key, LOST, reason=self._note(exc))
+            return
+        except UnknownDelivery:
+            await self._disconnect()
+            return
+        self.ledger.settle(doubt.key, SENT, message_id=message_id)
+
     def cancel(self, key: str) -> Entry:
         """Sin esperar turno: si se está preparando, gana quien antes llegue al registro."""
         return self.ledger.cancel(key)
 
-    def _check_limits(self) -> None:
+    def _check_pause(self) -> None:
         if self._now() < float(self.ledger.setting(PAUSE) or 0):
             raise NotReady("en pausa por orden de Telegram")
+
+    def _check_limits(self) -> None:
+        self._check_pause()
         if self.ledger.sent_today() >= MAX_PER_DAY:
             raise NotReady("tope diario")
 
@@ -187,6 +257,9 @@ class Relay:
                 with contextlib.suppress(Exception):
                     await self.check()
                 checked = self._now()
+            async with self._lock:
+                with contextlib.suppress(Exception):
+                    await self._resolve_doubts()
             await self._sleep(RETRY_SECONDS)
 
     def health(self) -> dict[str, Any]:

@@ -56,9 +56,8 @@ margen. El worker de programaciones publica de uno en uno y no se queda atascado
 Cada post que **debía** llevar tarjeta (había rebaja) y sale con la foto original deja un
 único `warning` en el log («Post publicado con la foto original en vez de la tarjeta: …»)
 con el motivo; los pasos intermedios (reintentos, cada descarga fallida, foto rechazada o
-demasiado grande) van como `info`. No se avisa por Telegram: el canal Admin es el canal
-público de chollos (allí salen las publicaciones programadas), así que un aviso técnico lo
-verían los suscriptores. Se probó y se retiró en el mismo PR #173.
+demasiado grande) van como `info`. No se avisa por Telegram:
+se probó y se retiró en el mismo PR #173.
 
 ### Diagnóstico: un chollo salió con el formato antiguo
 

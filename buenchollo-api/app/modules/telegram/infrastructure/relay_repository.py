@@ -15,6 +15,7 @@ from app.modules.telegram.domain.models import (
 
 # Ningún envío dura tanto: un encargo en curso más antiguo es de un proceso que cayó.
 ABANDONED_AFTER = timedelta(minutes=10)
+ABANDONED = "el proceso cayó a mitad"
 REPEAT_WINDOW = timedelta(minutes=10)
 MAX_ATTEMPTS = 20
 
@@ -77,7 +78,7 @@ class TelegramRelayRepository:
     async def _abandon(session: AsyncSession, relay: TelegramRelay) -> None:
         # Sin tocar `updated_at`: cuenta desde que se quedó a medias.
         await TelegramRelayRepository._set(
-            session, relay.key, (relay.state,), state=RELAY_DOUBTFUL, reason="el proceso cayó a mitad"
+            session, relay.key, (relay.state,), state=RELAY_DOUBTFUL, reason=ABANDONED
         )
         await session.refresh(relay)
 
@@ -93,8 +94,9 @@ class TelegramRelayRepository:
         self, key: str, before: Iterable[str], after: str, *, message_id: int | None = None, reason: str | None = None,
     ) -> bool:
         """False si ya no estaba en `before`: entonces no se puede actuar."""
+        values = {"service_base": None} if after == RELAY_BOT else {}
         async with self._open_session() as session:
             return await self._set(
                 session, key, before, state=after, message_id=message_id, reason=(reason or "")[:200] or None,
-                updated_at=_now(),
+                updated_at=_now(), **values,
             )

@@ -9,7 +9,9 @@
 - **Qué hace**: el servicio `buenchollo-mensajero` publica en el canal principal lo automático, lo programado y lo del panel. Si no puede, publica
   el bot sin animación, y nunca los dos ([ADR-031](docs/adr/ADR-031-mensajero-telegram.md)).
 - **Panel**: publicar en el principal algo que salió hace menos de 10 minutos pide confirmación. Solo con el interruptor encendido.
-- **Instalar**: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md). Migración `20261223120000` (tabla nueva). `TELEGRAM_RELAY_ENABLED`, apagado por defecto.
+- **Instalar**: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md). Migración `20261223120000` (dos tablas nuevas). `TELEGRAM_RELAY_ENABLED`, apagado por defecto.
+- **Envíos dudosos**: el mensajero los busca en el canal y, si faltan, los publica una vez. Lo que no salió o no se sabe se marca en el panel y va en un
+  solo aviso privado, también lo automático. Una programación que choca con el mismo chollo recién publicado ya no queda en error.
 - **Pendiente**: revisión, comprobación previa con un chollo real con foto en el canal de prueba, e instalación.
 
 ## 2026-12-23 · Publicación automática: la prueba elige como en marcha y sin casi iguales (PR #200, desplegada el 2026-12-23)
@@ -159,7 +161,7 @@
   - **Logs `json-file`** con rotación (3 × 10 MB) en todos los servicios del compose. Se leen con `docker logs`; el visor de Container Manager ya no los muestra.
   - **Cola de logs no bloqueante** (`core/logging.py`), también para uvicorn: si la salida se bloquea se pierden líneas (antes las INFO/DEBUG), pero no se para nada. Al recuperarse, un `warning` dice cuántas se descartaron. `apscheduler` pasa a `WARNING`.
   - **`command_timeout` de 120 s** en asyncpg, para la API y los jobs.
-  - **Vigilante de programaciones atrasadas** (`overdue_watchdog.py`): corre en la API, no en el scheduler. Cada 5 min busca programaciones con más de 15 min de retraso y avisa una vez por cada una al chat privado `TELEGRAM_OPS_CHAT_ID`, nunca al canal Admin, que en producción es el público. Sin chat válido, el aviso queda como `warning` en el log de la API.
+  - **Vigilante de programaciones atrasadas** (`overdue_watchdog.py`): corre en la API, no en el scheduler. Cada 5 min busca programaciones con más de 15 min de retraso y avisa una vez por cada una al chat privado `TELEGRAM_OPS_CHAT_ID`, nunca al grupo de administración. Sin chat válido, el aviso queda como `warning` en el log de la API.
 - **Migración `20261210120000`**: columna `scheduled_deals.overdue_notified_at`, para que los dos workers de uvicorn no avisen dos veces.
 - **Desplegado** (squash `2255e70` en `main`, CI completo en verde; comprobado en solo lectura el 2026-12-13):
   - Contenedores recreados el 2026-12-10 a las 19:04 UTC. Los seis (`api`, `scheduler`, `db-backup`, `rembg`, `whatsapp` y `cloudflared`) usan `json-file` con 3 × 10 MB.
@@ -189,7 +191,7 @@
   - `deal_photo` reintenta hasta 2 veces el envío de la tarjeta y la descarga de la foto, con plazos totales reales: 30 s el envío y 15 s la descarga. Cada petición ajusta su timeout al tiempo que quede, con 5 s como mucho para conectar. El worker de programaciones es secuencial y no se atasca.
   - Cada salida con la foto original deja un único `warning` («Post publicado con la foto original en vez de la tarjeta: <motivo>»); los pasos intermedios van como `info`.
 - **Decisiones**:
-  - Se probó un aviso al canal Admin al salir con la foto original y se **retiró**: en producción el canal Admin es el canal público de chollos (283 de las 287 publicaciones desde el 24-nov salen allí), así que el aviso lo verían los suscriptores. Queda solo el `warning` del log.
+  - Se probó un aviso al canal Admin al salir con la foto original y se **retiró**: se tomó el canal Admin por el canal público (283 de las 287 publicaciones desde el 24-nov salen allí). Corregido el 2026-12-23: es un grupo privado de administración. Queda solo el `warning` del log.
   - `RESET_IS_RETRYABLE` se queda en **True** (decisión de Pedro): el fallo real era un reset, y tratarlo como dudoso habría dejado ese chollo sin publicar. Se cambia en un solo sitio (`telegram_bot.py`).
   - Coste aceptado: un 5xx o un error de transporte desconocido ya no provocan la foto original. Si de verdad no llegó, el chollo no sale en ese momento y hay que publicarlo a mano, en vez de arriesgar un post duplicado. Afecta también al resumen semanal y a la copia de WhatsApp, que usan el mismo envío.
 - **Tests**: 131 en la selección ampliada: `test_deal_photo` 53, `test_telegram_bot_safety` 31, `test_weekly_digest` 28 y `test_scheduled_publication_worker` 19. Cubren la clasificación de cada fallo, la no duplicación con el cliente real, el interruptor en sus dos valores, el límite total de los plazos y el warning único. CI completo en verde.

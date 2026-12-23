@@ -53,7 +53,8 @@ from app.modules.scheduled_tasks.application.price_check_handler import ListingC
 from app.modules.stores.domain.models import Store
 from app.modules.telegram.application import deal_photo
 from app.modules.telegram.application.publications import PublicationRecorder
-from app.modules.telegram.domain.models import TelegramPublication
+from app.modules.telegram.domain.exceptions import TelegramAlreadyPublished, TelegramPublicationInProgress
+from app.modules.telegram.domain.models import TelegramDoubt, TelegramPublication
 from app.modules.telegram.infrastructure.publication_repository import TelegramPublicationRepository
 
 pytestmark = [
@@ -821,8 +822,7 @@ async def test_envio_sin_confirmar_de_una_ficha_reaprovechada_deja_la_web_al_dia
     assert (deal.status, deal.short_description) == ("active", "Sonido claro")
 
 
-@pytest.mark.parametrize("auto", [True, False])
-async def test_caida_a_mitad_del_envio_no_se_repite(world, auto):
+async def one_ready(world, auto):
     if auto:
         await world.mode("live")
         await world.seed_queue(offer(1))
@@ -831,6 +831,11 @@ async def test_caida_a_mitad_del_envio_no_se_repite(world, auto):
         world.amazon.offers["B0MANUAL01"] = Offer(**{**offer(1).__dict__, "asin": "B0MANUAL01"})
         await world.manual("B0MANUAL01", world.now + timedelta(minutes=4))
     await world.next_step()
+
+
+@pytest.mark.parametrize("auto", [True, False])
+async def test_caida_a_mitad_del_envio_no_se_repite(world, auto):
+    await one_ready(world, auto)
 
     sends = []
 
@@ -852,7 +857,10 @@ async def test_caida_a_mitad_del_envio_no_se_repite(world, auto):
     assert sends == [1] and world.bot.posts == [] and world.published == []
     [row] = await world.rows(ScheduledDeal)
     assert (row.status, row.cancellation_reason) == (ScheduledDealStatus.PUBLISHED, UNCONFIRMED)
-    assert len(world.bot.notices) == (0 if auto else 1)
+    # Nadie se queda sin saberlo, tampoco si es automática.
+    [doubt] = await world.rows(TelegramDoubt)
+    assert (doubt.title, doubt.source, doubt.status) == (row.title, "auto" if auto else "scheduled", "pendiente")
+    assert doubt.relay_key == f"s-{row.id}-{int(row.claimed_at.timestamp() * 1000)}" and doubt.deal_id == row.deal_id
 
 
 async def test_una_que_no_se_puede_cerrar_avisa_una_vez_y_no_bloquea_a_las_demas(world):
@@ -875,7 +883,43 @@ async def test_una_que_no_se_puede_cerrar_avisa_una_vez_y_no_bloquea_a_las_demas
     assert status == {"auto": ScheduledDealStatus.SCHEDULED, "manual": ScheduledDealStatus.PUBLISHED}
     assert world.bot.posts == []
     assert len([text for _, text in world.bot.notices if auto.title in text]) == 1
-    assert len(world.bot.notices) == 2  # la otra es la de la manual sin confirmar
+    assert len(world.bot.notices) == 1
+    assert [d.source for d in await world.rows(TelegramDoubt)] == ["scheduled"]
+
+
+@pytest.mark.parametrize("auto", [True, False])
+async def test_un_envio_dudoso_queda_apuntado_con_la_publicacion(world, auto):
+    world.bot.last_delivery_unknown = True
+    await one_ready(world, auto)
+    await world.publish()
+    [row] = await world.rows(ScheduledDeal)
+    [doubt] = await world.rows(TelegramDoubt)
+    assert row.status == ScheduledDealStatus.PUBLISHED and len(world.bot.to(MAIN if auto else ADMIN)) == 1
+    assert (doubt.title, doubt.source, doubt.channel_kind) == (
+        (row.title, "auto", "main") if auto else (row.title, "scheduled", "admin")
+    )
+    assert world.bot.notices == []
+
+
+@pytest.mark.parametrize("auto", [True, False])
+async def test_si_ya_habia_salido_por_otro_lado_no_es_un_error(world, monkeypatch, auto):
+    await one_ready(world, auto)
+    conflicts = [TelegramPublicationInProgress(), TelegramAlreadyPublished()]
+
+    async def deliver(self, *args):
+        raise conflicts.pop(0)
+
+    monkeypatch.setattr(ScheduledPublicationWorker, "_deliver", deliver)
+    await world.publish()
+    [row] = await world.rows(ScheduledDeal)
+    assert (row.status, row.claimed_at) == (ScheduledDealStatus.SCHEDULED, None)
+    await world.publish()
+    [row] = await world.rows(ScheduledDeal)
+    assert (row.status, row.cancellation_reason) == (
+        ScheduledDealStatus.PUBLISHED, publication_worker.ALREADY_PUBLISHED)
+    [deal] = await world.rows(Deal)
+    assert deal.status == "active" and deal.published_at is not None
+    assert world.bot.posts == world.bot.notices == world.published == [] and await world.count(TelegramDoubt) == 0
 
 
 async def test_caida_antes_de_enviar_no_pierde_ni_repite(world):

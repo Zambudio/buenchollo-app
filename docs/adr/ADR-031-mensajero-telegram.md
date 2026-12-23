@@ -10,8 +10,12 @@ del 2026-12-23 conservó iconos, formato y enlaces, sin remitente. El dueño qui
 ## Decisión
 
 - Un servicio aparte, `buenchollo-mensajero`, tiene la sesión y **solo sabe publicar en el canal principal**. La API le pasa el post ya hecho.
-- **Escribe el post; no lo reenvía desde Admin**, que leen los suscriptores: verían dos veces cada chollo. Así tampoco necesita leer chats.
-- **El bot es el respaldo**, y solo publica si es seguro que el mensajero no lo ha hecho ni lo hará. Lo dudoso se da por publicado y no se repite.
+- **Escribe el post; no lo reenvía desde Admin.** Así no necesita leer ese chat ni publicar antes en otro sitio, y es una sola operación.
+- **El bot es el respaldo**, y solo publica si es seguro que el mensajero no lo ha hecho ni lo hará.
+- **Una duda la resuelve el mensajero** releyendo los últimos mensajes del canal principal, solo ese canal y solo para eso. Si está, se confirma; si
+  falta, se publica **una** vez más con el mismo `random_id`, que Telegram no acepta dos veces. Si no se puede saber, no se repite.
+- **Nada queda en silencio**: lo que no salió o no se sabe se marca en el panel (`telegram_doubts`) y sale en un solo aviso privado. Vale para lo
+  manual, lo programado y lo automático, lo envíe quien lo envíe.
 - Encargos en `telegram_relays`, con índice único por canal y chollo mientras están en curso, y un registro propio en el servicio.
 - La sesión vive en un volumen de Docker propio. La imagen y el compose llegan desde git por SSH, no desde la carpeta compartida.
 - Interruptor `TELEGRAM_RELAY_ENABLED`, apagado por defecto. Parar el contenedor equivale a apagarlo.

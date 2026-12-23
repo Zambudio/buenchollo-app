@@ -27,8 +27,8 @@ def ledger(tmp_path, clock):
 
 
 @pytest.fixture
-def telegram():
-    return FakeAccount()
+def telegram(clock):
+    return FakeAccount(clock=clock)
 
 
 @pytest.fixture
@@ -96,15 +96,16 @@ def test_cancelled_while_sending_reports_the_reservation(relay, clock, telegram)
 ])
 def test_only_an_explicit_no_counts_as_not_sent(relay, clock, telegram, error, state):
     telegram.fail[SEND] = error
+    telegram.fail[messages.GetHistoryRequest] = ConnectionError()  # sin poder mirar el canal
     assert run(relay.send(order(clock))).state == state
     telegram.fail.clear()
     assert run(relay.send(order(clock))).state == state
     assert len(telegram.writes) == 1
 
 
-def test_a_lost_answer_is_doubtful_and_reconnects_for_the_next(relay, clock, telegram):
+def test_a_lost_answer_reconnects_before_looking(relay, clock, telegram):
     telegram.lose.add(SEND)
-    assert run(relay.send(order(clock))).state == DOUBTFUL
+    assert run(relay.send(order(clock))).state == SENT
     telegram.lose.clear()
     assert run(relay.send(order(clock, "b"))).state == SENT
     assert telegram.connections == 2

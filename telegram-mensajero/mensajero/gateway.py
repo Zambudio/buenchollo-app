@@ -56,6 +56,10 @@ def _is_ours(chat: Any) -> bool:
     )
 
 
+class AlreadyReceived(UnknownDelivery):
+    """Telegram ya tenía un mensaje con ese `random_id`."""
+
+
 class Door:
     """Lo común: comprobar antes de pedir y distinguir un rechazo de una duda."""
 
@@ -75,6 +79,8 @@ class Door:
             return await self._timed(request)
         except errors.RPCError as exc:
             _raise_if_stopped(exc)
+            if isinstance(exc, errors.RandomIdDuplicateError):
+                raise AlreadyReceived("Telegram ya lo tenía") from None
             # 4xx es un rechazo; con un 5xx Telegram pudo procesarlo antes de fallar.
             if 400 <= abs(exc.code or 0) < 500:
                 raise Rejected(type(exc).__name__) from None

@@ -243,7 +243,7 @@ class Settings(BaseSettings):
     telegram_main_channel_id: str = ""
     telegram_admin_channel_id: str = ""
     # Chat privado para avisos de operación (programaciones atrasadas). Nunca el
-    # canal Admin: en producción es el canal público. Vacío → solo el log. Debe
+    # grupo de administración: es un aviso privado. Vacío → solo el log. Debe
     # ser un id positivo distinto de los canales; si no, no se envía nada y
     # queda un warning (overdue_watchdog.ops_chat_problem).
     telegram_ops_chat_id: str = ""

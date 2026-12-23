@@ -17,7 +17,7 @@ from telethon.tl.functions import channels, messages
 from mensajero import network
 from mensajero.assistant import _explain
 from mensajero.canal import NotReady, PostDoor, new_random_id
-from mensajero.compare import Report, compare, custom_emoji
+from mensajero.compare import YES, Report, compare, custom_emoji
 from mensajero.gateway import Door, Gateway, Rejected, UnknownDelivery
 from mensajero.network import limited
 from mensajero.servidor import data_dir, lock_account, make_client
@@ -101,9 +101,14 @@ async def run(client: Any, state: dict[str, Any], admin_chat: str) -> Report:
     return compare(original, result)
 
 
+def works(report: Report) -> bool:
+    """Más exigente que en la prueba: el original tiene que llevar de todo."""
+    return report.usable and report.links == report.formatting == report.photo == YES
+
+
 def render(report: Report) -> str:
     lines = [f"{LABELS[f.name]}: {getattr(report, f.name)}" for f in fields(report) if f.name in LABELS]
-    return "\n".join([*lines, "", "RESULTADO: " + ("SIRVE" if report.usable else "NO SIRVE")])
+    return "\n".join([*lines, "", "RESULTADO: " + ("SIRVE" if works(report) else "NO SIRVE")])
 
 
 async def _main(admin_chat: str) -> Report:
@@ -136,7 +141,7 @@ def main() -> int:
         print(_explain(exc))
         return 1
     print(render(report))
-    return 0 if report.usable else 1
+    return 0 if works(report) else 1
 
 
 if __name__ == "__main__":

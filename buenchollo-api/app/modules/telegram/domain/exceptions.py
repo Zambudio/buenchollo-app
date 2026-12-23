@@ -1,5 +1,5 @@
 """Excepciones de dominio del módulo telegram."""
-from app.core.exceptions import ConflictError, ServiceUnavailableError, ValidationError
+from app.core.exceptions import ConflictError, NotFoundError, ServiceUnavailableError, ValidationError
 
 
 class TelegramNotConfigured(ServiceUnavailableError):
@@ -37,3 +37,8 @@ class TelegramAlreadyPublished(ConflictError):
     def __init__(self) -> None:
         super().__init__("Este chollo acaba de salir en el canal principal, o puede que haya salido. Míralo antes de repetirlo.")
         self.payload = {"code": "ALREADY_PUBLISHED"}
+
+
+class TelegramDoubtNotFound(NotFoundError):
+    def __init__(self) -> None:
+        super().__init__("Esa publicación ya no está en la lista")

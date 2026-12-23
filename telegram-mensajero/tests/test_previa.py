@@ -1,13 +1,15 @@
 import asyncio
+from dataclasses import replace
 
 import pytest
 from telethon.tl import types
 from telethon.tl.functions import channels, messages
 
 from mensajero import previa
+from mensajero.compare import NO, compare
 from mensajero.gateway import Forbidden
 from mensajero.terminal import UserError
-from tests.fakes import ADMIN_ID, MAIN_ID, OWNER_NAME, TEST_ID, TEXT, channel
+from tests.fakes import ADMIN_ID, MAIN_ID, OWNER_NAME, TEST_ID, TEXT, channel, post
 from tests.servicio import FakeAccount, admin_post
 
 ADMIN = f"-100{ADMIN_ID}"
@@ -73,6 +75,16 @@ def test_unknown_admin_chat(admin):
     with pytest.raises(UserError):
         check(telegram, admin=admin)
     assert telegram.writes == [] and telegram.of(messages.SearchRequest) == []
+
+
+@pytest.mark.parametrize("changes", [
+    {"media": None}, {"entities": [types.MessageEntityCustomEmoji(0, 2, 11), types.MessageEntityBold(0, 9)]},
+    {"entities": [types.MessageEntityCustomEmoji(0, 2, 11), types.MessageEntityUrl(15, 21)]},
+])
+def test_a_post_without_everything_does_not_prove_enough(changes):
+    text = post(**changes)
+    report = replace(compare(text, text), sender=NO)
+    assert not previa.works(report)
 
 
 def test_admin_without_icons():

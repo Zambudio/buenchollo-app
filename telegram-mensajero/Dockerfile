@@ -1,6 +1,7 @@
 # El servicio del NAS (docs/guides/MENSAJERO-SERVICIO.md). Se construye desde un commit
 # de git, no desde la carpeta compartida: esta imagen maneja la sesión del dueño.
-FROM python:3.11-slim
+# Fijada por huella; al subirla, comprueba la nueva en Docker Hub.
+FROM python:3.11-slim@sha256:d53230baf257e695b3d3096b8bfe47bb24ebde171eb74b9d3c5164cf017849cf
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements-build.txt requirements.txt ./

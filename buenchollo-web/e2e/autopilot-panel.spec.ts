@@ -93,6 +93,15 @@ for (const [name, width, height] of [
     await page.setViewportSize({ width, height });
     let current = { ...status };
     const modes: string[] = [];
+    const doubts = ["no_salio", "sin_confirmar", "pendiente"].map((state, n) => ({
+      id: `00000000-0000-4000-8000-00000000001${n}`,
+      title: `${n} ${status.queue[0].title}`,
+      source: "auto",
+      channel_kind: "main",
+      deal_id: null,
+      status: state,
+      created_at: now,
+    }));
 
     await page.route("**/v1/**", async (route) => {
       const url = new URL(route.request().url());
@@ -127,6 +136,13 @@ for (const [name, width, height] of [
         modes.push(mode);
         current = { ...current, mode };
         return route.fulfill({ json: current });
+      }
+      if (url.pathname.endsWith("/telegram/doubts")) {
+        return route.fulfill({ json: doubts });
+      }
+      if (url.pathname.endsWith("/reviewed")) {
+        doubts.shift();
+        return route.fulfill({ status: 204 });
       }
       return route.fulfill({ json: [] });
     });
@@ -172,5 +188,10 @@ for (const [name, width, height] of [
       fullPage: true,
     });
     expect(modes).toEqual([]);
+
+    // Publicaciones de Telegram por revisar: se ven en todo el panel y se pueden quitar.
+    await expect(page.getByRole("heading", { name: /3 publicaciones por revisar/ })).toBeVisible();
+    await page.getByRole("button", { name: /Marcar como revisada: 0/ }).click();
+    await expect(page.getByRole("heading", { name: /2 publicaciones por revisar/ })).toBeVisible();
   });
 }

@@ -1,6 +1,6 @@
 """Encargos de publicación en el canal principal con el mensajero (ADR-031).
 
-Tabla nueva y vacía: no toca datos y puede quedarse si se vuelve atrás.
+Tablas nuevas y vacías: no tocan datos y pueden quedarse si se vuelve atrás.
 
 Revision ID: 20261223120000
 Revises: 20261222180000
@@ -33,9 +33,24 @@ def upgrade() -> None:
         postgresql_where=sa.text("state IN ('llamando', 'bot_enviando')"),
     )
     op.create_index("ix_telegram_relays_content", "telegram_relays", ["channel_id", "content", "updated_at"])
-    # Sin políticas: solo la API (conexión directa) la lee.
+    op.create_table(
+        "telegram_doubts",
+        sa.Column("id", sa.Uuid(), primary_key=True, server_default=sa.func.gen_random_uuid()),
+        sa.Column("title", sa.String(300), nullable=False),
+        sa.Column("source", sa.String(16), nullable=False),
+        sa.Column("channel_kind", sa.String(16), nullable=False),
+        sa.Column("deal_id", sa.Uuid(), sa.ForeignKey("deals.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("relay_key", sa.String(120), nullable=True, unique=True),
+        sa.Column("status", sa.String(16), nullable=False, server_default="pendiente"),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column("notified_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("reviewed_at", sa.DateTime(timezone=True), nullable=True),
+    )
+    # Sin políticas: solo la API (conexión directa) las lee.
     op.execute("ALTER TABLE public.telegram_relays ENABLE ROW LEVEL SECURITY")
+    op.execute("ALTER TABLE public.telegram_doubts ENABLE ROW LEVEL SECURITY")
 
 
 def downgrade() -> None:
+    op.drop_table("telegram_doubts")
     op.drop_table("telegram_relays")

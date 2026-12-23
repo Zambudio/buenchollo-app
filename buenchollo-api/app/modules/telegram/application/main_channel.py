@@ -2,7 +2,8 @@
 animados, o con el bot. Nunca con los dos (ADR-031).
 
 La regla: el bot solo publica si nunca se llamó al mensajero o si este ha confirmado
-que no lo ha enviado ni lo enviará. Lo dudoso se da por publicado y no se repite."""
+que no lo ha enviado ni lo enviará. Lo dudoso no se repite
+desde aquí: lo resuelve el mensajero mirando el canal (`doubts.py`)."""
 
 import asyncio
 import hashlib
@@ -22,7 +23,7 @@ from app.modules.telegram.domain.models import (
     RELAY_BOT, RELAY_CALLING, RELAY_DOUBTFUL, RELAY_FAILED, RELAY_SENT,
 )
 from app.modules.telegram.infrastructure.relay_client import (
-    CANCELLED, DOUBTFUL, REJECTED, SENT, RelayAnswer, RelayClient,
+    CANCELLED, DOUBTFUL, LOST, REJECTED, SENT, RelayAnswer, RelayClient,
 )
 from app.modules.telegram.infrastructure.relay_repository import TelegramRelayRepository
 
@@ -66,6 +67,8 @@ class MainChannelPublisher:
         self._relays = relays
         self._client = client
         self._sleep, self._monotonic = sleep, monotonic
+        # Encargo de la última publicación, para seguirle la pista si queda en duda.
+        self.last_key: str | None = None
 
     def handles(self, chat_id: str | None) -> bool:
         return self._settings.telegram_relay_enabled and channel_kind(chat_id, self._settings) == "main"
@@ -85,6 +88,7 @@ class MainChannelPublisher:
             key, channel_id=str(post["chat_id"]), content=content, service_base=health.base if ready else None,
             confirmed=confirmed,
         )
+        self.last_key = key
         if ready:
             caption = caption_for(post["text"], card_sent=bool(post["card"]), data=post["data"])
             answer = await self._call(key, health.base, post, caption, photo)
@@ -92,8 +96,8 @@ class MainChannelPublisher:
                 await self._close(key, RELAY_CALLING, RELAY_SENT, answer.message_id)
                 bot.record_delivery(answer.message_id)
                 return caption
-            if answer.state == DOUBTFUL:
-                logger.warning("Entrega del mensajero dudosa (%s); se da por enviada para no duplicar", answer.reason)
+            if answer.state in (DOUBTFUL, LOST):
+                logger.warning("Entrega del mensajero dudosa (%s): no se repite desde aquí", answer.reason)
                 await self._close(key, RELAY_CALLING, RELAY_DOUBTFUL, reason=answer.reason)
                 bot.record_delivery(None, unknown=True)
                 return caption
@@ -115,7 +119,7 @@ class MainChannelPublisher:
         return photo, photo is not None
 
     async def _call(self, key: str, base: str, post: dict, caption: str, photo: bytes | None) -> RelayAnswer:
-        """Siempre termina en enviado, dudoso o rechazado."""
+        """Siempre termina en enviado, dudoso, perdido o rechazado."""
         try:
             answer = await asyncio.to_thread(
                 self._client.send, key, channel=str(post["chat_id"]), text=caption,
@@ -124,7 +128,7 @@ class MainChannelPublisher:
         except Exception:
             logger.exception("Fallo llamando al mensajero")
             answer = None
-        if answer is not None and answer.state in (SENT, DOUBTFUL, REJECTED):
+        if answer is not None and answer.state in (SENT, DOUBTFUL, LOST, REJECTED):
             return answer
         return await self._cancel(key, base)
 
@@ -135,7 +139,7 @@ class MainChannelPublisher:
         while True:
             answer = await asyncio.to_thread(self._client.cancel, key)
             if answer is not None:
-                if answer.state in (SENT, DOUBTFUL, REJECTED):
+                if answer.state in (SENT, DOUBTFUL, LOST, REJECTED):
                     return answer
                 if answer.state == CANCELLED:
                     # Otro arranque puede haber perdido la clave: su «anulado» no demuestra nada.

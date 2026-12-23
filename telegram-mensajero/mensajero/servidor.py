@@ -3,6 +3,7 @@
     GET  /ping                    vivo (sin token, para Docker)
     GET  /health                  si está listo para publicar
     POST /relays                  publica un post, una sola vez por clave
+    GET  /relays/{clave}          cómo quedó; un dudoso puede resolverse después
     POST /relays/{clave}/cancel   garantiza que esa clave ya no saldrá, si aún no ha salido
     POST /session/notified        el dueño ya sabe que la sesión se ha cerrado
 """
@@ -87,6 +88,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self._authorized():
             if self.path == "/health":
                 self._answer(200, {**self._on_loop(self._health()), "base": self.relay.ledger.base})
+            elif self.path.startswith("/relays/") and (entry := self._on_loop(self._get(self.path[len("/relays/"):]))):
+                self._entry(entry)
             else:
                 self._answer(404, {"error": "no existe"})
 
@@ -115,6 +118,9 @@ class Handler(BaseHTTPRequestHandler):
     async def _health(self) -> dict[str, Any]:
         return self.relay.health()
 
+    async def _get(self, key: str) -> Entry | None:
+        return self.relay.ledger.get(key)
+
     async def _cancel(self, key: str) -> Entry:
         return self.relay.cancel(key)
 
@@ -142,7 +148,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _entry(self, entry: Entry) -> None:
         self._answer(200, {
-            "estado": entry.state, "message_id": entry.message_id, "motivo": entry.reason, "base": self.relay.ledger.base,
+            "estado": entry.state, "message_id": entry.message_id, "motivo": entry.reason,
+            "final": entry.final, "base": self.relay.ledger.base,
         })
 
     def _answer(self, status: int, data: dict[str, Any]) -> None:

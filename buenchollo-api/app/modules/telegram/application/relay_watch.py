@@ -1,5 +1,5 @@
 """Aviso al dueño si Telegram cierra la sesión del mensajero. Uno por caída: el
-servicio recuerda que ya se dio. Nunca a un canal: el de Admin lo leen los suscriptores."""
+servicio recuerda que ya se dio. Nunca a un canal o grupo: es un aviso privado."""
 
 import logging
 
@@ -15,7 +15,7 @@ NOTICE = (
 )
 
 
-def _private_chat(settings: Settings, owner_id: int | None) -> str | None:
+def private_chat(settings: Settings, owner_id: int | None) -> str | None:
     """El chat de operaciones o, si no hay, el del dueño con el bot. Solo ids de persona."""
     for chat in (settings.telegram_ops_chat_id, owner_id):
         value = str(chat or "").strip()
@@ -29,7 +29,7 @@ def check_relay_session(settings: Settings, client: RelayClient, bot: TelegramBo
     if health is None or not health.session_lost:
         return False
     logger.error("El mensajero de Telegram se ha quedado sin sesión: los posts salen por el bot")
-    chat = _private_chat(settings, health.owner_id)
+    chat = private_chat(settings, health.owner_id)
     if chat is None or not bot.send_admin_notification(NOTICE, chat_id=chat):
         return False  # se reintenta en el siguiente paso
     client.session_notified()

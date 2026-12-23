@@ -1,5 +1,5 @@
 """`TELEGRAM_OPS_CHAT_ID`: chat privado para avisos de operación, separado del
-canal admin (que en producción es el canal público de chollos)."""
+grupo de administración."""
 from app.core.config import Settings
 
 

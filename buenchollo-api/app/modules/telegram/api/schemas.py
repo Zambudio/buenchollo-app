@@ -119,6 +119,18 @@ class TelegramPublicationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class TelegramDoubtResponse(BaseModel):
+    id: str
+    title: str
+    source: str
+    channel_kind: str
+    deal_id: str | None = None
+    status: str
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class WeeklyDigestResponse(BaseModel):
     # Pie de foto de la publicación de Telegram (máx. 1024 caracteres).
     telegram_text: str | None

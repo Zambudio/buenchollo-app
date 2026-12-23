@@ -29,6 +29,7 @@ async def mock_require_admin():
 async def _fake_db():
     session = MagicMock()
     session.execute = AsyncMock(return_value=MagicMock())
+    session.commit = AsyncMock()
     yield session
 
 
@@ -94,8 +95,14 @@ def test_notify_fallo_envio_devuelve_503(client, monkeypatch):
     {"title": "Ratón X", "current_price": 9.99},
     {"title": "Ratón X", "text": "🍄 Ratón X"},
 ])
-def test_notify_sin_confirmar_lo_dice_y_avisa_en_admin(client, monkeypatch, payload):
+def test_notify_sin_confirmar_lo_dice_y_queda_apuntado(client, monkeypatch, payload):
     limiter.reset()
+    recorded = []
+
+    async def record(db, bot, admin_chat, **doubt):
+        recorded.append(doubt)
+
+    monkeypatch.setattr("app.modules.telegram.api.router.record_doubt", record)
     _override_settings(telegram_bot_token="tok", telegram_main_channel_id="chan", telegram_admin_channel_id="admin")
     fake_bot = MagicMock(last_delivery_unknown=True, last_message_id=None)
     fake_bot.send_deal.return_value = fake_bot.send_preformatted.return_value = False
@@ -105,8 +112,7 @@ def test_notify_sin_confirmar_lo_dice_y_avisa_en_admin(client, monkeypatch, payl
 
     assert r.status_code == 200
     assert (r.json()["ok"], r.json()["unconfirmed"]) == (False, True)
-    [call] = fake_bot.send_admin_notification.call_args_list
-    assert "Ratón X" in call.args[0] and call.kwargs["chat_id"] == "admin"
+    assert [(d["title"], d["source"], d["channel_kind"]) for d in recorded] == [("Ratón X", "panel", "main")]
 
 
 def test_notify_envia_a_telegram_fuera_del_event_loop(client, monkeypatch):

@@ -82,6 +82,17 @@ export interface TelegramPublication {
   repriced_text?: string | null;
 }
 
+/** Publicación que no salió o que no se sabe si salió. */
+export interface TelegramDoubt {
+  id: string;
+  title: string;
+  source: "panel" | "scheduled" | "auto";
+  channel_kind: "main" | "admin" | "other";
+  deal_id: string | null;
+  status: "pendiente" | "no_salio" | "sin_confirmar";
+  created_at: string;
+}
+
 /** La API espera a que Telegram confirme; Cloudflare corta a los 100 s. */
 const NOTIFY_TIMEOUT_MS = 100_000;
 
@@ -105,6 +116,14 @@ export const telegramApi = {
   async latestPublication(dealId: string): Promise<TelegramPublication | null> {
     const items = await this.listPublications(dealId);
     return items[0] ?? null;
+  },
+
+  listDoubts(): Promise<TelegramDoubt[]> {
+    return apiClient.get<TelegramDoubt[]>("/telegram/doubts");
+  },
+
+  reviewDoubt(id: string): Promise<void> {
+    return apiClient.post<void>(`/telegram/doubts/${encodeURIComponent(id)}/reviewed`, {});
   },
 
   getChannels(): Promise<TelegramChannel[]> {

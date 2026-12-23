@@ -54,11 +54,13 @@ sesión en dos sitios a la vez puede hacer que Telegram la cierre.
 compose run --rm -T buenchollo-mensajero python -m mensajero.previa
 ```
 
-Tiene que acabar en `RESULTADO: SIRVE`. Si no, para aquí: todo sigue saliendo por el bot.
+Tiene que acabar en `RESULTADO: SIRVE`, que exige iconos, enlaces, formato y foto. Si no, para aquí: todo sigue saliendo por el bot.
 
 **5. Arrancar el servicio**, todavía sin usarlo: `compose up -d`.
 
-**6. Desplegar la API** como siempre ([`08-deployment.md`](../project/08-deployment.md)). Al arrancar crea la tabla `telegram_relays`. Después comprueba que se ven:
+**6. Desplegar la API** ([`08-deployment.md`](../project/08-deployment.md)), pero **recreando** los contenedores: un `docker restart` no lee el token nuevo
+del `.env`. Desde la carpeta de la API en el NAS: `docker-compose -p buenchollo-api up -d --force-recreate buenchollo-api buenchollo-scheduler`.
+Al arrancar crea las tablas `telegram_relays` y `telegram_doubts`. Después comprueba que se ven:
 
 ```bash
 nas "$D exec -i buenchollo-scheduler python -" <<'PY'
@@ -70,6 +72,8 @@ print("sin respuesta" if h is None else (h.ready, h.reason))
 PY
 ```
 
+Hasta aquí todo sigue **apagado**: los posts salen por el bot, como siempre. Lo que sigue lo **enciende**.
+
 **7. Encender**, con `(True, None)` en el paso anterior: `TELEGRAM_RELAY_ENABLED=true` en el `.env` y
 `docker-compose -p buenchollo-api up -d --force-recreate buenchollo-api buenchollo-scheduler`.
 
@@ -78,6 +82,9 @@ PY
 ```sql
 SELECT state, message_id, reason, created_at FROM telegram_relays ORDER BY created_at DESC LIMIT 5;
 ```
+
+**Desde ese momento**, al publicar desde el panel hay que elegir **«Canal General»** (por defecto sale «Canal Admin», que va por el bot) y dejar de reenviar
+a mano desde Admin: el chollo saldría dos veces.
 
 ## Vuelta atrás
 
@@ -95,6 +102,8 @@ registro). Los chollos siguen saliendo por el bot. Para recuperarla:
 1. El dueño hace doble clic en **Autorizar mensajero de Telegram** y escanea el QR. El acceso directo tiene que ser de un commit que incluya la fase 2.
 2. `docker stop buenchollo-mensajero`, repetir el paso 3 de la instalación y arrancarlo.
 
+Si lo que se pierde es el **volumen**, la sesión antigua sigue abierta en Telegram: ciérrala además en Ajustes > Dispositivos.
+
 ## Actualizarlo
 
 Pasos 2 y 5 con el commit nuevo. Se reinicia solo ese contenedor. Un despliegue de la API no lo toca.
@@ -110,11 +119,19 @@ Pasos 2 y 5 con el commit nuevo. Se reinicia solo ese contenedor. Un despliegue 
 | `cuenta sin Premium`, `… no puede publicar en el canal principal`, `… firma los mensajes` | Hay que corregirlo en Telegram |
 | `Telegram pide esperar …`, `en pausa por orden de Telegram`, `tope diario` | Se reanuda solo |
 
-En `telegram_relays`, `dudoso` significa que pudo salir o no: se da por publicado. Míralo en el canal y, si no está, publícalo desde el panel.
+## Publicaciones dudosas
+
+Si se corta la conexión al enviar, el mensajero lo mira en el canal y, si falta, lo publica una vez. Suele tardar menos de un minuto. El scheduler lo
+comprueba cada 5 minutos y, como mucho a los 20, lo da por resuelto. Si no salió o no se puede saber:
+
+- aparece arriba en todo el panel de administración, hasta pulsar **Revisada**;
+- llega **un** aviso privado con todas (al mismo chat que el de la sesión; si no hay chat privado o no lo admite, al grupo de administración).
+
+Nada se repite solo después de eso. `perdido` en el registro del servicio significa que no está en el canal; `dudoso`, que no se pudo mirar.
 
 ## Límites
 
-- Solo escribe en el canal público `buenchollotech`, fijado en `mensajero/canal.py`, y no lee ningún chat. La comprobación previa lee solo el de admin.
+- Solo escribe en el canal público `buenchollotech`, fijado en `mensajero/canal.py`. Solo lee los últimos 50 mensajes de ese mismo canal, y solo para resolver una duda. La comprobación previa lee solo el de admin.
 - **Quien administre el NAS puede leer el volumen**, y con él la cuenta. El volumen no entra en la copia de la base de datos ni en la carpeta
   compartida; no lo incluyas en copias del NAS.
 - La API no edita ni borra mensajes. Hazlo desde Telegram: si lo editara el bot, perdería los iconos.

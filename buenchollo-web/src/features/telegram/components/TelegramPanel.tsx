@@ -373,7 +373,7 @@ export function TelegramPanel({
       const notify = result.unconfirmed ? toast.warning : toast.success;
       notify(result.unconfirmed ? "Envío sin confirmar" : "✅ Publicado en Telegram", {
         description: result.unconfirmed
-          ? "Telegram no respondió. Comprueba en el canal si salió antes de volver a publicarlo."
+          ? "Telegram no respondió. Se comprobará solo y el resultado quedará en el panel. No lo repitas."
           : whatsappNotice(result),
         duration: 15_000,
         action: whatsapp

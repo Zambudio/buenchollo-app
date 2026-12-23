@@ -1,8 +1,10 @@
 """La puerta del servicio: escribe en el canal principal y en ningún otro sitio.
-No lee ningún chat. Qué canal es está escrito aquí, no en la configuración."""
+Solo lee los últimos mensajes de ese mismo canal, y solo para saber si un envío dudoso
+llegó a salir. Qué canal es está escrito aquí, no en la configuración."""
 
 import hashlib
 import secrets
+from collections.abc import Collection
 from typing import Any
 
 from telethon.tl import types
@@ -13,6 +15,7 @@ from mensajero.gateway import Door, Rejected, sent_id, unknown
 MAIN_USERNAME = "buenchollotech"
 PART_BYTES = 512 * 1024
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
+RECENT = 50
 JPEG, PNG = b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n"
 
 
@@ -67,6 +70,11 @@ def _entity(item: dict) -> Any:
 
 def _icons(entities: list[Any] | None) -> int:
     return sum(isinstance(entity, types.MessageEntityCustomEmoji) for entity in entities or [])
+
+
+def _same_text(one: str, other: str) -> bool:
+    """Telegram puede recortar espacios."""
+    return one.split() == other.split()
 
 
 class PostDoor(Door):
@@ -147,6 +155,23 @@ class MainChannel(PostDoor):
         self._target = types.InputPeerChannel(chat.id, chat.access_hash)
         self.channel_id = chat.id
 
+    async def find(self, text: str, since: float, known: Collection[int]) -> int | None:
+        """El mensaje publicado desde `since` con ese texto, salvo los ya `known`. None es
+        una prueba de que no está: si lo leído no alcanza hasta entonces, lanza."""
+        found = await self._call(messages.GetHistoryRequest(
+            peer=self._target, offset_id=0, offset_date=None, add_offset=0, limit=RECENT, max_id=0, min_id=0, hash=0,
+        ))
+        posts = [m for m in found.messages if getattr(m, "peer_id", None) == types.PeerChannel(self.channel_id) and m.date]
+        for post in posts:
+            if (
+                isinstance(post, types.Message) and post.id not in known and post.date.timestamp() >= since
+                and _same_text(post.message, text)
+            ):
+                return post.id
+        if all(post.date.timestamp() >= since for post in posts):
+            raise NotReady("no se puede releer el canal hasta la hora del envío")
+        return None
+
     def is_same(self, channel: str) -> bool:
         """¿Es este el canal que pide la API? (`-100…` o `@nombre`)."""
         wanted = channel.strip().lower()
@@ -158,4 +183,8 @@ class MainChannel(PostDoor):
                 return all(isinstance(user, types.InputUserSelf) for user in request.id)
             case channels.GetAdminedPublicChannelsRequest():
                 return True
+            case messages.GetHistoryRequest():
+                return self._is_target(request.peer) and request.limit <= RECENT and not (
+                    request.offset_id or request.offset_date or request.add_offset
+                )
         return super()._allows(request)
