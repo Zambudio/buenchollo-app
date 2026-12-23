@@ -30,6 +30,7 @@ async def _publish_due_posts(repo: BlogPostRepository) -> int:
     now = datetime.now(timezone.utc)
     session = getattr(repo, "session", None)
     for post in due:
+        post_id = post.id  # si falla, el rollback caduca el objeto y ya no se puede leer
         try:
             if session is not None:
                 async with session.begin_nested():
@@ -40,7 +41,7 @@ async def _publish_due_posts(repo: BlogPostRepository) -> int:
                 await repo.update(post)
             published += 1
         except Exception:
-            logger.exception("Error publicando artículo programado id=%s", post.id)
+            logger.exception("Error publicando artículo programado id=%s", post_id)
     return published
 
 

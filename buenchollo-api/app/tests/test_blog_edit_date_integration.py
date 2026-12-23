@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import delete, update
+from sqlalchemy import delete, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 import app.modules.users.domain.models  # noqa: F401
@@ -139,3 +139,67 @@ async def test_archiving_and_publishing_again_keeps_the_edit_date(session, servi
     saved = await _saved(session, post)
     assert saved.status == "published"
     assert (saved.published_at, saved.updated_at) == (published_at, updated_at)
+
+
+@pytest.mark.parametrize("action", ["archive", "publish", "schedule"])
+async def test_an_edit_saved_meanwhile_keeps_its_date(session, service, post, action, monkeypatch):
+    """Otra petición guarda una edición entre la lectura y la escritura del cambio de estado."""
+    await service.publish_post(post.id)
+    if action != "archive":
+        await service.archive_post(post.id)
+    await session.commit()
+    edited_at = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    save = BlogPostRepository.update
+
+    async def edit_first(repo, entity):
+        engine = create_async_engine(_DB_URL, connect_args={"statement_cache_size": 0})
+        async with engine.begin() as other:
+            await other.execute(
+                update(BlogPost).where(BlogPost.id == post.id).values(title="Editado a la vez", updated_at=edited_at)
+            )
+        await engine.dispose()
+        return await save(repo, entity)
+
+    monkeypatch.setattr(BlogPostRepository, "update", edit_first)
+    if action == "archive":
+        await service.archive_post(post.id)
+    elif action == "publish":
+        await service.publish_post(post.id)
+    else:
+        await service.schedule_post(post.id, datetime.now(timezone.utc) + timedelta(hours=1))
+
+    saved = await _saved(session, post)
+    assert saved.status == {"archive": "archived", "publish": "published", "schedule": "scheduled"}[action]
+    assert (saved.title, saved.updated_at) == ("Editado a la vez", edited_at)
+
+
+async def test_a_scheduled_post_that_fails_does_not_stop_the_others(session, caplog):
+    due = datetime.now(timezone.utc) - timedelta(minutes=1)
+    prefix = f"it-cola-{uuid.uuid4().hex[:8]}"
+    posts = [
+        BlogPost(title=name, slug=f"{prefix}-{name}", status="scheduled", scheduled_for=due)
+        for name in ("antes", "falla", "despues")
+    ]
+    session.add_all(posts)
+    await session.commit()
+    bad_id, slugs = posts[1].id, [post.slug for post in posts]
+    # La BD rechaza publicar solo el segundo.
+    await session.execute(text(
+        f"ALTER TABLE blog_posts ADD CONSTRAINT it_falla CHECK (slug <> '{prefix}-falla' OR status <> 'published')"
+    ))
+    await session.commit()
+    try:
+        published = await _publish_due_posts(BlogPostRepository(session))
+        await session.commit()
+
+        rows = await session.execute(text("SELECT slug, status FROM blog_posts WHERE slug = ANY(:slugs)"), {"slugs": slugs})
+        assert dict(rows.all()) == dict(zip(slugs, ("published", "scheduled", "published")))
+        assert published == 2
+        errors = [record for record in caplog.records if record.levelname == "ERROR"]
+        assert [bad_id in record.getMessage() for record in errors] == [True]
+        assert "it_falla" in str(errors[0].exc_info[1])
+    finally:
+        await session.rollback()
+        await session.execute(text("ALTER TABLE blog_posts DROP CONSTRAINT it_falla"))
+        await session.execute(delete(BlogPost).where(BlogPost.slug.in_(slugs)))
+        await session.commit()
