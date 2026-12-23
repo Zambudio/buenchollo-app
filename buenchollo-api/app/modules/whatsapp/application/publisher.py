@@ -55,6 +55,9 @@ _JID = re.compile(r"^\d+@newsletter$")
 _resolved_jid: dict[str, tuple[str, datetime]] = {}
 ROLE_RECHECK = timedelta(hours=6)
 _last_alert: dict[str, datetime] = {}
+# Envíos que la pasarela rechazó (contestó que no), por si la BD no deja anotarlo: publicación →
+# `sending_at` de ese intento. Sin esto acabarían dados por publicados.
+_rejected: dict[str, datetime] = {}
 
 
 def _first_line(text: str) -> str:
@@ -129,21 +132,30 @@ class WhatsAppPublisher:
         if post is None:
             await self.session.commit()
             return 0
+        # Si falla la BD, el objeto caduca y ya no se puede leer.
+        post_id, title = post.id, self._title(post)
         try:
             published = await self._handle(post, now)
             await self.session.commit()
+            _rejected.pop(post_id, None)
             return published
         except Exception:
-            logger.exception("WhatsApp: error con la publicación %s", post.id)
+            logger.exception("WhatsApp: error con la publicación %s", post_id)
             await self.session.rollback()
+            await self._alert(
+                "error", f"⚠️ WhatsApp: fallo al procesar una publicación; no se repite si pudo salir. {title}", now
+            )
             return 0
 
     async def _handle(self, post: WhatsAppPost, now: datetime) -> int:
+        if post.sending_at is not None and _rejected.get(post.id) == post.sending_at:
+            post.sending_at = None  # consta que no salió
         if being_sent(post.sending_at, now):
             return 0
         if post.sending_at is not None:
             self._published(post, None, now)
             post.last_error = UNCONFIRMED
+            await self.session.commit()  # antes de avisar: si no se guarda, no se avisa en cada paso
             await self._notify(f"⚠️ WhatsApp: publicación sin confirmar tras un reinicio; revisa el Canal. {self._title(post)}")
             return 1
         if post.attempts >= MAX_ATTEMPTS:
@@ -175,6 +187,9 @@ class WhatsAppPublisher:
                 post.last_error = "La pasarela no confirmó la publicación (tiempo agotado); se da por publicada"
                 await self._notify(f"⚠️ WhatsApp no confirmó una publicación; revisa el Canal. {self._title(post)}")
                 return 1
+            # Sin respuesta de la pasarela no es seguro que no saliera.
+            if post.sending_at is not None and exc.status is not None:
+                _rejected[post.id] = post.sending_at
             post.sending_at = None
             if exc.offline:
                 await self._offline(str(exc), now)

@@ -19,6 +19,10 @@ from urllib.parse import parse_qs, urlparse
 
 MODELS = ("isnet-general-use", "u2net")
 MAX_BYTES = 20 * 1024 * 1024
+# De lo que se rechaza se lee hasta aquí, a trozos y sin guardarlo: si se cierra con
+# datos por leer, la conexión se corta y el cliente no recibe el motivo.
+MAX_DISCARD = 5 * MAX_BYTES
+DISCARD_TIMEOUT = 10
 TIMEOUT = 150  # menos que el cliente (180 s), para que reciba el motivo
 
 _one_at_a_time = threading.Lock()
@@ -70,6 +74,7 @@ class Handler(BaseHTTPRequestHandler):
         model = parse_qs(url.query).get("model", [""])[0]
         length = int(self.headers.get("Content-Length") or 0)
         if url.path != "/mask" or model not in MODELS or not 0 < length <= MAX_BYTES:
+            self._discard(length)
             self._reply(400, "petición no válida".encode())
             return
         photo = self.rfile.read(length)
@@ -80,6 +85,15 @@ class Handler(BaseHTTPRequestHandler):
             self._reply(500, str(exc)[:200].encode())
             return
         self._reply(200, mask, "image/png")
+
+    def _discard(self, length: int) -> None:
+        self.connection.settimeout(DISCARD_TIMEOUT)
+        left = min(length, MAX_DISCARD)
+        try:
+            while left > 0 and (chunk := self.rfile.read(min(left, 64 * 1024))):
+                left -= len(chunk)
+        except OSError:
+            pass  # el cliente ha dejado de enviar
 
     def _reply(self, status: int, body: bytes, content_type: str = "text/plain; charset=utf-8") -> None:
         self.send_response(status)

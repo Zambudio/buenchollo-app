@@ -55,6 +55,9 @@ sin navegador. Solo publica en el Canal: no lee ni contesta chats.
    | 504 | Enviado, pero sin acuse en 20 s | Se da por publicada y se avisa para revisar el Canal (sin duplicados) |
    | 401 / 403 | Token distinto entre API y pasarela | Sin intento; aviso de configuración |
    | sin respuesta tras enviar | Igual que 504 (la API espera hasta 120 s, más que la subida y el acuse juntos) | |
+
+   Si salió pero la base de datos no pudo guardarlo, no se repite: se avisa y, pasados 10 min, se da por publicada. Si la pasarela contestó
+   que no y no se pudo guardar, se vuelve a intentar. La que lleva más de una hora sin poder cerrarse pasa al final de la cola.
 4. El Canal (`WHATSAPP_CHANNEL`, JID o enlace) y el rol de la cuenta (propietaria o administradora) se comprueban al
    empezar y cada 6 h. Si no se encuentra o la cuenta no lo administra: no publica, no gasta intentos y avisa.
 

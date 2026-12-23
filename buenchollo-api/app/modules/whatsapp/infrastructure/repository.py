@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -52,7 +52,9 @@ class WhatsAppRepository:
     async def next_due(self, now: datetime) -> WhatsAppPost | None:
         """La pendiente más reciente que ya puede salir y cuyo chollo no ha
         caducado, bloqueada (SKIP LOCKED). Con cola acumulada sale primero lo
-        último publicado en Telegram."""
+        último publicado en Telegram. La que lleva más de una hora a medias (la
+        BD no deja cerrarla) va al final, para no frenar a las demás."""
+        stuck = func.coalesce(WhatsAppPost.sending_at < now - timedelta(hours=1), False)
         rows = await self.session.execute(
             select(WhatsAppPost)
             .where(
@@ -60,7 +62,7 @@ class WhatsAppRepository:
                 or_(WhatsAppPost.not_before.is_(None), WhatsAppPost.not_before <= now),
                 or_(WhatsAppPost.deal_id.is_(None), WhatsAppPost.deal_id.not_in(_expired_deal_ids(now))),
             )
-            .order_by(WhatsAppPost.created_at.desc())
+            .order_by(stuck.asc(), WhatsAppPost.created_at.desc())
             .limit(1)
             .with_for_update(skip_locked=True)
         )

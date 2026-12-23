@@ -3,6 +3,7 @@ se para sin gastar la cola y el servidor sobrevive a la muerte de un proceso."""
 
 import importlib.util
 import io
+import socket
 import subprocess
 import sys
 import threading
@@ -10,6 +11,7 @@ import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import requests
@@ -221,6 +223,40 @@ def test_un_proceso_colgado_se_corta(server, monkeypatch):
 @pytest.mark.parametrize(("path", "body"), [("/mask?model=otro", b"x"), ("/mask", b"x"), ("/x?model=u2net", b"x"), ("/mask?model=u2net", b"")])
 def test_peticion_no_valida(server, path, body):
     assert requests.post(server[0] + path, data=body).status_code == 400
+
+
+def test_una_foto_demasiado_grande_recibe_su_400(server):
+    """Sin leerla, la conexión se corta a mitad de subida y el 400 no llega, tampoco en Linux."""
+    url, _trace, module = server
+    body = bytes(module.MAX_BYTES + 5 * 1024 * 1024)
+    for _ in range(3):
+        assert requests.post(f"{url}/mask?model=u2net", data=body).status_code == 400
+    assert requests.post(f"{url}/mask?model=u2net", data=b"x").status_code == 200
+
+
+def test_lo_que_no_vale_se_descarta_por_trozos_y_con_limite(server, monkeypatch):
+    _url, _trace, module = server
+    reads = []
+
+    class Body:
+        def read(self, size):
+            reads.append(size)
+            return bytes(size)
+
+    handler = object.__new__(module.Handler)
+    handler.rfile, handler.connection = Body(), SimpleNamespace(settimeout=lambda seconds: None)
+    handler._discard(10 * module.MAX_DISCARD)
+    assert sum(reads) == module.MAX_DISCARD
+    assert max(reads) <= 64 * 1024, "nunca la foto entera en memoria"
+
+
+def test_quien_no_manda_lo_que_anuncia_no_deja_colgado_el_servidor(server, monkeypatch):
+    url, _trace, module = server
+    monkeypatch.setattr(module, "DISCARD_TIMEOUT", 0.2)
+    host, port = url.removeprefix("http://").split(":")
+    with socket.create_connection((host, int(port)), timeout=5) as client:
+        client.sendall(b"POST /mask?model=otro HTTP/1.0\r\nContent-Length: 1000\r\n\r\nx")
+        assert b" 400 " in client.recv(100)
 
 
 def test_el_servidor_solo_usa_la_biblioteca_estandar_al_arrancar():

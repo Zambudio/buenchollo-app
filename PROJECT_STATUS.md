@@ -3,6 +3,24 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Un fallo de la base de datos ya no descoloca a los programadores (en PR, sin desplegar)
+
+- **Problema**: al fallar la BD se seguía usando la sesión rota. En WhatsApp se perdía el registro con su identificador; una programación
+  no quedaba en error ni avisaba, y en el resumen nocturno se quedaban sin correo los usuarios siguientes. Reproducidos los tres con
+  PostgreSQL real.
+- **Arreglo**: primero se deshace la transacción y después se registra, con el identificador. Los demás siguen.
+- **Sin duplicados ni falsos «publicado»**: si el chollo ya salió en Telegram y no se pudo guardar, queda como publicado, con el motivo y
+  un aviso; antes quedaba 10 min a medias. Si consta que Telegram o WhatsApp lo rechazaron y tampoco se pudo anotar, ya no acaba como
+  publicado. Eso último se recuerda en memoria: si el scheduler se reinicia justo entonces, se da por publicado «sin confirmar» y se
+  avisa, como hasta ahora.
+- **Cambio de comportamiento**: si la BD falla antes de enviar, la programación manual queda en error y avisa. Antes se reintentaba sola.
+- **WhatsApp**: una publicación que la BD no deja cerrar ya no frena la cola más de una hora ni repite el aviso en cada paso.
+- **Quitafondos** (TD-102 cerrada): lee y descarta el cuerpo de lo que rechaza, a trozos de 64 KB y hasta 100 MB. Antes, con una foto de
+  más de 20 MB la conexión se cortaba y el motivo no llegaba. Comprobado en Linux y Windows, sin gastar más memoria.
+- **Despliegue**: actualizar el share y reiniciar `buenchollo-scheduler` y `buenchollo-rembg`. Sin migración, sin
+  dependencias, sin cambios de `.env` y sin reconstruir ni recrear nada.
+- **Vuelta atrás**: volver al commit anterior y los mismos reinicios.
+
 ## 2026-12-23 · Blog: carrusel de destacados (sin desplegar)
 
 - **Problema**: el destacado de arriba era también el último publicado y salía repetido justo debajo. Había 7 destacados porque el publicador

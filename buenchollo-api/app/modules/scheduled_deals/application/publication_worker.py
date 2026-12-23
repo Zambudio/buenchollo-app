@@ -5,6 +5,8 @@ from decimal import Decimal, ROUND_HALF_UP
 from collections.abc import Callable
 from typing import Protocol
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from app.core import events
 from app.core.channels import whatsapp_publishes
 from app.core.config import Settings
@@ -32,9 +34,14 @@ logger = logging.getLogger(__name__)
 # sigue abierta pasado este tiempo, el proceso cayó a mitad.
 UNCONFIRMED_AFTER = timedelta(minutes=10)
 UNCONFIRMED = "Publicada sin confirmar: el servicio se reinició durante el envío"
+SAVE_FAILED = "Enviada a Telegram, pero falló al guardarla: comprobar el canal"
 UNCLOSABLE = "A mitad de envío y no se puede cerrar: revisar a mano"
 # Cuánto se espera a que Amazon vuelva a responder antes de dar error.
 AMAZON_RETRY_WINDOW = timedelta(minutes=30)
+# Envíos que consta que no salieron, por si la BD no deja anotarlo: programación →
+# `claimed_at` de ese intento. Vive en el proceso del scheduler; sin esto, al
+# cerrar la reserva se darían por publicados.
+_unsent: dict[str, datetime] = {}
 
 
 def _is_auto(scheduled) -> bool:
@@ -112,6 +119,9 @@ class ScheduledPublicationWorker:
         # registro y la copia de WhatsApp).
         self._card: bytes | None = None
         self._sent_text: str | None = None
+        # Reserva hecha para la programación en curso y si el envío pudo llegar a salir.
+        self._claimed_at: datetime | None = None
+        self._maybe_sent = False
 
     async def process_due(self, now: datetime | None = None) -> int:
         """Una transacción por programación (como en scheduled_tasks, finding 8):
@@ -125,6 +135,7 @@ class ScheduledPublicationWorker:
         pending_ids = await self.repo.get_pending_ids_until(current_time + timedelta(minutes=5))
         processed = 0
         for scheduled_id in pending_ids:
+            self._sent_text, self._claimed_at, self._maybe_sent = None, None, False
             try:
                 scheduled = await self.repo.lock_pending(scheduled_id)
                 if scheduled is not None:
@@ -133,6 +144,8 @@ class ScheduledPublicationWorker:
                 await self.session.commit()
             except Exception:
                 logger.exception("Error de BD procesando la programacion %s", scheduled_id)
+                if self._claimed_at is not None and not self._maybe_sent:
+                    _unsent[scheduled_id] = self._claimed_at
                 await self.session.rollback()
         return processed
 
@@ -144,16 +157,22 @@ class ScheduledPublicationWorker:
         Una transacción por fila: la que no se pueda cerrar no frena a las demás."""
         for scheduled_id in await self.repo.get_unconfirmed_ids(now - UNCONFIRMED_AFTER):
             try:
-                await self._close_one_unconfirmed(scheduled_id)
+                await self._close_one_unconfirmed(scheduled_id, now)
             except Exception:
                 logger.exception("No se pudo cerrar la programación sin confirmar %s", scheduled_id)
                 await self.session.rollback()
                 await self._report_unclosable(scheduled_id)
 
-    async def _close_one_unconfirmed(self, scheduled_id: str) -> None:
+    async def _close_one_unconfirmed(
+        self, scheduled_id: str, now: datetime, reason: str = UNCONFIRMED,
+        cause: str = "el servicio se reinició mientras se enviaba",
+    ) -> None:
         scheduled = await self.repo.lock_unconfirmed(scheduled_id)
         if scheduled is None:
             await self.session.commit()
+            return
+        if _unsent.get(scheduled_id) == scheduled.claimed_at:
+            await self._close_unsent(scheduled, now)
             return
         logger.error("Programación %s sin confirmar: no se reenvía", scheduled.id)
         if _is_auto(scheduled) and self.auto_policy is not None:
@@ -162,14 +181,25 @@ class ScheduledPublicationWorker:
             scheduled.deal.status = "active"
             scheduled.deal.published_at = scheduled.claimed_at
         scheduled.status = ScheduledDealStatus.PUBLISHED
-        scheduled.cancellation_reason = UNCONFIRMED
+        scheduled.cancellation_reason = reason
         await self.repo.update(scheduled)
         await self.session.commit()
         if not _is_auto(scheduled):
             self._notify_admin(
-                f"⚠️ No se pudo confirmar la publicación de {scheduled.title}: el servicio se reinició "
-                "mientras se enviaba. Comprueba si salió en Telegram; no se reenvía sola."
+                f"⚠️ No se pudo confirmar la publicación de {scheduled.title}: {cause}. "
+                "Comprueba si salió en Telegram; no se reenvía sola."
             )
+
+    async def _close_unsent(self, scheduled: ScheduledDeal, now: datetime) -> None:
+        """Telegram no la aceptó y entonces no se pudo guardar."""
+        scheduled_id = scheduled.id
+        if _is_auto(scheduled) and self.auto_policy is not None:
+            scheduled.claimed_at = None
+            await self._release_auto(scheduled, "telegram", now)
+            await self.session.commit()
+        else:
+            await self._save_error(scheduled, "No salió en Telegram")
+        _unsent.pop(scheduled_id, None)
 
     async def _report_unclosable(self, scheduled_id: str) -> None:
         """Un solo aviso por programación: el motivo guardado dice que ya se dio."""
@@ -212,7 +242,7 @@ class ScheduledPublicationWorker:
             if reason:
                 await self._release_auto(fresh, reason, now)
                 return None
-        fresh.claimed_at = datetime.now(timezone.utc)
+        fresh.claimed_at = self._claimed_at = datetime.now(timezone.utc)
         await self.repo.update(fresh)
         await self.session.commit()
         return fresh
@@ -230,6 +260,7 @@ class ScheduledPublicationWorker:
         await self.auto_policy.released(scheduled, reason, now)
 
     async def _process_or_mark_error(self, scheduled: ScheduledDeal, now: datetime) -> None:
+        scheduled_id = scheduled.id  # si falla la BD, el objeto caduca y ya no se puede leer
         if _is_auto(scheduled):
             # Un fallo inesperado deshace lo no confirmado: si no llegó a
             # reservarse se reintenta; si ya se estaba enviando, no se repite.
@@ -242,18 +273,42 @@ class ScheduledPublicationWorker:
                 # Pasajero (429, 5xx, red): sigue pendiente y se reintenta en 5 min.
                 logger.warning("Amazon no responde para %s (%s); se reintenta", scheduled.id, exc)
                 return
-            await self._mark_error(scheduled, exc)
+            await self._mark_error(scheduled_id, exc, now)
         except Exception as exc:
-            await self._mark_error(scheduled, exc)
+            await self._mark_error(scheduled_id, exc, now)
 
-    async def _mark_error(self, scheduled: ScheduledDeal, exc: Exception) -> None:
-        logger.error("Error publicando programacion %s", scheduled.id, exc_info=exc)
+    async def _mark_error(self, scheduled_id: str, exc: Exception, now: datetime) -> None:
+        """Si lo que falló es la BD, la sesión solo vuelve a servir tras un rollback;
+        por eso la fila se vuelve a leer. Si esto también falla, queda como estaba:
+        pendiente si no se había reservado o, si no, a la espera de `_close_unconfirmed`."""
+        logger.error("Error publicando programacion %s", scheduled_id, exc_info=exc)
+        await self.session.rollback()
+        if self._sent_text is not None:
+            # Ya está en Telegram: como «error» parecería que hay que repetirla.
+            await self._close_one_unconfirmed(
+                scheduled_id, now, SAVE_FAILED, "se envió a Telegram, pero falló al guardarla"
+            )
+            return
+        scheduled = await self.repo.lock_pending(scheduled_id)
+        if scheduled is None and self._claimed_at is not None:
+            scheduled = await self.repo.lock_unconfirmed(scheduled_id)
+            if scheduled is None and not self._maybe_sent:
+                # Bloqueada por otro proceso (el vigilante de atrasadas): la cierra `_close_unconfirmed`.
+                _unsent[scheduled_id] = self._claimed_at
+            if scheduled is not None and scheduled.claimed_at != self._claimed_at:
+                return  # la está enviando otro proceso
+        if scheduled is not None:
+            # El detalle de un fallo de BD lleva la consulta y sus datos: solo en el log.
+            await self._save_error(
+                scheduled, "Fallo de la base de datos" if isinstance(exc, SQLAlchemyError) else str(exc) or type(exc).__name__
+            )
+
+    async def _save_error(self, scheduled: ScheduledDeal, detail: str) -> None:
         scheduled.status = ScheduledDealStatus.ERROR
-        scheduled.cancellation_reason = str(exc)[:500]
+        scheduled.cancellation_reason = detail[:500]
         await self.repo.update(scheduled)
-        self._notify_admin(
-            f"⚠️ Error al publicar automáticamente: {scheduled.title}. {str(exc)[:250]}"
-        )
+        await self.session.commit()
+        self._notify_admin(f"⚠️ Error al publicar automáticamente: {scheduled.title}. {detail[:250]}")
 
     async def _process_auto(self, scheduled: ScheduledDeal, now: datetime) -> None:
         """Programación del publicador automático (ADR-029). Se comprueba una sola
@@ -442,7 +497,9 @@ class ScheduledPublicationWorker:
 
     async def _deliver(self, scheduled: ScheduledDeal, post: ReadyPost, chat_id: str) -> bool:
         """La tarjeta y el texto enviados se guardan para la copia de WhatsApp."""
+        self._maybe_sent = True
         sent = await deliver_post(self.bot, post, chat_id)
+        self._maybe_sent = sent is not None
         self._card = sent.card if sent else None
         self._sent_text = sent.text if sent else None
         if sent and not post.automatic and in_doubt(self.bot):
