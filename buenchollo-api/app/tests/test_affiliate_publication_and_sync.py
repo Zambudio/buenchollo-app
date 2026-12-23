@@ -236,6 +236,30 @@ def test_sync_fallida_conserva_el_catalogo_anterior_y_redacta():
     assert feed["generation"] == 5 and feed["last_status"] == "error"
 
 
+def test_sync_vacia_conserva_el_catalogo_anterior():
+    repo = SyncRepo(_program(feeds=[{"feed_id": "90001", "selected": True, "generation": 5}]))
+    client = SyncClient()
+    client.iter_feed_file = lambda path: iter(())
+    report = asyncio.run(AwinFeedSync(repo, client).run())
+    assert report[0]["status"] == "error"
+    assert [r["product_key"] for r in repo.rows] == ["OLD"]
+    assert repo.program.feeds[0]["generation"] == 5
+
+
+@pytest.mark.parametrize("supports_import", [True, False])
+def test_sync_sin_importacion_guarda_solo_lo_que_usa_el_comparador(supports_import):
+    program = _program(feeds=[{"feed_id": "90001", "selected": True}], supports_import=supports_import)
+    repo = SyncRepo(program)
+    asyncio.run(AwinFeedSync(repo, SyncClient()).run())
+    row = next(r for r in repo.rows if r["product_key"] == "F-1001")
+    assert row["title"] and row["price"] and row["tracking_url"] and row["merchant_url"] and row["provider_updated_at"]
+    editor_only = (
+        "description", "specs", "image_url", "ean", "mpn", "model", "colour", "rrp_price", "normalized_url",
+        "merchant_product_id",
+    )
+    assert any(row[name] for name in editor_only) is supports_import
+
+
 # ── Endpoints ────────────────────────────────────────────────────────────────
 
 SECRET = "SUPERSECRET-awin-token-123"

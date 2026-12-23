@@ -318,6 +318,16 @@ def test_tradedoubler_por_ean():
     assert td.calls[0][1] == "8400000000031" and td.calls[0][3] is None
 
 
+def test_catalogo_solo_para_comparar_explica_por_que_no_se_importa():
+    program = _program(
+        supports_import=False, feeds=[{"feed_id": "76395", "selected": True, "available": True, "generation": 1}]
+    )
+    result = run(ImportOfferUseCase(FakeRepo([program]), FakeAwin(), FakeTD()), url="https://www.pccomponentes.com/product")
+    assert result.status == "catalog_unavailable"
+    assert result.message.startswith("El catálogo de esta tienda solo se usa para comparar. Rellena los datos a mano.")
+    assert "sin sincronizar" not in result.message
+
+
 def test_import_disabled_does_not_search_catalog():
     program = _program(supports_import=False)
     repo = FakeRepo([program])

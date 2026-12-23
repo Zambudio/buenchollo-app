@@ -5,7 +5,7 @@
 > función `20261108120000`; producción va por Alembic `20261124150000`)
 > con las credenciales de ambas redes configuradas en el NAS. **Coolmod (Awin) activo**
 > desde el 2026-11-21: feed 114170 sincronizado (12.995 productos) y contrastado con datos
-> reales. Samsung ES aceptado pero sin habilitar; el resto, ver la tabla del runbook.
+> reales. Samsung ES aceptado pero sin habilitar; el resto, ver la tabla del runbook (2026-12-23).
 >
 > **Para activar una tienda cuando la aprueben: [`AFFILIATE-ACTIVATION-RUNBOOK.md`](AFFILIATE-ACTIVATION-RUNBOOK.md).**
 
@@ -175,6 +175,6 @@ Credenciales de ambas redes configuradas; Awin y Tradedoubler responden a la con
 - **Tradedoubler** pide `sourceproducturl=true` y `priceHistory=true`: la comparación exacta por URL y el historial de 30 días necesitan esos campos opcionales. Conserva el enlace oficial del producto, sin acortamiento propio.
 - Se conserva `shippingCost=0` como envío gratuito (no es dato ausente) y `NaN` se trata como precio ausente.
 - Los enlaces de seguimiento exigen HTTPS, host exacto permitido, sin credenciales y puerto estándar; se rechazan dominios que solo terminan en `tradedoubler.com`.
-- Los feeds deseleccionados o marcados como no disponibles dejan de participar en las búsquedas, y `supports_import=false` impide consultar el catálogo (queda el flujo de solo enlace). Un CSV de Awin con esquema desconocido falla explícitamente y conserva el catálogo anterior.
+- Los feeds deseleccionados o marcados como no disponibles dejan de participar en las búsquedas, y `supports_import=false` impide consultar el catálogo desde el editor (queda el flujo de solo enlace) y hace que se guarde solo lo que usa «Buscar en otras tiendas»: la mitad de espacio. Al volver a ponerlo a `true` hay que sincronizar con `--force`. Un catálogo vacío cuenta como fallo y conserva el anterior. Un CSV de Awin con esquema desconocido falla explícitamente y conserva el catálogo anterior.
 
 **Limitaciones abiertas**: formato real de cada feed (Google frente a CSV de Awin) sin validar; programar publicaciones de redes no Amazon (TD-48); acortamiento de Tradedoubler no implementado; cuota de Awin limitada por proceso y no global entre workers; las condiciones e imágenes deben verificarse por programa, y la aceptación de un programa no basta para publicar automáticamente.

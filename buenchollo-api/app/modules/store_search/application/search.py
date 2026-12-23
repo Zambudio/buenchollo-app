@@ -37,7 +37,9 @@ async def search_stores(
 ) -> StoreSearchResult:
     first, *rest = await asyncio.gather(*(_ask(source, query, timeout) for source in (amazon, *others)))
     offers = [(store, offer) for store in rest for offer in store.offers if offer.price is not None]
+    # Con el envío que la tienda cobra aparte: si no, parecería más barata de lo que es.
     offers.sort(key=lambda entry: (
-        not is_console(entry[1].title, entry[1].price), entry[1].in_stock is False, entry[1].price
+        not is_console(entry[1].title, entry[1].price), not entry[1].main, entry[1].in_stock is False,
+        entry[1].price + (entry[1].shipping or 0),
     ))
     return StoreSearchResult(query, first, rest, offers[:MAX_OFFERS])

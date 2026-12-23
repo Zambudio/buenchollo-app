@@ -1,5 +1,6 @@
 """Las tiendas del buscador. Una fuente nueva (otra red, un proveedor de precios) se añade aquí."""
 
+import asyncio
 from functools import lru_cache
 
 from app.core import database
@@ -7,7 +8,7 @@ from app.core.config import get_settings
 from app.modules.store_search.application.amazon_source import AmazonSource
 from app.modules.store_search.domain.ports import StoreSource
 from app.modules.store_search.infrastructure.amazon_client import AmazonSearchClient
-from app.modules.store_search.infrastructure.awin_source import AwinCatalogSource
+from app.modules.store_search.infrastructure.awin_source import MAX_CONCURRENT, AwinCatalogSource
 
 
 def _open_session():
@@ -25,6 +26,15 @@ def amazon_source() -> AmazonSource:
 
 @lru_cache
 def other_sources() -> list[StoreSource]:
-    """Una vez por proceso: cada tienda limita sus consultas simultáneas."""
-    advertisers = [a.strip() for a in get_settings().store_search_awin_advertisers.split(",") if a.strip()]
-    return [AwinCatalogSource(advertiser, _open_session) for advertiser in advertisers]
+    """Una vez por proceso: todos los catálogos comparten las consultas simultáneas."""
+    slots = asyncio.Semaphore(MAX_CONCURRENT)
+    settings = get_settings()
+    unconfirmed = _ids(settings.store_search_unconfirmed_advertisers)
+    return [
+        AwinCatalogSource(advertiser, _open_session, slots, unconfirmed=advertiser in unconfirmed)
+        for advertiser in _ids(settings.store_search_awin_advertisers)
+    ]
+
+
+def _ids(csv: str) -> list[str]:
+    return [item.strip() for item in csv.split(",") if item.strip()]

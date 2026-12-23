@@ -49,6 +49,7 @@ const RESULT: StoreSearchResult = {
       url: "https://www.awin1.com/pclick.php?p=1",
       click_token: "tc",
       price: "259.94",
+      shipping: "3.94",
       in_stock: false,
       refurbished: true,
       updated_at: "2026-12-22T07:03:00Z",
@@ -154,6 +155,17 @@ describe("StoreSearch", () => {
     expect(within(others).getByText(/22 de diciembre.*8:03/)).toBeInTheDocument();
   });
 
+  it.each([
+    ["3.94", /\+ 3,94\s€ de envío aparte/],
+    ["0.00", "Envío gratis"],
+    [null, "Envío no indicado"],
+  ])("dice qué pasa con el envío (%s)", async (shipping, text) => {
+    api.search.mockResolvedValue(result({ offers: [{ ...RESULT.offers[0]!, shipping }] }));
+    await open();
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByText(/con el envío incluido si la tienda lo indica/)).toBeInTheDocument();
+  });
+
   it("la hora común es la de los artículos, no la del catálogo", async () => {
     const offers = [{ ...RESULT.offers[0]!, updated_at: "2026-12-20T12:15:00Z" }];
     api.search.mockResolvedValue(result({ offers }));
@@ -188,6 +200,45 @@ describe("StoreSearch", () => {
     await open();
     expect(await screen.findByText(/Coolmod no está disponible/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /en amazon/i })).toBeInTheDocument();
+  });
+
+  it("regresión: si no se ha podido mirar todo no se afirma que no lo tiene", async () => {
+    api.search.mockResolvedValue(
+      result({ stores: [{ ...COOLMOD, status: "incomplete" }], offers: [] }),
+    );
+    await open();
+    expect(await screen.findByText(/muchos artículos parecidos en Coolmod/)).toBeInTheDocument();
+    expect(screen.queryByText(/no hemos encontrado este producto en Coolmod/i)).toBeNull();
+    expect(screen.queryByText(/Coolmod no está disponible/)).toBeNull();
+  });
+
+  it("solo la tienda que lo necesita avisa de disponibilidad y envío por confirmar", async () => {
+    const offer = RESULT.offers[0]!;
+    const carrefour = {
+      ...offer,
+      store: "awin-2",
+      store_name: "Carrefour",
+      url: "https://www.awin1.com/pclick.php?p=2",
+      shipping: null,
+      in_stock: null,
+      unconfirmed: true,
+    };
+    const other = { ...offer, in_stock: true, unconfirmed: false };
+    api.search.mockResolvedValue(
+      result({
+        stores: [COOLMOD, { ...COOLMOD, key: "awin-2", name: "Carrefour" }],
+        offers: [other, carrefour],
+      }),
+    );
+    await open();
+    const notice = "Disponibilidad y envío por confirmar en la tienda";
+    const rows = within(await screen.findByRole("region", { name: "Otras tiendas" })).getAllByRole(
+      "listitem",
+    );
+    expect(within(rows[0]!).queryByText(notice)).toBeNull();
+    expect(within(rows[0]!).getByText("Disponible")).toBeInTheDocument();
+    expect(within(rows[1]!).getByText(notice)).toBeInTheDocument();
+    expect(within(rows[1]!).queryByText(/^disponible$|envío no indicado/i)).toBeNull();
   });
 
   it("avisa mientras busca y lleva allí el foco", async () => {
