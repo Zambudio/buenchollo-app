@@ -49,8 +49,8 @@
 - **Precios contrastados**: cinco de Amazon, iguales. De cuatro de Coolmod, tres iguales y uno 3 € más caro en su web; el Sony salía agotado y ya
   había. Es el retraso conocido del catálogo, que tenía 31 h.
 - **Tablas nuevas**: con la clave pública no devuelven nada. El clic de prueba se contó una vez y se borró.
-- **Tareas con el código nuevo**: la búsqueda automática de las 15:37 salió bien (6 búsquedas, 23 candidatos). Al escribir esto faltaba ver la
-  publicación programada de las 16:00.
+- **Tareas con el código nuevo**: salieron bien la búsqueda automática de las 15:37 (6 búsquedas, 23 candidatos) y la publicación
+  programada de las 16:00.
 - **Apagado**: `STORE_SEARCH_ENABLED=false` en el `.env` del NAS y reiniciar la API.
 - **Vuelta atrás completa**: con el código nuevo aún en el share, `alembic downgrade 20261222180000`; después, share a `6f74ab1` y los mismos
   reinicios. Sin el downgrade, la API antigua no arranca. La web, volviendo a la versión anterior en Cloudflare.
