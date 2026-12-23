@@ -197,7 +197,7 @@
 <tr>
   <td><a href="ADR-032-buscar-en-otras-tiendas.md">032</a></td>
   <td>🛒 Buscar en otras tiendas (Amazon y Coolmod)</td>
-  <td>🟡 Propuesto</td>
+  <td>✅ Aceptado</td>
   <td>2026-12-23</td>
 </tr>
 </tbody>
