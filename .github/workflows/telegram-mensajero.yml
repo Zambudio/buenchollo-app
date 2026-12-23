@@ -115,6 +115,8 @@ jobs:
       - name: Trasladar archivos al volumen y comprobación previa sin sesión
         run: |
           docker stop buenchollo-mensajero
+          # 0: ha terminado por su cuenta al recibir la señal; 137 sería matarlo a mitad de un envío.
+          test "$(docker inspect -f '{{.State.ExitCode}}' buenchollo-mensajero)" = 0
           mkdir origen && echo '{}' > origen/claves.json
           tar -C origen -cf - claves.json | docker run --rm -i --network none -v buenchollo-mensajero-sesion:/data buenchollo-mensajero:ci sh -c 'umask 077 && tar -xf - -C /data'
           docker run --rm --network none -v buenchollo-mensajero-sesion:/data buenchollo-mensajero:ci stat -c %a:%u /data/claves.json | grep -x 600:10001

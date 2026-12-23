@@ -160,13 +160,10 @@ class Handler(BaseHTTPRequestHandler):
         """Sin registro de peticiones."""
 
 
-async def serve(relay: Relay, token: str, port: int = PORT, stop: asyncio.Event | None = None) -> None:
-    loop, stop = asyncio.get_running_loop(), stop or asyncio.Event()
-    handler = type("BoundHandler", (Handler,), {"relay": relay, "loop": loop, "token": token})
+async def serve(relay: Relay, token: str, port: int, stop: asyncio.Event) -> None:
+    handler = type("BoundHandler", (Handler,), {"relay": relay, "loop": asyncio.get_running_loop(), "token": token})
     server = ThreadingHTTPServer(("", port), handler)
     server.daemon_threads = True
-    with contextlib.suppress(NotImplementedError):  # Windows
-        loop.add_signal_handler(signal.SIGTERM, stop.set)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     watching = asyncio.create_task(relay.watch())
     try:
@@ -177,6 +174,12 @@ async def serve(relay: Relay, token: str, port: int = PORT, stop: asyncio.Event 
         watching.cancel()
         # Espera a que termine el envío en curso, si lo hay.
         await relay.close()
+
+
+async def _run(relay: Relay, token: str) -> None:
+    stop = asyncio.Event()
+    asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, stop.set)
+    await serve(relay, token, PORT, stop)
 
 
 def main() -> int:
@@ -192,7 +195,7 @@ def main() -> int:
         return 1
     ledger = Ledger(folder / "registro.db")
     try:
-        asyncio.run(serve(Relay(ledger, lambda: make_client(folder)), token))
+        asyncio.run(_run(Relay(ledger, lambda: make_client(folder)), token))
     finally:
         ledger.close()
         lock.close()
