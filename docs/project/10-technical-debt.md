@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-23** (TD-92, visto al comprobar el despliegue de la PR #191; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-23** (TD-92 cerrada; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -149,9 +149,6 @@
 - **TD-89 — OpenAI como motor directo, con solo 3,5 s.** Con `AI_BASE_URL` vacío se usa el límite pensado para los modelos gratuitos, y
   una ficha tarda 2,7 s de media. Además hay que vaciar `AI_MODEL`, o se pide a OpenAI un modelo `omniroute/…`; la guía de configuración no
   lo dice. Producción no usa ese modo.
-- **TD-92 — `Event loop is closed` en el log del scheduler.** Dos veces el 2026-12-23 (9:50 y 10:05), al cerrarse un `AsyncClient` de httpx
-  cuyo bucle ya había terminado. Causa probable, sin reproducir: cada tarea usa su propio `asyncio.run()` y `llm_client.py` no cierra sus
-  clientes `AsyncOpenAI`. No falló ningún envío, pero ensucia el log con `ERROR`. Cerrar el cliente al acabar cada tarea.
 
 ## 🟢 Baja — publicación automática y envíos a Telegram (2026-12-23)
 
