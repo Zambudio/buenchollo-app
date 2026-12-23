@@ -22,9 +22,12 @@ Opción 3, en el módulo `store_search`, con un puerto por tienda (`StoreSource`
 
 - **Solo a petición:** botón en `/explorar` y `POST`, sin enlace que un robot pueda seguir. El servidor valida el texto.
 - **Amazon va en su bloque**, con su hora, el aviso de que puede cambiar y nuestro tag. Una llamada trae nuevo y usado. El resto de tiendas va
-  en otra lista por precio, con la hora real de su catálogo.
+  en otra lista por precio, con la hora real de cada artículo.
 - **Coincidencia prudente:** las reglas del ADR-030 más versiones (Ti, Pro, Ultra…), accesorios, fundas y equipos que contienen la pieza.
-  Ante la duda, el artículo no sale.
+  Ante la duda, el artículo no sale. La consola va antes que sus juegos y mandos, que por precio la taparían.
+- **Estado del producto:** Amazon da por nuevos muchos reacondicionados (`condition.value = New`) y solo lo dice el título. Se detecta ahí y se
+  enseña como «Reacondicionado». Al unir colores se conservan el nuevo y el usado más baratos.
+- **«No lo tenemos»** solo se dice sin filtros y si nuestra búsqueda ha respondido bien.
 - **Estado en PostgreSQL**, porque la API tiene 2 procesos y el scheduler es otro: turno común de llamadas, tope diario y caché.
 - **Clics:** el servidor firma cada enlace que genera y solo cuenta los suyos. No redirige, así que no hay redirección abierta.
 
@@ -38,6 +41,7 @@ Opción 3, en el módulo `store_search`, con un puerto por tienda (`StoreSource`
 | Tras un 429 | De 10 a 120 min sin buscar | También se para mientras espera la publicación automática |
 | Por IP | 6 al minuto y 40 al día | Por proceso de la API, como el resto de límites |
 | Caché de Amazon | 1 h; se vacía cada noche | Lo que su licencia permite para precios. Se guarda el enlace a la foto, nunca la foto |
+| Consultas al catálogo | 2 a la vez por proceso | La web comparte pocas conexiones; las demás esperan |
 | Catálogo de Awin | 72 h | Más viejo, la tienda sale como no disponible |
 | Clics | Por tienda y día, 25 meses | Sin IP, cuenta ni producto |
 
@@ -53,7 +57,7 @@ Opción 3, en el módulo `store_search`, con un puerto por tienda (`StoreSource`
 - Los precios de Coolmod tienen entre 1 y 2 días: la pantalla lo dice. Consultar en directo exigiría otra vía.
 - Solo salen tiendas de Awin incluidas en `STORE_SEARCH_AWIN_ADVERTISERS`, tras comprobar que su programa admite comparadores.
 - El navegador carga las fotos desde los servidores de Amazon, sin enviar la página de origen. La política de privacidad lo explica.
-- Buscar una consola enseña antes juegos y accesorios baratos (TD-94).
+- El catálogo se lee de 200 en 200 filas hasta reunir 12 artículos válidos: lo más barato suelen ser fundas. Límites conocidos, en TD-99.
 - La migración calcula `affiliate_feed_products.search_text` y bloquea esa tabla 1-2 s con 13.600 filas. El código anterior funciona con el
   esquema nuevo.
 

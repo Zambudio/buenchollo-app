@@ -155,9 +155,14 @@
 
 ## 🟢 Baja — buscar en otras tiendas (2026-12-23)
 
-- **TD-94 — Buscar una consola enseña antes juegos y accesorios.** «ps5» o «nintendo switch 2» encajan con todo lo que lleva ese nombre, y en
-  la lista por precio lo barato va delante. Los lotes («7800X3D + placa») también salen, con su título. Harían falta reglas por
-  tipo de producto; esperar a ver qué se busca de verdad.
+- **TD-99 — Límites conocidos de «Buscar en otras tiendas».** Ninguno enseña un precio equivocado:
+  - Los lotes («7800X3D + placa») salen con su título, y también algún accesorio de marca poco conocida que no diga qué es.
+  - La consola solo va delante si el título empieza por su nombre y cuesta 150 € o más (`is_console`). Si la tienda no la tiene, salen
+    sus juegos y mandos.
+  - Un enlace firmado se puede reenviar 30 veces por minuto e IP durante dos días: solo infla el recuento de clics.
+  - Con unas 8 publicaciones a la vez, las últimas llamarían juntas a Amazon, porque el turno espera 5 s como mucho
+    (`amazon_pace.py`).
+  - Dos IP pueden gastar las 150 búsquedas del día (el límite por IP es por proceso). Las publicaciones no lo notan.
 
 ## 🟢 Baja — publicación automática y envíos a Telegram (2026-12-23)
 

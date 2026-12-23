@@ -36,5 +36,6 @@ al final si los hay. Solo se consulta al pulsar (`POST`, sin enlace rastreable).
 
 - `GET /v1/store-search/status` → `{enabled}`.
 - `POST /v1/store-search` `{query}` → `amazon {status, checked_at, offers[]}`, `stores [{key, name, status, updated_at}]`, `offers[]`.
+  Los de Amazon llevan `refurbished`; los de las demás tiendas, su propio `updated_at`.
   Estados: `ok`, `empty`, `limit`, `unavailable`. 400 texto no válido, 429 límite por IP, 503 apagado.
 - `POST /v1/store-search/click` `{store, url, token}` → 204. No redirige: el enlace va directo a la tienda.
