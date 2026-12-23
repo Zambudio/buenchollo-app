@@ -53,7 +53,8 @@ _PHOTO_BOX = (PADDING, PADDING, 728, 768)  # tarjeta blanca de la foto
 _PHOTO_RADIUS = 28
 _PRODUCT_MAX = (612, 648)  # foto contenida (88 % de la tarjeta)
 _BADGE_ORIGIN = (56, 56)
-_BADGE_H, _BADGE_NOTE_H, _BADGE_GAP = 84, 30, 14
+_BADGE_H, _BADGE_GAP = 84, 14
+_CLEAR_TOP = _BADGE_ORIGIN[1] + _BADGE_H + _BADGE_GAP  # primera línea libre bajo la insignia
 _COL_X, _COL_W = 768, 400
 _COL_TOP, _COL_BOTTOM = 44, 764
 _LOGO_W = 340  # 260 en la especificación; ampliado a petición (2026-11-23)
@@ -231,12 +232,11 @@ def _draw_spaced(draw: ImageDraw.ImageDraw, x: float, baseline: float, text: str
     return x
 
 
-def _badge(canvas: Image.Image, text: str, note: str | None = None) -> None:
-    """`note`: segunda línea pequeña («sobre PVP»)."""
+def _badge(canvas: Image.Image, text: str) -> None:
     font = _font(64, "Bold")
     spacing = -2
     width = round(_text_width(text, font, spacing) + 44)
-    height = 10 + 64 + 10 + (_BADGE_NOTE_H if note else 0)
+    height = 10 + 64 + 10
     x, y = _BADGE_ORIGIN
     # Sombra suave verde: 0 10px 24px rgba(22,163,74,.35).
     shadow = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
@@ -247,8 +247,6 @@ def _badge(canvas: Image.Image, text: str, note: str | None = None) -> None:
     draw = ImageDraw.Draw(canvas)
     draw.rounded_rectangle((x, y, x + width, y + height), radius=18, fill=_GREEN)
     _draw_spaced(draw, x + 22, _baseline(y + 10, 64, 64), text, font, _WHITE, spacing)
-    if note:
-        draw.text((x + width / 2, _baseline(y + 74, 24, _BADGE_NOTE_H)), note, font=_font(24), fill=_WHITE, anchor="ms")
 
 
 def _price_parts(value: float) -> tuple[str, str]:
@@ -278,15 +276,10 @@ def _fitting_savings_size(text: str) -> int:
     return size
 
 
-def _clear_top(data: DealCardData) -> int:
-    """Primera línea libre por debajo de la insignia."""
-    return _BADGE_ORIGIN[1] + _BADGE_H + (_BADGE_NOTE_H if data.recommended else 0) + _BADGE_GAP
-
-
 def _product_box(data: DealCardData) -> tuple[int, int]:
     if not data.clear_badge:
         return _PRODUCT_MAX
-    return _PRODUCT_MAX[0], _PHOTO_BOX[3] - 24 - _clear_top(data)
+    return _PRODUCT_MAX[0], _PHOTO_BOX[3] - 24 - _CLEAR_TOP
 
 
 def _compose(data: DealCardData, product: Image.Image, discount: int, savings: float) -> Image.Image:
@@ -298,10 +291,9 @@ def _compose(data: DealCardData, product: Image.Image, discount: int, savings: f
     cx = (_PHOTO_BOX[0] + _PHOTO_BOX[2]) / 2
     cy = (_PHOTO_BOX[1] + _PHOTO_BOX[3]) / 2
     if data.clear_badge:
-        top = _clear_top(data)
-        cy = max(cy, top + product.height / 2)
+        cy = max(cy, _CLEAR_TOP + product.height / 2)
     canvas.alpha_composite(product, (round(cx - product.width / 2), round(cy - product.height / 2)))
-    _badge(canvas, f"-{discount}%", "sobre PVP" if data.recommended else None)
+    _badge(canvas, f"-{discount}%")
     draw = ImageDraw.Draw(canvas)
 
     # Columna derecha: grupo de datos centrado en el hueco sobre el logo.
