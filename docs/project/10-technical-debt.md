@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-23** (PR #188, publicación automática de chollos: TD-56 cerrada, TD-75 a falta del `.env`, y nuevas TD-84 y TD-85; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-23** (PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -131,17 +131,24 @@
   Opciones: un `pg_advisory_lock` alrededor del refresco o que el panel solo encole el job
   del scheduler. Detectado en la revisión de Codex del PR #144.
 
-## 🔴 Alta — modelo de OpenAI con fecha de apagado (2026-12-22)
+## 🟠 Media — excepción en la auditoría de dependencias (2026-12-22)
 
 - **TD-76 — Excepción de Pillow en `pip-audit`, revisar el 2027-01-15** (o antes, si Pillow publica la corrección).
   `GHSA-rr9w-vmjp-9cg9` (CVE-2026-137940, moderada, publicada el 2026-12-22) afecta a Pillow 13.0.0, la última
   versión, y a la división y el módulo de `ImageMath`. Ni la API ni sus dependencias, ni `buenchollo-rembg`, lo usan
   (comprobado en los contenedores). El propietario autorizó ignorar solo ese aviso en `.github/workflows/ci.yml`.
   Cuando haya versión corregida: subir Pillow y quitar `--ignore-vuln`.
-- **TD-75 — `gpt-4o` se apaga el 2027-01-14** ([lista de OpenAI](https://developers.openai.com/api/docs/deprecations),
-  sustituto `gpt-6-luna`). Era el valor por defecto de `OPENAI_MODEL`: respaldo de los modelos gratuitos y motor «OpenAI» del panel
-  (fichas, categorías, textos y hashtags de Telegram). Desde el 2026-12-23 el valor por defecto en el código es `gpt-6-luna`. El `.env`
-  del NAS no define `OPENAI_MODEL`, así que **solo falta desplegar** API y scheduler antes de esa fecha y comprobar una ficha con el motor «OpenAI».
+
+## 🟢 Baja — cliente de IA (revisión de la PR #197, 2026-12-23)
+
+- **TD-87 — Respaldos gratuitos por defecto ya retirados.** `gemini-2.0-flash`, `llama-3.3-70b-versatile` y `deepseek-chat`, en
+  `config.py` (`ai_fallback_models`) y `.env.example`. Un entorno sin `AI_FALLBACK_MODELS` gasta en ellos dos intentos antes de llegar a
+  OpenAI. No afecta a producción: el NAS define otros tres. Poner modelos vigentes en los dos sitios.
+- **TD-88 — Se aceptan textos cortados.** `_accept` (`llm_client.py`) no mira `finish_reason`: si la respuesta se corta por el límite de
+  tokens, el texto a medias se da por bueno. Un JSON cortado sí se rechaza. Tratar `length` como respuesta no válida.
+- **TD-89 — OpenAI como motor directo, con solo 3,5 s.** Con `AI_BASE_URL` vacío se usa el límite pensado para los modelos gratuitos, y
+  una ficha tarda 2,7 s de media. Además hay que vaciar `AI_MODEL`, o se pide a OpenAI un modelo `omniroute/…`; la guía de configuración no
+  lo dice. Producción no usa ese modo.
 
 ## 🟢 Baja — publicación automática y envíos a Telegram (2026-12-23)
 
@@ -151,6 +158,11 @@
 - **TD-85 — Una automática que no se puede cerrar para el publicador.** Si tras una caída a mitad de envío sus datos no se pueden
   aplicar a la ficha, sigue contando como pendiente (`has_pending_auto`) y no se puede editar ni borrar desde el panel. Avisa una
   vez en Admin, pero hay que arreglarla en la base de datos. Solo se ha visto forzándolo. Falta explicar en la guía cómo hacerlo.
+
+- **TD-90 — La regla de «casi iguales» depende de la ficha.** El tipo sale de la subcategoría de la web y la marca, del texto de la
+  ficha: un producto mal clasificado, o una submarca que no esté en `_SAME_HOUSE` (`domain/similar.py`), se escapa. De 849 chollos
+  publicados en 60 días, 22 no tienen marca. Si se repite en la práctica, ampliar esa lista.
+- **TD-91 — «Próximos candidatos» enseña la cola por puntuación**, con variantes y casi iguales, no el orden en que saldrán.
 
 ## 🟢 Baja — quitafondos del blog (2026-12-23)
 

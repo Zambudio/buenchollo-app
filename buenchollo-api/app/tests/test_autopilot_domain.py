@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.modules.deal_autopilot.domain import rules as R
@@ -20,6 +21,7 @@ from app.modules.deal_autopilot.domain.rhythm import (
     next_mark,
 )
 from app.modules.deal_autopilot.domain.selection import rank
+from app.modules.deal_autopilot.domain.similar import Kind, product_types, same_brand
 from app.modules.deal_autopilot.domain.targets import BY_KEY, TARGETS, next_batch
 
 NOW = datetime(2026, 12, 23, 11, 0, tzinfo=timezone.utc)
@@ -244,6 +246,46 @@ def test_no_repite_familia_ni_marca_seguidas_si_hay_alternativa():
     assert rank([a, b, c], [("audio", "Sony")])[0] is c
     assert rank([a], [("audio", "Sony")]) == [a]
     assert rank([a, b, c], [])[0] is a
+
+
+# ── Casi iguales ─────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("one,other,same", [
+    ("Lenovo", "LENOVO", True), ("Logitech", "Logitech G", True), ("eufy", "eufy Security", True),
+    ("Power A", "PowerA", True), ("HP", "HyperX", False), ("Trust", "GXTrust", False), ("Sony", "JBL", False),
+    ("", "", False), (None, "Sony", False),
+    ("WD", "Western Digital", True), ("WD_BLACK", "Western Digital", True), ("WD Black", "WD", True),
+    ("POCO", "Xiaomi", True), ("Redmi", "POCO", True), ("Soundcore", "Anker", True), ("Anker Soundcore", "Soundcore", True),
+    ("WD", "SanDisk", False), ("eufy", "Anker", False), ("Poco Loco", "Sony", False),
+])
+def test_misma_marca(one, other, same):
+    assert same_brand(one, other) is same_brand(other, one) is same
+
+
+def test_el_tipo_es_la_subcategoria_y_si_no_dice_nada_no_se_inventa():
+    assert product_types("monitores") == {"monitores"}
+    assert product_types("auriculares") == product_types("auriculares-bluetooth")
+    assert product_types(None) == product_types("varios-y175") == product_types("accesorios-5rl7") == frozenset()
+    # La web guarda aspiradores y robots en «Varios»: ahí manda lo que se buscó.
+    assert product_types("varios-hh4f", "robot-aspirador") == {"robot-aspirador"}
+    assert product_types("varios-hh4f", "aspirador") == {"aspirador"}
+    # La IA la puso en otra categoría: valen las dos.
+    assert product_types("tablets", "smartphone") == {"tablets", "smartphones-list"}
+
+
+@pytest.mark.parametrize("hours", [-1, 721, 10**11])
+def test_las_horas_de_casi_iguales_tienen_limites(hours):
+    with pytest.raises(ValidationError):
+        Settings(autopilot_similar_hours=hours)
+    assert [Settings(autopilot_similar_hours=h).autopilot_similar_hours for h in (0, 720)] == [0, 720]
+
+
+def test_casi_iguales_es_misma_marca_y_mismo_tipo():
+    monitor = Kind("Lenovo", product_types("monitores"))
+    assert monitor.like(Kind("lenovo", product_types(None, "monitor-4k")))
+    assert not monitor.like(Kind("MSI", monitor.types)) and not monitor.like(Kind("Lenovo", product_types("tablets")))
+    assert not Kind("Lenovo", frozenset()).like(Kind("Lenovo", frozenset()))
+    assert not Kind(None, monitor.types).like(Kind(None, monitor.types))
 
 
 # ── Búsquedas ────────────────────────────────────────────────────────────────

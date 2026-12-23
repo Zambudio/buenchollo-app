@@ -13,6 +13,10 @@ Instagram. **Se instala apagada** y se maneja desde `/admin/automatico`. Por qu�
 | **Prueba** | Envía hasta 10 ejemplos al canal Admin, uno cada 30 min entre las 8:00 y las 24:00. No crea chollos ni toca la web o las redes, y esos productos pueden salir después |
 | **En marcha** | Publica cada 15, 30 o 60 min según los buenos chollos que haya en cola |
 
+La prueba elige **igual que en marcha** (es el mismo código): sin variantes de lo ya enseñado y alternando categoría y marca.
+Cuenta como publicadas las muestras de los últimos 7 días, también las de pruebas anteriores. Solo cambian el ritmo (30 min
+fijos) y el tope de 10. Lo enseñado en una prueba no cuenta después, al poner en marcha.
+
 El cambio vale desde el siguiente turno (5 min como mucho), sin reiniciar. Lo programado a mano funciona igual en los tres.
 
 La primera prueba tarda: antes tiene que encontrar candidatos, y las búsquedas salen a los minutos 7 y 37 entre las 7:00
@@ -32,7 +36,7 @@ Procedimiento general: [`08-deployment.md`](../project/08-deployment.md). Lo par
    ```bash
    $DOCKER restart buenchollo-api
    # esperar a que /health/ready responda 200
-   $DOCKER exec buenchollo-api alembic current   # 20261222120000 (head)
+   $DOCKER exec buenchollo-api alembic current   # la última de alembic/versions (head)
    $DOCKER restart buenchollo-scheduler
    ```
    La migración espera como mucho 3 s a que se liberen las tablas. Si algo las tiene ocupadas, falla sin cambiar nada
@@ -65,10 +69,26 @@ Y aparte, los errores de cada red, los 429 de Amazon y la transferencia de Supab
 Pulsar **Apagado**. Lo que estaba reservado y sin enviar no sale. Lo que ya entró en las colas de WhatsApp, Facebook e
 Instagram sí termina de salir.
 
+## Casi iguales
+
+Como mucho **uno de la misma marca y tipo de producto cada 24 horas**: un monitor Lenovo, unos auriculares JBL. Cuentan los del
+dueño, publicados o programados, 24 horas antes y después; los suyos nunca se bloquean. Si no queda ninguno que cumpla, se
+espera. Las fichas que la revisión diaria de precios reactiva sola no cuentan, porque nadie las ha publicado.
+Se cambia con `AUTOPILOT_SIMILAR_HOURS` (de 0 a 720; `0` quita la regla) y el panel enseña el valor vigente.
+
+- **Tipo**: la subcategoría de la web. Se juntan las repetidas (auriculares y auriculares Bluetooth, televisores y smart TV,
+  las dos de NAS). «Varios» y «accesorios» no dicen qué es el producto: en un candidato se usa entonces la búsqueda que lo encontró.
+- **Marca**: la de Amazon o la de la ficha; «Logitech» y «Logitech G» son la misma. También WD, WD_BLACK y Western Digital;
+  Xiaomi, POCO y Redmi; y Anker y Soundcore. La lista está en `_SAME_HOUSE` (`domain/similar.py`).
+- **Si falta la marca o el tipo, no se inventa**: ese producto no cuenta para la regla. El de «mismo producto en 7 días» sigue.
+
+Fallos conocidos: una ficha mal clasificada cuenta como otro tipo; las submarcas que no están en
+esa lista (eufy y Anker) se toman por marcas distintas; unos cascos y unos auriculares de botón son el mismo tipo.
+
 ## Ajustar
 
 - **Marcas**: en el panel, una por línea; con `*` al final sale antes.
-- **Descuentos, horario, ritmo y topes**: en el `.env` del NAS. Un `restart` no lo relee: hay que recrear los servicios
+- **Descuentos, horario, ritmo, casi iguales y topes**: en el `.env` del NAS. Un `restart` no lo relee: hay que recrear los servicios
   con `docker-compose -p buenchollo-api up -d --force-recreate buenchollo-api buenchollo-scheduler`.
 
 ## Si algo va mal

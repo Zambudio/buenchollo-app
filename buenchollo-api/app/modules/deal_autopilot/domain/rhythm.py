@@ -64,6 +64,12 @@ def is_due(slot: datetime, last_published: datetime | None, interval: int) -> bo
     return last_published is None or slot - last_published >= timedelta(minutes=interval) - SEND_DELAY
 
 
+def similar_window(slot: datetime, similar: timedelta) -> tuple[datetime, datetime]:
+    """Entre qué horas otra publicación casi igual está demasiado cerca de `slot`. Se
+    mide desde la hora programada, no desde la del envío, que va unos segundos después."""
+    return slot - similar + SEND_DELAY, slot + similar
+
+
 def clashes_with_manual(slot: datetime, manual_times: Sequence[datetime], policy: RhythmPolicy) -> bool:
     """¿Hay algo manual pendiente a menos de `manual_gap` de esa hora?"""
     return any(abs(slot - moment) < policy.manual_gap for moment in manual_times)

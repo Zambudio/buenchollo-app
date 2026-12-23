@@ -25,6 +25,7 @@ export interface AutopilotStatus {
   expensive_from: number;
   max_discount: number;
   min_price: number;
+  similar_hours: number;
   queue_size: number;
   queue: AutopilotQueueItem[];
   published_today: number;

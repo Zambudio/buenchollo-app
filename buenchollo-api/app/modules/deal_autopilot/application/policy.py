@@ -9,7 +9,13 @@ from app.modules.catalog.infrastructure.repository import CatalogRepository
 from app.modules.deal_autopilot.application.health import record_failure
 from app.modules.deal_autopilot.domain.identity import ProductRef, title_keys
 from app.modules.deal_autopilot.domain.models import DISCARDED, MODE_LIVE, READY
-from app.modules.deal_autopilot.domain.rhythm import SEND_DELAY, RhythmPolicy, clashes_with_manual, in_window
+from app.modules.deal_autopilot.domain.rhythm import (
+    SEND_DELAY,
+    RhythmPolicy,
+    clashes_with_manual,
+    in_window,
+    similar_window,
+)
 from app.modules.deal_autopilot.domain.rules import REPEATED, SELLER_CHANGED, Offer, Rules, offer_problems, seller_changed
 from app.modules.deal_autopilot.infrastructure.repository import AutopilotRepository
 from app.modules.deals.application.deal_service import DealService
@@ -39,6 +45,7 @@ TELEGRAM = "telegram"
 CARD = "tarjeta"
 SEND_FAILURES = {TELEGRAM: "Telegram no aceptó la publicación", CARD: "No se pudo generar la tarjeta de oferta"}
 NEAR_MANUAL = "manual_cerca"
+SIMILAR = "casi_igual"
 PRICE_UP = "precio_ha_subido"
 REFERENCE_CHANGED = "precio_anterior_ha_cambiado"
 
@@ -53,6 +60,7 @@ class AutopilotPolicy:
         self.rules = Rules.from_settings(settings)
         self.rhythm = RhythmPolicy.from_settings(settings)
         self.repeat = timedelta(days=settings.autopilot_repeat_days)
+        self.similar = timedelta(hours=settings.autopilot_similar_hours)
 
     async def before_check(self, scheduled: ScheduledDeal, now: datetime) -> str | None:
         if await self.repo.mode() != MODE_LIVE:
@@ -107,7 +115,16 @@ class AutopilotPolicy:
         )
         if await self._ref(scheduled) in taken:
             return REPEATED
-        return None
+        return SIMILAR if await self._like_another(scheduled) else None
+
+    async def _like_another(self, scheduled: ScheduledDeal) -> bool:
+        if not self.similar:
+            return False
+        own = await self.repo.kind_of_scheduled(scheduled.id)
+        near = await self.repo.kinds_around(
+            *similar_window(scheduled.scheduled_at, self.similar), exclude_deal_id=scheduled.deal_id
+        )
+        return own is not None and any(own.like(kind) for kind in near)
 
     async def _ref(self, scheduled: ScheduledDeal) -> ProductRef:
         candidate = await self.repo.candidate_for(scheduled.id)
@@ -131,7 +148,7 @@ class AutopilotPolicy:
         if candidate is None:
             return
         attempts = candidate.attempts + (reason in SEND_FAILURES)
-        if reason in (MODE_CHANGED, LATE, AMAZON, NEAR_MANUAL):
+        if reason in (MODE_CHANGED, LATE, AMAZON, NEAR_MANUAL, SIMILAR):
             values = {"status": READY, "not_before": None}
         elif reason in SEND_FAILURES and attempts < MAX_ATTEMPTS:
             values = {"status": READY, "not_before": now + RETRY_AFTER}
