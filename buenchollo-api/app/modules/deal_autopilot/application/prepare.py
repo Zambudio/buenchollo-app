@@ -32,6 +32,7 @@ from app.modules.deal_autopilot.domain.rhythm import (
     RhythmPolicy,
     choose_interval,
     clashes_with_manual,
+    goes_next,
     in_window,
     is_due,
     next_mark,
@@ -47,7 +48,7 @@ from app.modules.deal_autopilot.domain.rules import (
     reference_type,
     seller_changed,
 )
-from app.modules.deal_autopilot.domain.selection import MEMORY, rank
+from app.modules.deal_autopilot.domain.selection import MEMORY, Shown, neighbours, rank, repeats_type
 from app.modules.deal_autopilot.domain.similar import Kind, product_types
 from app.modules.deal_autopilot.domain.targets import BY_KEY
 from app.modules.deal_autopilot.infrastructure.amazon_search import AmazonPausedError, BudgetedAmazon
@@ -131,7 +132,7 @@ class PrepareDeal:
         # Lo ya usado cuando se cargó la cola, y cuándo fue.
         self._taken = ProductIndex()
         self._kinds: list[Kind] = []
-        self._recent: list[tuple[str | None, str | None]] = []
+        self._recent: list[Shown] = []
         self._looked_at = _utcnow()
 
     async def tick(self, now: datetime) -> str:
@@ -190,7 +191,7 @@ class PrepareDeal:
             return NOT_YET
         if await self._manual_near(slot):
             return "hay una manual cerca"
-        prepared = await self._choose(queue, now)
+        prepared = await self._choose(queue, now, slot, interval)
         if prepared is None:
             return "ninguno sigue siendo buena oferta"
         return await self._schedule(prepared, slot)
@@ -207,13 +208,13 @@ class PrepareDeal:
         await learn_parents(self.repo, self.amazon, now, self.repeat, calls=1)
         self._taken = await self.repo.taken_products(now, self.repeat)
         self._kinds = await self._kinds_near(slot)
-        recent = [(p.at, p.family, p.brand) for p in await self.repo.recent_publications(MEMORY)]
+        recent = [(p.at, p) for p in await self.repo.recent_publications(MEMORY)]
         shown = await self.repo.tested_candidates(now - self.repeat)
         for item in shown:
             self._taken.add(item.ref)
         self._kinds += [item.kind for item in shown if item.tested_at > slot - self.similar + SEND_DELAY]
-        recent += [(item.tested_at, item.family, item.brand) for item in shown]
-        self._recent = [(family, brand) for _, family, brand in sorted(recent, key=lambda r: r[0], reverse=True)]
+        recent += [(item.tested_at, item) for item in shown]
+        self._recent = [item for _, item in sorted(recent, key=lambda r: r[0], reverse=True)]
         # Lo casi igual a algo cercano ni se lee: la cola entera puede ser larga.
         blocked = [group for group in groups if self._similar_to_near(group.kind)]
         return self._distinct(await self.repo.ready_candidates(now, without=blocked))
@@ -264,14 +265,22 @@ class PrepareDeal:
             result.append(candidate)
         return result
 
-    async def _choose(self, queue: list[QueuedCandidate], now: datetime) -> Prepared | None:
+    async def _choose(
+        self, queue: list[QueuedCandidate], now: datetime, slot: datetime, interval: int
+    ) -> Prepared | None:
         """El mejor que siga siendo buena oferta ahora mismo, con sus textos."""
-        best = rank(queue, self._recent)[:CHECKED_AT_ONCE]
+        manual = await self.repo.next_manual(slot)
+        following = manual if manual and goes_next(manual.at, slot, interval, self.rhythm) else None
+        near = neighbours(self._recent, following)
+        best = rank(queue, self._recent, following)[:CHECKED_AT_ONCE]
         offers = await self.amazon.offers([c.asin for c in best], now)
         today = now.astimezone(MADRID).date()
         seen = await self.repo.seen_prices(offers, today)
         nodes = await self.repo.categories()
+        fallback: Prepared | None = None
         for item in best:
+            if fallback and repeats_type(item.kind, near) >= repeats_type(fallback.kind, near):
+                break  # este y los que siguen repiten lo mismo que el que ya está listo
             offer = offers.get(item.asin)
             problems = [GONE] if offer is None else offer_problems(
                 offer, self.rules, None, now, seen.get(item.asin)
@@ -299,11 +308,19 @@ class PrepareDeal:
             kind = Kind(candidate.brand, product_types(slug, candidate.target))
             if self._similar_to_near(kind):
                 continue
-            return Prepared(
+            prepared = Prepared(
                 candidate, offer, {**copy, "title": title}, kind, reference_type(offer, seen.get(item.asin))
             )
+            # Con esa categoría repite tipo con lo de al lado y puede haber otro que no.
+            # Si al final no lo hay, sale este: no se pierde el hueco.
+            if repeats_type(kind, near) > repeats_type(item.kind, near) and any(
+                repeats_type(other.kind, near) < repeats_type(kind, near) for other in queue if other is not item
+            ):
+                fallback = fallback or prepared
+                continue
+            return prepared
         await self.repo.commit()
-        return None
+        return fallback
 
     async def _discard(self, candidate_id: str, reason: str, until: datetime) -> None:
         logger.info("Candidato %s descartado: %s", candidate_id, reason)
@@ -387,7 +404,7 @@ class PrepareDeal:
         if state.last_test_at is not None and now - state.last_test_at < timedelta(minutes=every) - SEND_DELAY:
             return "todavía no toca"
         queue = await self._load_queue(now, now)
-        prepared = await self._choose(queue, now) if queue else None
+        prepared = await self._choose(queue, now, now, every) if queue else None
         if prepared is None:
             return NOTHING_GOOD
         if await self.repo.mode() != MODE_TEST:

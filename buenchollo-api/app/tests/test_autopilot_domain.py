@@ -16,6 +16,7 @@ from app.modules.deal_autopilot.domain.rhythm import (
     RhythmPolicy,
     choose_interval,
     clashes_with_manual,
+    goes_next,
     in_window,
     is_due,
     next_mark,
@@ -237,15 +238,47 @@ def test_hueco_con_lo_manual():
 
 # ── Variedad ─────────────────────────────────────────────────────────────────
 
-def item(family, brand, score):
-    return SimpleNamespace(family=family, brand=brand, score=score)
+def item(family, brand, score=0, types=()):
+    return SimpleNamespace(family=family, score=score, kind=Kind(brand, frozenset(types)))
 
 
 def test_no_repite_familia_ni_marca_seguidas_si_hay_alternativa():
     a, b, c = item("audio", "Sony", 90), item("pc", "Sony", 80), item("pc", "LG", 60)
-    assert rank([a, b, c], [("audio", "Sony")])[0] is c
-    assert rank([a], [("audio", "Sony")]) == [a]
+    assert rank([a, b, c], [item("audio", "Sony")])[0] is c
+    assert rank([a], [item("audio", "Sony")]) == [a]
     assert rank([a, b, c], [])[0] is a
+
+
+def test_primero_se_evita_el_tipo_y_despues_la_familia_con_la_de_antes_y_la_de_despues():
+    headphones = item("audio", "JBL", 90, ["auriculares-bluetooth"])
+    speaker = item("audio", "Bose", 80, ["altavoces"])
+    monitor = item("pc", "LG", 60, ["monitores"])
+    queue, near = [headphones, speaker, monitor], item("audio", "Sony", types=["auriculares-bluetooth"])
+    assert rank(queue, [near]) == rank(queue, [], near) == [monitor, speaker, headphones]
+    # Otra familia no basta: los mismos auriculares pueden estar guardados en otra.
+    elsewhere = item("gaming", "Sony", types=["auriculares-bluetooth"])
+    assert rank(queue, [], elsewhere) == [speaker, monitor, headphones]
+    # Repetir con las dos es peor que con una, y sin alternativa sale igual.
+    assert rank([headphones, monitor], [near], item("pc", "HP", types=["monitores"]))[0] is headphones
+    assert rank([headphones], [near], near) == [headphones]
+    # Sin tipo conocido no se inventa: decide la familia.
+    unknown = item("audio", "Sony")
+    assert rank(queue, [], unknown)[0] is monitor
+
+
+@pytest.mark.parametrize("minutes,interval,expected", [
+    (15, 15, True), (29, 15, True),                        # la automática siguiente chocaría con ella
+    (30, 15, False), (74, 60, True), (75, 60, False),      # ya cabe otra en medio
+])
+def test_manual_que_sale_justo_despues(minutes, interval, expected):
+    assert goes_next(NOW + timedelta(minutes=minutes), NOW, interval, POLICY) is expected
+
+
+def test_por_la_noche_la_siguiente_automatica_es_la_de_la_apertura():
+    slot = datetime(2026, 12, 21, 23, 45, tzinfo=MADRID)
+    opening = datetime(2026, 12, 22, 8, 0, tzinfo=MADRID)
+    assert goes_next(opening + timedelta(minutes=14), slot, 15, POLICY)
+    assert not goes_next(opening + timedelta(minutes=15), slot, 15, POLICY)
 
 
 # ── Casi iguales ─────────────────────────────────────────────────────────────

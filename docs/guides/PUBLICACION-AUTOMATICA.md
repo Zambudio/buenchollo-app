@@ -92,6 +92,13 @@ Se cambia con `AUTOPILOT_SIMILAR_HOURS` (de 0 a 720; `0` quita la regla) y el pa
 Fallos conocidos: una ficha mal clasificada cuenta como otro tipo; las submarcas que no están en
 esa lista (eufy y Anker) se toman por marcas distintas; unos cascos y unos auriculares de botón son el mismo tipo.
 
+## Dos seguidos del mismo tipo
+
+Además, **se evita que salgan seguidos dos del mismo tipo de producto**, aunque sean de marcas distintas (unos auriculares Sony y
+después otros JBL). Se mira lo último que salió y la manual que saldrá justo después, si no cabe otra automática en medio. Primero se
+evita el tipo y después la categoría. Es una preferencia: si no hay otra cosa buena, sale igual, con los mismos filtros de calidad.
+Las manuales ni se tocan ni se mueven. Igual en prueba y en marcha. El tipo es el de «Casi iguales»; si no se sabe, decide la categoría.
+
 ## El precio anterior: «antes», «PVP recomendado» o descartado
 
 Amazon da un precio de referencia y dice de qué tipo es. Casi siempre es `LIST_PRICE`, el recomendado, que puede no haberse cobrado nunca.
