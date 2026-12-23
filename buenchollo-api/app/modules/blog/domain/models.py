@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from sqlalchemy import Boolean, String, Integer, BigInteger, SmallInteger, ForeignKey, DateTime, JSON, Uuid, Index, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm.attributes import flag_modified
 from sqlalchemy.sql import func
 from app.core.database import Base
 
@@ -64,6 +65,21 @@ class BlogPost(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), default=lambda: datetime.now(timezone.utc))
 
     category = relationship("BlogCategory")
+
+    def mark_published(self, now: datetime) -> None:
+        self.status = "published"
+        self.scheduled_for = None
+        if self.published_at is None:
+            # La misma fecha en las dos: publicar no es editar.
+            self.published_at = self.updated_at = now
+        else:
+            self.keep_edit_date()
+
+    def keep_edit_date(self) -> None:
+        """Cambiar el estado de un artículo que ya se publicó no es editarlo: se
+        reescribe la misma fecha para que no salte el `onupdate`."""
+        if self.published_at is not None and self.updated_at is not None:
+            flag_modified(self, "updated_at")
 
 
 class BlogPostVote(Base):
