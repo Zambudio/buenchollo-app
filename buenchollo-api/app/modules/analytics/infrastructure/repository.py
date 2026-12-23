@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.analytics.application.service import PageViewEvent
 from app.modules.analytics.domain.models import AnalyticsBlogDailyView, AnalyticsEvent
+from app.modules.analytics.infrastructure.search_misses import SearchMissRepository
 from app.modules.blog.domain.models import BlogPost
 
 
@@ -106,6 +107,7 @@ class AnalyticsRepository:
             ),
             {"retention_months": retention_months},
         )
+        await SearchMissRepository(self.session).delete_expired()
 
     async def get_overview(self, days: int) -> dict:
         start_at = datetime.now(timezone.utc) - timedelta(days=days)

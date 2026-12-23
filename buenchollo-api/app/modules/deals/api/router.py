@@ -1,14 +1,16 @@
 import logging
 from datetime import datetime
 from typing import Literal
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.core import events
 from app.core.audit import audit_log
 from app.core.database import get_db
-from app.core.rate_limit import limiter
+from app.core.rate_limit import enforce_ip_limit, limiter
 from app.modules.deals.infrastructure.repository import DealRepository
 from app.modules.deals.application.deal_service import DealService
 from app.modules.deals.application.new_deals import count_new_since
+from app.modules.deals.application.search_deals import find_deals, find_deals_page
 from app.modules.deals.application.weekly_top import WEEKLY_TOP_MAX, weekly_top
 from app.modules.deals.domain.exceptions import DealNotFound
 from app.modules.deals.api.schemas import (
@@ -38,6 +40,20 @@ router = APIRouter(prefix="/deals", tags=["deals"])
 
 def get_deal_repository(db: AsyncSession = Depends(get_db)) -> DealRepository:
     return DealRepository(db)
+
+
+def get_deal_page_repository(db: AsyncSession = Depends(get_db, scope="function")) -> DealRepository:
+    """Suelta la conexión antes de las tareas en segundo plano: registrar una
+    búsqueda sin resultado usa otra y, con el pool lleno, se esperarían entre sí.
+    Solo para rutas sin otra dependencia de `get_db`, o abrirían dos sesiones."""
+    return DealRepository(db)
+
+
+def limit_text_search(request: Request, search: str | None = None) -> None:
+    """Las búsquedas por texto cuestan más que un listado. Los listados no se
+    limitan: los pide el servidor de la web, que puede compartir IP."""
+    if search and search.strip():
+        enforce_ip_limit(request, "60/minute", "deal-search")
 
 
 def get_deal_service(db: AsyncSession = Depends(get_db)) -> DealService:
@@ -100,7 +116,7 @@ async def get_popular_deals(
     return await repo.get_popular_active(limit=limit)
 
 
-@router.get("", response_model=list[DealCardResponse])
+@router.get("", response_model=list[DealCardResponse], dependencies=[Depends(limit_text_search)])
 async def search_deals(
     category_id: str | None = None,
     subcategory_id: str | None = None,
@@ -117,7 +133,8 @@ async def search_deals(
 ):
     """`include_expired` con `search`: incluye las fichas «Sin oferta» (detrás
     de las ofertas vigentes y con `status` para identificarlas)."""
-    return await repo.search_active(
+    return await find_deals(
+        repo,
         include_expired=include_expired,
         category_id=category_id,
         subcategory_id=subcategory_id,
@@ -132,8 +149,9 @@ async def search_deals(
     )
 
 
-@router.get("/page", response_model=DealPageResponse)
+@router.get("/page", response_model=DealPageResponse, dependencies=[Depends(limit_text_search)])
 async def get_deals_page(
+    background_tasks: BackgroundTasks,
     category_id: str | None = None,
     subcategory_id: str | None = None,
     store_id: str | None = None,
@@ -145,7 +163,7 @@ async def get_deals_page(
     page: int = Query(1, ge=1),
     page_size: int = Query(30, ge=1, le=48),
     include_expired: bool = False,
-    repo: DealRepository = Depends(get_deal_repository),
+    repo: DealRepository = Depends(get_deal_page_repository),
 ):
     """Pagina estable de chollos filtrados, con total para el paginador.
     `include_expired` con `search`: también las fichas «Sin oferta», siempre
@@ -160,21 +178,17 @@ async def get_deals_page(
         "max_price": max_price,
         "min_discount": min_discount,
     }
-    total = await repo.count_active(**filters)
-    total_pages = max(1, (total + page_size - 1) // page_size)
-    current_page = min(page, total_pages)
-    items = await repo.search_active(
-        **filters,
-        sort=sort,
-        limit=page_size,
-        offset=(current_page - 1) * page_size,
-    )
+    def record_miss(text: str) -> None:
+        # Tras responder: registrar la demanda nunca retrasa ni rompe la búsqueda.
+        background_tasks.add_task(events.publish, events.SearchMissed(text=text))
+
+    result = await find_deals_page(repo, record_miss, filters, sort=sort, page=page, page_size=page_size)
     return DealPageResponse(
-        items=items,
-        page=current_page,
+        items=result.items,
+        page=result.page,
         page_size=page_size,
-        total=total,
-        total_pages=total_pages,
+        total=result.total,
+        total_pages=result.total_pages,
     )
 
 

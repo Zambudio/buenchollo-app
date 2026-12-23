@@ -28,7 +28,7 @@ function PoliticaDePrivacidad() {
         </h1>
         <div className="h-px bg-cyan-glow/40 mb-4" />
         <p className="font-mono text-xs text-muted-foreground mb-8">
-          Última actualización: 26 de septiembre de 2026
+          Última actualización: 23 de diciembre de 2026
         </p>
 
         <div
@@ -100,6 +100,12 @@ function PoliticaDePrivacidad() {
               sesión, dominio de referencia y etiquetas UTM cuando existen, vinculados a
               identificadores aleatorios seudonimizados. Esta analítica no almacena la dirección IP
               ni se vincula a tu cuenta.
+            </li>
+            <li>
+              <strong>Búsquedas sin resultado:</strong> si buscas un producto que no tenemos,
+              guardamos el texto, el día y cuántas veces se ha buscado, sin dirección IP, cuenta ni
+              ningún otro identificador. Descartamos los textos que parecen correos o teléfonos y
+              borramos el resto a los 90 días.
             </li>
           </ul>
           <p>

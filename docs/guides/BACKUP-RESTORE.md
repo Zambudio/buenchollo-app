@@ -12,7 +12,7 @@
 | Servicio | `db-backup` en `buenchollo-api/docker-compose.yml` (imagen `postgres:17-alpine`) |
 | Script | `buenchollo-api/scripts/db_backup.sh` |
 | Frecuencia | Cada 3 días (`BACKUP_INTERVAL_SECONDS`). Reiniciar el contenedor no hace otra copia si la última es más reciente; tras un fallo reintenta a las 6 h |
-| Qué no incluye | Los datos de `affiliate_feed_products` (sí la tabla): eran ~3/4 del volcado y se vuelven a descargar de Awin ([ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md)) |
+| Qué no incluye | Los datos de `affiliate_feed_products` (sí la tabla): eran ~3/4 del volcado y se vuelven a descargar de Awin ([ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md)). Tampoco los de `search_misses`, que se borran a los 90 días ([ADR-030](../adr/ADR-030-buscador-tolerante.md)) |
 | Formato | `pg_dump -Fc --no-owner --no-privileges`, validado con `pg_restore -l` (descarta copias sin datos) |
 | Destino | `buenchollo-api/backups/bct-prod-<fecha>.dump` en el NAS (fuera de git) |
 | Retención | 30 días (`BACKUP_RETENTION_DAYS`) |
