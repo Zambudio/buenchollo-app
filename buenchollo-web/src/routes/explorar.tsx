@@ -10,6 +10,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { z } from "zod";
 import { dealsService, favoritesApi } from "@/services/api/deals";
 import { categoriesService, type Category } from "@/services/api/categories";
+import { ApiError } from "@/services/api/client";
 import { storesService, type Store } from "@/services/api/stores";
 
 const search = z.object({
@@ -73,6 +74,7 @@ function ExplorePage() {
   const [filtersReady, setFiltersReady] = useState(false);
   const [favIds, setFavIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
+  const [tooManySearches, setTooManySearches] = useState(false);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const requestedPage = params.page ?? 1;
@@ -129,6 +131,7 @@ function ExplorePage() {
       })
       .then((data) => {
         if (cancelled) return;
+        setTooManySearches(false);
         setDeals(data.items);
         setTotal(data.total);
         setTotalPages(data.total_pages);
@@ -142,6 +145,7 @@ function ExplorePage() {
       .catch((error) => {
         if (cancelled) return;
         logError("Error buscando chollos en explorar", error);
+        setTooManySearches(error instanceof ApiError && error.status === 429);
         setDeals([]);
         setTotal(0);
         setTotalPages(1);
@@ -341,7 +345,7 @@ function ExplorePage() {
           <div ref={resultsRef}>
             <div className="flex items-center justify-between mb-4">
               <span className="font-mono text-xs text-muted-foreground">
-                {loading ? "CARGANDO..." : `${total} RESULTADOS`}
+                {loading ? "CARGANDO..." : tooManySearches ? "" : `${total} RESULTADOS`}
               </span>
               <select
                 value={sortOf(params.sort)}
@@ -354,8 +358,13 @@ function ExplorePage() {
               </select>
             </div>
             {deals.length === 0 && !loading ? (
-              <div className="text-center py-16 text-muted-foreground font-mono text-sm">
-                SIN RESULTADOS · prueba con otros filtros
+              <div
+                role="status"
+                className="text-center py-16 text-muted-foreground font-mono text-sm"
+              >
+                {tooManySearches
+                  ? "Has hecho muchas búsquedas seguidas. Espera un momento y vuelve a intentarlo."
+                  : "SIN RESULTADOS · prueba con otros filtros"}
               </div>
             ) : (
               <>

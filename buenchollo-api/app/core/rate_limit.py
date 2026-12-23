@@ -101,6 +101,16 @@ def user_rate_limit(
     return dependency
 
 
+def enforce_ip_limit(request: Request, limit_value: str, scope: str) -> None:
+    """Límite por IP para dependencias que solo cuentan algunas peticiones de una
+    ruta (`@limiter.limit` no puede: su `exempt_when` no recibe la petición).
+    Se comprueba antes de abrir conexión de BD y comparte storage, `enabled` y 429."""
+    item = parse(limit_value)
+    key = client_ip(request)
+    if limiter.enabled and not limiter.limiter.hit(item, scope, key):
+        raise RateLimitExceeded(Limit(item, client_ip, scope, False, None, None, None, 1, False))
+
+
 async def rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
     """Devuelve 429 con nuestro formato `{"detail": "..."}` + X-Request-Id."""
     headers: dict[str, str] = {}

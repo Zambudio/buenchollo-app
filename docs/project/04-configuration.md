@@ -84,7 +84,7 @@ de los identificadores seudónimos, no descifra datos anteriores.
 | Variable | Descripción |
 |---|---|
 | `OPENAI_API_KEY` | Clave de OpenAI (`sk-...`). Usada automáticamente como fallback si no hay `AI_API_KEY` |
-| `OPENAI_MODEL` | `gpt-4o` por defecto |
+| `OPENAI_MODEL` | `gpt-6-luna` por defecto. Respaldo de los modelos gratuitos y motor «OpenAI» del panel (fichas y textos de Telegram) |
 
 > ⚠️ El fallback a OpenAI (`effective_ai_base_url` en `config.py`) solo se
 > activa si `AI_BASE_URL` está **vacío** al arrancar. No es un failover en
@@ -175,6 +175,25 @@ valores de Telegram; sin ellos la programación queda en `error` y no se activa.
 | `REMBG_URL` | `http://buenchollo-rembg:7000` | Servicio que quita el fondo a las fotos |
 | `GOOGLE_DRIVE_CLIENT_ID` / `GOOGLE_DRIVE_CLIENT_SECRET` / `GOOGLE_DRIVE_REFRESH_TOKEN` | (vacío) | OAuth de Drive («App de escritorio»); el token sale de `scripts/blog_autopublish.py authorize-drive` |
 | `BLOG_DRIVE_PENDING_FOLDER_ID` / `BLOG_DRIVE_PUBLISHED_FOLDER_ID` | carpetas reales | «Sin publicar» y «Publicados» |
+
+**Publicación automática de chollos** ([ADR-029](../adr/ADR-029-publicacion-automatica-chollos.md), guía [`PUBLICACION-AUTOMATICA.md`](../guides/PUBLICACION-AUTOMATICA.md)). Todas son opcionales; se enciende desde el panel, no aquí:
+
+| Variable | Default | Descripción |
+|---|---|---|
+| `AUTOPILOT_MIN_DISCOUNT` / `AUTOPILOT_MIN_DISCOUNT_EXPENSIVE` / `AUTOPILOT_EXPENSIVE_FROM` | `20` / `15` / `300` | Descuento mínimo, y el que se pide desde ese precio anterior |
+| `AUTOPILOT_MAX_DISCOUNT` | `50` | Descuento máximo, incluido |
+| `AUTOPILOT_MIN_PRICE` | `12` | Precio mínimo en euros |
+| `AUTOPILOT_REPEAT_DAYS` | `7` | Días sin repetir producto |
+| `AUTOPILOT_SIMILAR_HOURS` | `24` | Horas sin repetir marca y tipo de producto, contando lo manual, de `0` a `720`; `0` = sin esta regla. Fuera de ese rango, la aplicación no arranca |
+| `AUTOPILOT_START_HOUR` / `AUTOPILOT_END_HOUR` | `8` / `24` | Horario, hora de España |
+| `AUTOPILOT_MANUAL_GAP_MINUTES` | `15` | Hueco con lo programado a mano |
+| `AUTOPILOT_STOCK_FOR_15` / `AUTOPILOT_STOCK_FOR_30` | `16` / `8` | Chollos en cola para publicar cada 15 o 30 min; con menos, cada 60 |
+| `AUTOPILOT_AMAZON_DAILY_LIMIT` / `AUTOPILOT_DISCOVERY_DAILY_LIMIT` | `600` / `450` | Llamadas a Amazon al día, y cuántas puede gastar la búsqueda |
+| `AUTOPILOT_TARGETS_PER_RUN` / `AUTOPILOT_PAGES_PER_TARGET` | `6` / `2` | Búsquedas por ronda y páginas de cada una |
+| `AUTOPILOT_TEST_MAX_POSTS` / `AUTOPILOT_TEST_INTERVAL_MINUTES` | `10` / `30` | Mensajes por prueba y minutos entre ellos |
+| `AUTOPILOT_AI_MODEL` | `gpt-6-luna` | Redacción; usa `OPENAI_API_KEY` |
+| `AUTOPILOT_AUTHOR_ID` | (vacío) | Autor en la web; vacío = `BLOG_AUTOPUBLISH_AUTHOR_ID` |
+| `WHATSAPP_AUTO_DAILY_TOTAL` / `FACEBOOK_AUTO_DAILY_TOTAL` / `INSTAGRAM_AUTO_DAILY_TOTAL` | `30` / `30` / `45` | Publicaciones del día a partir de las que esa red deja de aceptar automáticas; `0` = sin tope |
 
 > **Leyenda**: ✅ = la app no arranca sin ella · ⚠️ = la app arranca
 > pero el endpoint concreto falla cuando se invoca.

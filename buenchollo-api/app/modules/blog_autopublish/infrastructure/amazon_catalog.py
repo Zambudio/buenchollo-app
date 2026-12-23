@@ -31,6 +31,20 @@ _MIN_INTERVAL = 1.1
 _CATEGORY_ROOT = "Categorías"
 
 
+# Grupos de Amazon (en es_ES) que nunca son el aparato del artículo: «DWARF 3 GUÍA
+# DE USUARIO» es un libro. «Texto digital» son los Kindle y «Videojuegos» trae
+# también gafas y huertos: esos no se descartan.
+_NOT_A_DEVICE = {
+    "Libro", "Compra de libro digital", "Audible", "Música", "DVD", "Vídeo bajo demanda",
+    "Software", "Software digital", "Tarjeta regalo",
+}
+
+
+def is_device(item: dict) -> bool:
+    """Sin grupo no se sabe, y no se descarta."""
+    return _j(item, "itemInfo", "classifications", "productGroup", "displayValue") not in _NOT_A_DEVICE
+
+
 def category_ids(item: dict) -> frozenset[str]:
     """Categorías del producto, sin las promocionales («Top Brands…»)."""
     ids = set()
@@ -66,6 +80,7 @@ class AmazonCatalog:
             "resources": [
                 "images.primary.large",
                 "itemInfo.title",
+                "itemInfo.classifications",
                 "browseNodeInfo.browseNodes",
                 "browseNodeInfo.browseNodes.ancestor",
             ],
@@ -89,7 +104,7 @@ class AmazonCatalog:
                 categories=category_ids(item),
             )
             for item in items
-            if item.get("asin")
+            if item.get("asin") and is_device(item)
         ]
 
     def in_stock(self, asins: list[str]) -> dict[str, bool]:

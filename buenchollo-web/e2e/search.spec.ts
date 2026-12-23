@@ -21,4 +21,30 @@ test.describe("Búsqueda en /explorar", () => {
     await page.goto("/explorar");
     await expect(page.locator("input#header-search")).toBeVisible();
   });
+
+  for (const [status, visible, hidden] of [
+    [429, /Espera un momento/, /SIN RESULTADOS/],
+    [200, /SIN RESULTADOS/, /Espera un momento/],
+  ] as const) {
+    test(`con un ${status} sin fichas distingue límite de búsquedas y catálogo vacío`, async ({
+      page,
+    }) => {
+      const headers = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" };
+      await page.route("**/v1/**", (route) => route.fulfill({ headers, json: [] }));
+      await page.route("**/v1/deals/page?**", (route) =>
+        route.fulfill({
+          status: route.request().method() === "OPTIONS" ? 200 : status,
+          headers,
+          json:
+            status === 429
+              ? { detail: "Has excedido el límite de peticiones." }
+              : { items: [], page: 1, page_size: 30, total: 0, total_pages: 1 },
+        }),
+      );
+      await page.goto("/explorar?q=monitor");
+      await expect(page.getByText(visible)).toBeVisible();
+      await expect(page.getByText(hidden)).toHaveCount(0);
+      await expect(page.getByText("0 RESULTADOS")).toHaveCount(status === 429 ? 0 : 1);
+    });
+  }
 });

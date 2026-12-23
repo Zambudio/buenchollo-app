@@ -241,7 +241,7 @@ class FakeImports:
     async def commit(self):
         pass
 
-    async def clear_ai_alert(self):
+    async def clear_alert(self):
         pass
 
 

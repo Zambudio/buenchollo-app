@@ -235,7 +235,7 @@ El proyecto cuenta con **22 ADRs formalizados** que documentan el contexto y la 
 | **Backend** | Python 3.11 · FastAPI 0.136 · SQLAlchemy 2.0 Async · asyncpg · Pydantic v2 · SlowAPI | API Gateway asíncrono de alta velocidad |
 | **Persistencia & Auth** | PostgreSQL (Supabase Managed) · Supabase Auth (Google OAuth) · Supabase Storage | Base de datos relacional con RLS, autenticación y storage |
 | **Edge & Cloud** | Cloudflare Workers · Cloudflare Tunnel · Cloudflare WAF | Despliegue global en Edge con túnel Zero-Trust hacia el NAS |
-| **Integraciones** | Amazon Creators API · Keepa API · OpenAI GPT-4o / OmniRoute · Telegram Bot API · Instagram Graph API · Sentry SaaS | Extracción de datos, IA, notificaciones push y telemetría |
+| **Integraciones** | Amazon Creators API · Keepa API · OpenAI (GPT-6 Luna) / OmniRoute · Telegram Bot API · Instagram Graph API · Sentry SaaS | Extracción de datos, IA, notificaciones push y telemetría |
 | **DevOps & QA** | GitHub Actions · Docker & Compose · Husky · Vitest · Playwright · Alembic | Pipeline CI/CD automatizado, tests y migraciones |
 
 ---

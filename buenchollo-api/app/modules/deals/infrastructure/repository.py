@@ -1,8 +1,18 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import func, select, text
+from sqlalchemy import all_, exists, false, func, select, text
 from sqlalchemy.orm import selectinload
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.postgresql import array, insert as pg_insert
 from app.modules.deals.domain.models import Deal, DealVote, Favorite
+from app.modules.deals.domain.text_search import term_patterns
+
+# Lo que ve el público en el buscador: ofertas vigentes y fichas «Sin oferta».
+_VISIBLE = ("active", "expired")
+
+
+def _matches_text(search: str, corrections: dict[str, list[str]] | None = None):
+    patterns = term_patterns(search, corrections)
+    return Deal.search_text.op("~")(all_(array(patterns))) if patterns else false()
+
 
 class DealRepository:
     """Repository for managing deals in the database."""
@@ -121,12 +131,14 @@ class DealRepository:
         max_price: float | None = None,
         min_discount: int | None = None,
         include_expired: bool = False,
+        corrections: dict[str, list[str]] | None = None,
     ):
         """`include_expired` (búsqueda por texto): también las fichas «Sin
         oferta», que siguen publicadas. Nunca con descuento mínimo: un chollo
         sin oferta no tiene descuento vigente."""
+        search = (search or "").strip()
         if include_expired and search and min_discount is None:
-            query = query.where(Deal.status.in_(("active", "expired")))
+            query = query.where(Deal.status.in_(_VISIBLE))
         else:
             query = query.where(Deal.status == "active")
         if category_id:
@@ -136,7 +148,7 @@ class DealRepository:
         if store_id:
             query = query.where(Deal.store_id == store_id)
         if search:
-            query = query.where(Deal.title.ilike(f"%{search}%"))
+            query = query.where(_matches_text(search, corrections))
         if min_price is not None:
             query = query.where(Deal.current_price >= min_price)
         if max_price is not None:
@@ -155,6 +167,7 @@ class DealRepository:
         max_price: float | None = None,
         min_discount: int | None = None,
         include_expired: bool = False,
+        corrections: dict[str, list[str]] | None = None,
     ) -> int:
         query = self._apply_active_filters(
             select(func.count(Deal.id)),
@@ -166,9 +179,29 @@ class DealRepository:
             max_price=max_price,
             min_discount=min_discount,
             include_expired=include_expired,
+            corrections=corrections,
         )
         result = await self.session.execute(query)
         return int(result.scalar_one())
+
+    async def text_exists(self, search: str, corrections: dict[str, list[str]] | None = None) -> bool:
+        """Si alguna ficha visible coincide con el texto, sin más filtros."""
+        query = select(exists().where(Deal.status.in_(_VISIBLE), _matches_text(search, corrections)))
+        return bool((await self.session.execute(query)).scalar_one())
+
+    async def visible_words(self, min_length: int, max_length: int) -> set[str]:
+        """Palabras de solo letras de las fichas visibles, para corregir erratas."""
+        words = (
+            select(func.unnest(func.string_to_array(Deal.search_text, " ")).label("word"))
+            .where(Deal.status.in_(_VISIBLE))
+            .subquery()
+        )
+        query = (
+            select(words.c.word)
+            .distinct()
+            .where(words.c.word.op("~")("^[a-z]+$"), func.length(words.c.word).between(min_length, max_length))
+        )
+        return set((await self.session.execute(query)).scalars().all())
 
     async def search_active(
         self,
@@ -183,6 +216,7 @@ class DealRepository:
         limit: int = 20,
         offset: int = 0,
         include_expired: bool = False,
+        corrections: dict[str, list[str]] | None = None,
     ) -> list[Deal]:
         query = self._apply_active_filters(
             self._base_deal_query(),
@@ -194,6 +228,7 @@ class DealRepository:
             max_price=max_price,
             min_discount=min_discount,
             include_expired=include_expired,
+            corrections=corrections,
         )
 
         # Cada orden incluye desempates estables. Sin ellos, PostgreSQL puede

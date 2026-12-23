@@ -190,7 +190,7 @@ export function ScheduledDealsCalendar({
     () =>
       deals.map((deal) => ({
         id: deal.id,
-        title: `${deal.web_ready ? "" : "⚠ WEB PENDIENTE · "}${deal.title} · ${deal.offer_price.toFixed(2)} €`,
+        title: `${deal.origin === "auto" ? "AUTO · " : ""}${deal.web_ready ? "" : "⚠ WEB PENDIENTE · "}${deal.title} · ${deal.offer_price.toFixed(2)} €`,
         start: deal.scheduled_at,
         backgroundColor: STATUS_COLORS[deal.status],
         borderColor: STATUS_COLORS[deal.status],
@@ -436,6 +436,7 @@ export function ScheduledDealsCalendar({
                   style={{ color: STATUS_COLORS[selected.status] }}
                 >
                   {STATUS_LABELS[selected.status]}
+                  {selected.origin === "auto" && " · Automática"}
                 </span>
                 <h4 id="scheduled-deal-editor-title" className="font-mono text-sm mt-1">
                   Vista previa y edición

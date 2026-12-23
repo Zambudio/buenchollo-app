@@ -7,16 +7,16 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.blog.domain.models import BlogPost
-from app.modules.blog_autopublish.domain.models import AI_ALERT_KEY, BlogDriveImport
+from app.modules.blog_autopublish.domain.models import ALERT_KEY, BlogDriveImport
 
 
 # Una reserva sin terminar más antigua que esto es de una pasada que murió:
 # otra puede quedarse la carpeta y reintentarla.
 CLAIM_TTL = timedelta(hours=2)
 
-# La tabla guarda también la fila técnica del aviso «la IA no funciona»: no es
+# La tabla guarda también la fila técnica del aviso «la IA (o el quitafondos) no funciona»: no es
 # una carpeta y ninguna consulta general debe verla.
-_IS_FOLDER = BlogDriveImport.drive_folder_id != AI_ALERT_KEY
+_IS_FOLDER = BlogDriveImport.drive_folder_id != ALERT_KEY
 
 
 class DriveImportRepository:
@@ -70,20 +70,21 @@ class DriveImportRepository:
         )
         await self.session.commit()
 
-    async def claim_ai_alert(self, reason: str, now: datetime, interval: timedelta) -> bool:
-        """¿Toca avisar de que la IA está caída? Solo una pasada lo consigue
-        cada `interval`, aunque haya reinicios o varios procesos a la vez: lo
+    async def claim_alert(self, what: str, reason: str, now: datetime, interval: timedelta) -> bool:
+        """¿Toca avisar de que `what` (la IA, el quitafondos) no funciona? Solo una
+        pasada lo consigue cada `interval`, salvo que ahora falle otra cosa, aunque haya reinicios o varios procesos a la vez: lo
         decide el UPSERT. Se confirma antes de avisar (como mucho, un aviso)."""
+        name = f"(aviso: {what} no funciona)"
         stmt = (
             pg_insert(BlogDriveImport)
             .values(
-                id=str(uuid.uuid4()), drive_folder_id=AI_ALERT_KEY, folder_name="(aviso de IA caída)",
+                id=str(uuid.uuid4()), drive_folder_id=ALERT_KEY, folder_name=name,
                 status="error", missing=[reason], notes=[], updated_at=now,
             )
             .on_conflict_do_update(
                 index_elements=[BlogDriveImport.drive_folder_id],
-                set_={"missing": [reason], "updated_at": now},
-                where=BlogDriveImport.updated_at <= now - interval,
+                set_={"folder_name": name, "missing": [reason], "updated_at": now},
+                where=or_(BlogDriveImport.updated_at <= now - interval, BlogDriveImport.folder_name != name),
             )
             .returning(BlogDriveImport.id)
         )
@@ -91,9 +92,9 @@ class DriveImportRepository:
         await self.session.commit()
         return claimed
 
-    async def clear_ai_alert(self) -> None:
-        """La IA ha vuelto: la próxima caída avisa enseguida."""
-        await self.session.execute(delete(BlogDriveImport).where(BlogDriveImport.drive_folder_id == AI_ALERT_KEY))
+    async def clear_alert(self) -> None:
+        """Todo ha vuelto: la próxima caída avisa enseguida."""
+        await self.session.execute(delete(BlogDriveImport).where(BlogDriveImport.drive_folder_id == ALERT_KEY))
         await self.session.commit()
 
     async def claim_move(self, record_id: str, status: str) -> bool:

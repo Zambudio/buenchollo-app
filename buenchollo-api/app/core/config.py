@@ -130,7 +130,7 @@ class Settings(BaseSettings):
     tradedoubler_products_token: str = ""
 
     openai_api_key: str = ""
-    openai_model: str = "gpt-4o"
+    openai_model: str = "gpt-6-luna"
 
     # ── Motor unificado de IA (OmniRoute / OpenCode / Modelos Gratuitos / Fallback) ──
     # Proveedor de IA: "omniroute", "opencode", "groq", "openrouter", "ollama", "openai", "custom"
@@ -324,6 +324,44 @@ class Settings(BaseSettings):
     whatsapp_daily_limit: int = 15
     # Solo lo lee la pasarela (mismo .env): vincular con número en vez de QR.
     whatsapp_pairing_phone: str = ""
+
+    # Publicación automática de chollos (docs/guides/PUBLICACION-AUTOMATICA.md). El
+    # interruptor (apagado / prueba / en marcha) y las marcas se cambian en el
+    # panel y viven en la BD; aquí solo están los ajustes finos.
+    # Llamadas a Amazon al día de lo automático: total y, dentro de él, búsquedas.
+    autopilot_amazon_daily_limit: int = 600
+    autopilot_discovery_daily_limit: int = 450
+    autopilot_targets_per_run: int = 6
+    autopilot_pages_per_target: int = 2
+    # Filtros: precio mínimo, descuento mínimo (y desde qué precio anterior baja) y máximo.
+    autopilot_min_price: float = 12.0
+    autopilot_min_discount: float = 20.0
+    autopilot_min_discount_expensive: float = 15.0
+    autopilot_expensive_from: float = 300.0
+    autopilot_max_discount: float = 50.0
+    # Días sin repetir un producto, contando tallas y colores como el mismo.
+    autopilot_repeat_days: int = 7
+    # Horas entre dos automáticas «casi iguales» (misma marca y tipo de producto),
+    # contando lo manual. 0 = sin esta regla.
+    autopilot_similar_hours: int = Field(default=24, ge=0, le=720)
+    # Horario (hora de España), hueco con lo manual y chollos en cola para ir cada
+    # 15 o cada 30 minutos (con menos, cada 60).
+    autopilot_start_hour: int = 8
+    autopilot_end_hour: int = 24
+    autopilot_manual_gap_minutes: int = 15
+    autopilot_stock_for_15: int = 16
+    autopilot_stock_for_30: int = 8
+    # Modo prueba: publicaciones por activación y minutos entre ellas.
+    autopilot_test_max_posts: int = 10
+    autopilot_test_interval_minutes: int = 30
+    autopilot_ai_model: str = "gpt-6-luna"
+    # Autor de los chollos automáticos; vacío: el del publicador del blog.
+    autopilot_author_id: str = ""
+    # Tope diario de cada red para lo automático (cuenta el total del día y se
+    # reparte por horas; lo manual nunca se frena). 0 = sin tope.
+    whatsapp_auto_daily_total: int = 30
+    facebook_auto_daily_total: int = 30
+    instagram_auto_daily_total: int = 45
 
     # Dominios extra (CSV) permitidos para enlaces de afiliado manuales del
     # blog, además de los ya soportados por defecto (ver domain/affiliate_domains.py).

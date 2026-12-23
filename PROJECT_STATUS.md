@@ -1,7 +1,85 @@
 # PROJECT_STATUS — BuenCholloTech
-*Actualización de producción: 2026-12-22 — publicador del blog: modelo vigente de OpenAI, parada segura si la IA está caída (#178, release #180) y accesorios que ya no se toman por el producto (#183, release #184, `b66d172` en `main`); sin migraciones. Anterior, 2026-12-13 — menos transferencia de Supabase (#176, squash `32ac6a8` en `main`): copia de la BD cada 3 días, colas de redes cada 5 min e imágenes en WebP. Anterior, 2026-12-10 — scheduler colgado por el driver de logs de Synology: logs `json-file`, cola de logs no bloqueante y vigilante de programaciones atrasadas (#175, squash `2255e70`, Alembic `20261210120000`). Anterior, 2026-12-09 — tarjeta de oferta de Telegram: se reintenta solo cuando es seguro que no llegó, con plazos totales reales, y sin duplicar posts (#173, squash `358d0ec` en `main`). Anterior, 2026-12-07 — portadas del blog siempre fotográficas: sin foto, el publicador genera una con IA en el estilo de la casa y nunca usa SVG (#168, `develop`→`main` #169); 10 portadas de la cola del 8 al 21-dic rehechas. Anterior, 2026-12-07 — el publicador automático del blog monta listas (también anidadas), tablas, «Resumen rápido» y recuadro de veredicto (#164, `develop`→`main` #165). Anterior, 2026-12-07 — artículos del blog con listas, tablas responsivas, resumen rápido y veredicto, y canonical/og:url siempre absolutos (#160, `develop`→`main` #161); cola del blog programada del 15 al 21-dic. Anterior, 2026-12-07 — publicador automático del blog desde Drive (#155, `develop`→`main` #157, Alembic `20261207120000`). Anterior, 2026-12-06 — categorías en «pasillos» con portada persistente y fin de los tops (ADR-026, #144/#146), ordenadas por chollos activos (#147/#148) y menú lateral con el mismo orden (TD-71, #149-#151). Alembic `20261206120000`; `develop` y `main` alineados. Anterior, 2026-12-05 — cola del Canal de WhatsApp de más reciente a más antiguo, sin publicar lo que ya no está en oferta, y tope de 48 al día (PR #140). Anterior, 2026-12-04 — recorte con marco ajustable y aviso de duplicado según estado al autorrellenar (PR #136). Anterior, 2026-12-03 — fichas «Sin oferta» encontrables y borradores aparcados revisados a diario (ADR-017 § 8-9); hero visual en la portada desde el 2026-12-02. Alembic `20261203120000`; `develop` y `main` alineados. Anterior, 2026-11-26 — `main` con Facebook automático en la página «Buenchollo Tech» (ADR-025), Canal de WhatsApp automático (ADR-024), Instagram (ADR-022) e iconos de las cuatro redes en la web.*
+*Actualización de producción: 2026-12-23 — `gpt-6-luna` sustituye a `gpt-4o` (#197); release #198, `b99639f` en `main`; sin migraciones. Antes, el mismo día — publicación automática de chollos, instalada apagada (#188, release #195, `6b0e084`; Alembic `20261222120000`), y recortes del blog que no pierden producto, quitafondos con tope de memoria y 26 fotos rehechas (#187), y descarte de libros (#189); release #192, `316f729` en `main`; sin migraciones. Anterior, 2026-12-22 — publicador del blog: modelo vigente de OpenAI, parada segura si la IA está caída (#178, release #180) y accesorios que ya no se toman por el producto (#183, release #184, `b66d172` en `main`); sin migraciones. Anterior, 2026-12-13 — menos transferencia de Supabase (#176, squash `32ac6a8` en `main`): copia de la BD cada 3 días, colas de redes cada 5 min e imágenes en WebP. Anterior, 2026-12-10 — scheduler colgado por el driver de logs de Synology: logs `json-file`, cola de logs no bloqueante y vigilante de programaciones atrasadas (#175, squash `2255e70`, Alembic `20261210120000`). Anterior, 2026-12-09 — tarjeta de oferta de Telegram: se reintenta solo cuando es seguro que no llegó, con plazos totales reales, y sin duplicar posts (#173, squash `358d0ec` en `main`). Anterior, 2026-12-07 — portadas del blog siempre fotográficas: sin foto, el publicador genera una con IA en el estilo de la casa y nunca usa SVG (#168, `develop`→`main` #169); 10 portadas de la cola del 8 al 21-dic rehechas. Anterior, 2026-12-07 — el publicador automático del blog monta listas (también anidadas), tablas, «Resumen rápido» y recuadro de veredicto (#164, `develop`→`main` #165). Anterior, 2026-12-07 — artículos del blog con listas, tablas responsivas, resumen rápido y veredicto, y canonical/og:url siempre absolutos (#160, `develop`→`main` #161); cola del blog programada del 15 al 21-dic. Anterior, 2026-12-07 — publicador automático del blog desde Drive (#155, `develop`→`main` #157, Alembic `20261207120000`). Anterior, 2026-12-06 — categorías en «pasillos» con portada persistente y fin de los tops (ADR-026, #144/#146), ordenadas por chollos activos (#147/#148) y menú lateral con el mismo orden (TD-71, #149-#151). Alembic `20261206120000`; `develop` y `main` alineados. Anterior, 2026-12-05 — cola del Canal de WhatsApp de más reciente a más antiguo, sin publicar lo que ya no está en oferta, y tope de 48 al día (PR #140). Anterior, 2026-12-04 — recorte con marco ajustable y aviso de duplicado según estado al autorrellenar (PR #136). Anterior, 2026-12-03 — fichas «Sin oferta» encontrables y borradores aparcados revisados a diario (ADR-017 § 8-9); hero visual en la portada desde el 2026-12-02. Alembic `20261203120000`; `develop` y `main` alineados. Anterior, 2026-11-26 — `main` con Facebook automático en la página «Buenchollo Tech» (ADR-025), Canal de WhatsApp automático (ADR-024), Instagram (ADR-022) e iconos de las cuatro redes en la web.*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
+
+## 2026-12-23 · Publicación automática: la prueba elige como en marcha y sin casi iguales (sin desplegar)
+
+- **Por qué**: la segunda muestra de la prueba iba a ser el mismo POCO en otro color y después tres monitores Lenovo. La prueba ordenaba
+  solo por puntuación.
+- **Prueba**: usa el mismo código de selección que en marcha y cuenta las muestras ya enviadas.
+- **Casi iguales**: como mucho uno de la misma marca y tipo de producto cada 24 h (`AUTOPILOT_SIMILAR_HOURS`), contando lo manual, que
+  nunca se bloquea. Criterio y fallos conocidos en [`PUBLICACION-AUTOMATICA.md`](docs/guides/PUBLICACION-AUTOMATICA.md).
+- **Desplegar**: reiniciar API y scheduler. Sin migración, dependencias ni cambios de `.env`.
+
+## 2026-12-23 · Sustituto de `gpt-4o` (PR #197, desplegado; cierra TD-75)
+
+- **Por qué**: OpenAI apaga `gpt-4o` el 2027-01-14. Sin el cambio, fallarían el respaldo de los modelos gratuitos y el motor «OpenAI» del panel.
+- **Cambio**: `OPENAI_MODEL` pasa a valer `gpt-6-luna` por defecto, el sustituto que indica OpenAI. Se sigue cambiando por `.env`; el del NAS no
+  lo define, así que basta con desplegar. El cliente adapta también los parámetros cuando OpenAI es el motor directo (`AI_BASE_URL` vacío): con
+  el modelo nuevo, OpenAI habría rechazado esas llamadas.
+- **Comparado con llamadas reales** (3 chollos, 4 tipos de texto, 12 llamadas por modelo, sin publicar nada): mismas categorías y textos de
+  calidad parecida, con respuestas de 1 a 3 s. Coste de las 12: 0,033 USD con `gpt-4o` y 0,0016 USD con `gpt-6-luna`, unas 20 veces menos.
+- **Desplegado** a las 8:52 (release #198, `b99639f` en `main` y en el NAS): share por fast-forward y `docker restart buenchollo-api
+  buenchollo-scheduler`, sin cambios de `.env`. `/health` y `/health/ready` 200 y `gpt-6-luna` efectivo en los dos contenedores. Llamadas reales
+  desde la API, sin publicar: respaldo con la pasarela inaccesible, texto de Telegram y ficha con el motor «OpenAI», las tres correctas.
+- **Vuelta atrás**: share a `23f69df` y el mismo reinicio. Solo sirve hasta el 14 de enero.
+- **Pendiente**: TD-87 a TD-89, anteriores a este cambio.
+
+## 2026-12-23 · Buscador tolerante y búsquedas sin resultado (fase 1 del comparador, sin desplegar)
+
+- **Búsqueda**: todas las palabras en cualquier orden, sin distinguir tildes, sobre título y marca. Números y modelos exactos (8 GB no es
+  16 GB, S24 no es S25). Erratas solo cuando no hay ninguna coincidencia exacta en el catálogo.
+- **Demanda**: lo que se busca y no existe se cuenta en `search_misses` (texto, día y veces), sin identificadores y durante 90 días.
+  Consulta en [ADR-030](docs/adr/ADR-030-buscador-tolerante.md). La política de privacidad lo explica.
+- **Límites**: 60 búsquedas por texto al minuto por IP y las búsquedas sin resultado, fuera de la copia de seguridad. Pendiente: TD-86.
+- **Migración** `20261222180000` (`deals.search_text` y `search_misses`), detrás de la `20261222120000`: aplicar **antes** que el código.
+- **Fases siguientes**: Amazon y Coolmod; proveedor de precios, tras su prueba.
+
+## 2026-12-23 · Publicación automática de chollos (PR #188, desplegada apagada el 2026-12-23)
+
+- **Qué es**: busca chollos en Amazon, los filtra, redacta el texto con `gpt-6-luna` y los publica en el canal principal, la web y las
+  redes, de 8:00 a 24:00. **Se instala apagada** y se maneja en `/admin/automatico` (apagado, prueba, en marcha). [ADR-029](docs/adr/ADR-029-publicacion-automatica-chollos.md);
+  desplegar, probar y volver atrás: [`PUBLICACION-AUTOMATICA.md`](docs/guides/PUBLICACION-AUTOMATICA.md).
+- **Qué mejora en lo manual**: la reserva se guarda antes de enviar, así que una caída a mitad de envío no repite el mensaje (**cierra
+  TD-56**), y un error pasajero de Amazon se reintenta hasta 30 min.
+- **Telegram**: si no se sabe si la foto llegó, ya no se reenvía por URL ni como texto. Podía salir dos veces.
+- **Revisión independiente**: una automática no cambia una ficha existente hasta que sale; la tarjeta se genera antes de reservar; se
+  vuelve a comparar el vendedor al publicar; sin avisos falsos de parada; la cola solo se lee cuando toca publicar.
+- **IA**: el cliente común ya admite `gpt-6-luna`, el modelo por defecto desde la #197.
+- **Migración** `20261222120000`, solo añade, con `lock_timeout` de 3 s. Sin dependencias nuevas ni cambios de `.env` obligatorios.
+- **Desplegado** el 2026-12-23 a las 3:03 (#188 → `develop` `646b2dc`, #195 → `main` `6b0e084`, CI completo en verde): copia previa
+  `bct-prod-20261223T015633Z.dump` (5 MB, 76 tablas), share en `main` por fast-forward y reinicio de `buenchollo-api` y
+  `buenchollo-scheduler`, sin reconstruir. Alembic `20261222120000` (head), `/health` y `/health/ready` en 200, y 0 llamadas a Amazon
+  tras la primera pasada de búsqueda, con el modo apagado.
+- **Primera manual con el código nuevo** (8:00): un solo envío a Telegram y uno a cada red, con `claimed_at` y sin errores.
+- **Pendiente**: pasar por el modo prueba y, con el visto bueno del propietario, ponerla en marcha.
+
+## 2026-12-22 · Recorte de productos blancos (PR #187, desplegado el 2026-12-23)
+
+- **Síntoma**: al QNAP TS-233 y a otros productos les faltaba parte de la foto en el blog. De 75 fotos del publicador, 22 estaban claramente
+  mal y 4 con fallos leves; 7 de esas 26, en artículos programados.
+- **Causa**: isnet da por fondo partes del producto (la carcasa de 248-254 sobre fondo 255, pero también cristal negro y pantallas), nada lo
+  comprobaba, y el lienzo aplicaba la transparencia varias veces, lo que oscurecía el interior.
+- **Cambio**: `cutout.py` contrasta lo que quita el modelo con el color del fondo y, si falta producto, rehace el recorte o usa la foto entera
+  en tarjeta clara. También va a la tarjeta si el borde saldría a escalones. Con las 74 fotos que tienen original en Amazon: 50 con
+  el contorno de siempre, 21 rehechas y 3 en tarjeta (TS-233, Deco BE65 y Thunrlge).
+  Validado sin reajustar con otras 40 fotos de la cola: 27 normales, 8 rehechas y 5 en tarjeta; una sale algo peor (Fanttik E1 Max).
+  Cuatro de las 75 siguen con defectos visibles (Ecowitt, RingConn, RENPHO con pantalla grande y Sainlogic).
+- **Quitafondos**: `buenchollo-rembg` pasa a un proceso por máscara (`scripts/rembg_server.py`) con tope de 1000 MB. Medido en el NAS: 795 MB
+  de pico y menos de 20 MB en reposo; antes ocupaba unos 2 GB entre RAM y swap. Si falla, la pasada se para sin borradores y con un aviso.
+- **Herramienta**: `blog_autopublish.py recut` rehace los publicados y programados con simulación, copia y vuelta atrás.
+- **Dependencia nueva**: `numpy==2.4.6` (hay que reconstruir la imagen). Los modelos pasan al volumen (`U2NET_HOME`).
+- **Desplegado** el 2026-12-23 con la #189 (release #192, `316f729`; CI completo en verde en `develop` y en la PR). A la 1:44 se recrearon API,
+  scheduler y rembg con imágenes nuevas. `/health` y `/health/ready` 200, los seis contenedores en marcha, tope de 1000 MB aplicado y una máscara
+  con cada modelo (isnet 16,7 s, u2net 8,8 s). Memoria disponible del NAS: de unos 1,0 a 2,0 GB. Pasada de las 2:40 sin errores, pero
+  sin artículo que montar: el montaje con el código nuevo aún no se ha visto en producción.
+- **Fotos rehechas**: 26 en 16 artículos (13 publicados y 3 programados), de 1:49 a 2:23, tras simular 58. Sin diferencias visibles con las comparativas
+  aprobadas. Comprobado en la base de datos que no cambiaron texto, estado ni fechas, y en la web pública (escritorio y móvil) que los 13
+  publicados cargan las nuevas. Planes, originales y copias en `buenchollo-api/backups/recut-20261223-1` a `-14`.
+- **Vuelta atrás**: fotos, `recut --dir backups/recut-20261223-<n> --undo` por cada tanda. Código, share a `8768db4`, imágenes `:antes-pr187`
+  de API y scheduler etiquetadas como `:latest` y `up -d` de los tres contenedores con el compose anterior.
+- **Pendiente**: TD-82 y TD-83, menores.
 
 ## 2026-12-22 · Publicador del blog: la IA caída ya no crea borradores ni enlaza accesorios (PR #178 y #183, desplegado)
 
@@ -17,6 +95,8 @@
 - **Accesorios** (PR #183): una fuente «compatible con WORX M700» y un estuche «para Razer …» se tomaban por el producto. Ya no
   pasan como coincidencia exacta ni como sustitutos; en los artículos cuyo tema es un accesorio no se descartan. Medido con 269
   productos de la cola: en los originales solo se descartan accesorios; en los sustitutos, 4 de los 17 descartados eran localizadores buenos.
+- **Libros** (PR #189, desplegado el 2026-12-23): para «DWARF 3» ganaba una guía de usuario al telescopio. La búsqueda descarta lo que Amazon clasifica
+  como libro, audiolibro, música, película, software o tarjeta regalo.
 - **CI**: vite 7.3.8 por un aviso crítico (#181) y excepción autorizada de un aviso de Pillow sin corrección (#182, TD-76).
 - **Desplegado** el 2026-12-22, con el CI completo en verde y sin migraciones (Alembic sigue en `20261210120000`):
   - 17:19 (hora de Madrid), `5d0cf40` (#180), y 18:23, `b66d172` (#184). Share del NAS por fast-forward y `docker restart buenchollo-api
@@ -29,8 +109,9 @@
 - **Corregido a mano, con copia en `backups/`** y sin cambiar fecha ni URL: Netatmo, WORX M700 y Razer Pro Click V2 Vertical (enlazaban
   otro producto o un accesorio); Chipolo POP, SwitchBot Plug Mini y Synology DS224+ (enlazaban un paquete); portada de enchufes; y las
   tablas de webcams, micrófonos y ratones, que salían como texto porque se montaron antes de que el publicador hiciera tablas.
-- **Pendiente**: `gpt-4o` se apaga el 2027-01-14 (TD-75). Enlaces dudosos sin tocar, a decisión del dueño: iPad 11 reacondicionado (no
-  hay nuevo de 128 GB con stock), MX Mechanical Mini con teclado US y RØDE NT-USB+ sin ficha en Amazon.
+- **Enlaces dudosos, resueltos el 2026-12-23** (copias y vuelta atrás en `backups/enlaces-20261223`): Insta360 Ace Pro 2, Logitech MX Brio,
+  SanDisk Extreme, RØDE NT-USB+ y la segunda ficha de DJI pasan a la versión normal y actual. El iPad 11 (reacondicionado) y el MX Mechanical
+  Mini (teclado US) llevan un aviso en la ficha: no hay nuevo de 128 GB ni versión española con stock. Thunrlge ya era correcto.
 
 ## 2026-12-13 · Menos transferencia de Supabase (PR #176, desplegado)
 

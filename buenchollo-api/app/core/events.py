@@ -45,6 +45,8 @@ class DealPostPublished:
     # Versión WhatsApp del post (la editada en el panel o la generada por
     # Telegram): así `whatsapp` no depende del formato de Telegram.
     whatsapp_text: str | None = None
+    # Lo publicó el sistema solo (ADR-029): cada red puede limitar cuántos acepta.
+    automatic: bool = False
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,14 @@ class WhatsAppPostRequested:
 @dataclass(frozen=True)
 class AdminAlert:
     """Aviso para el administrador (hoy, al canal Admin de Telegram)."""
+
+    text: str
+
+
+@dataclass(frozen=True)
+class SearchMissed:
+    """Alguien ha buscado en la web algo que no está en el catálogo. `text` es lo
+    que escribió: quien escucha filtra los datos personales y abre su sesión de BD."""
 
     text: str
 

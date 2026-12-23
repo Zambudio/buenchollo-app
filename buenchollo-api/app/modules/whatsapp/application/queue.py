@@ -19,6 +19,7 @@ from PIL import Image, ImageOps
 
 from app.core.channels import whatsapp_publishes
 from app.core.config import Settings
+from app.core.network_posts import has_room_for_automatic, start_of_day
 from app.modules.whatsapp.domain.models import WhatsAppPost
 from app.modules.whatsapp.domain.text import channel_text
 from app.modules.whatsapp.infrastructure.repository import WhatsAppRepository
@@ -74,8 +75,10 @@ async def queue_whatsapp_post(
     download: Callable[[str], bytes | None] | None = None,
     now: datetime | None = None,
     strip_prices: bool | None = None,
+    automatic: bool = False,
 ) -> bool:
-    """Deja el post en la cola (`whatsapp_posts`). True si se encoló."""
+    """Deja el post en la cola (`whatsapp_posts`). True si se encoló.
+    `automatic`: lo publicó el sistema solo y respeta `WHATSAPP_AUTO_DAILY_TOTAL`."""
     if not settings.whatsapp_enabled or not (telegram_text or whatsapp_text):
         return False
     now = now or datetime.now(timezone.utc)
@@ -91,6 +94,12 @@ async def queue_whatsapp_post(
         # Todo lo que toca la BD va en el savepoint: un fallo aquí (p. ej. tabla
         # sin migrar) no puede abortar la transacción de Telegram que la prestó.
         async with session.begin_nested():
+            if automatic and not has_room_for_automatic(
+                await repo.queued_since(start_of_day(now)), settings.whatsapp_auto_daily_total, now,
+                settings.autopilot_start_hour, settings.autopilot_end_hour,
+            ):
+                logger.info("WhatsApp: cupo de lo automático agotado por ahora; no se encola")
+                return False
             since = now - DEDUP_WINDOW
             if deal_id:
                 repeated = await repo.has_recent_for_deal(str(deal_id), since)

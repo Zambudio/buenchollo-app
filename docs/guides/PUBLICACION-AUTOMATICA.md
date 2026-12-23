@@ -1,0 +1,147 @@
+# Publicación automática de chollos
+
+Busca chollos en Amazon, los filtra, redacta el texto y los publica en el canal principal, la web, WhatsApp, Facebook e
+Instagram. **Se instala apagada** y se maneja desde `/admin/automatico`. Por qué es así:
+[ADR-029](../adr/ADR-029-publicacion-automatica-chollos.md). Variables:
+[`04-configuration.md`](../project/04-configuration.md).
+
+## Los tres modos
+
+| Modo | Qué hace |
+|---|---|
+| **Apagado** | Nada: ni busca ni envía |
+| **Prueba** | Envía hasta 10 ejemplos al canal Admin, uno cada 30 min entre las 8:00 y las 24:00. No crea chollos ni toca la web o las redes, y esos productos pueden salir después |
+| **En marcha** | Publica cada 15, 30 o 60 min según los buenos chollos que haya en cola |
+
+La prueba elige **igual que en marcha** (es el mismo código): sin variantes de lo ya enseñado y alternando categoría y marca.
+Cuenta como publicadas las muestras de los últimos 7 días, también las de pruebas anteriores. Solo cambian el ritmo (30 min
+fijos) y el tope de 10. Lo enseñado en una prueba no cuenta después, al poner en marcha.
+
+El cambio vale desde el siguiente turno (5 min como mucho), sin reiniciar. Lo programado a mano funciona igual en los tres.
+
+La primera prueba tarda: antes tiene que encontrar candidatos, y las búsquedas salen a los minutos 7 y 37 entre las 7:00
+y las 23:59.
+
+## Desplegar
+
+Procedimiento general: [`08-deployment.md`](../project/08-deployment.md). Lo particular de este cambio:
+
+1. **CI en verde** y merge `develop` → `main`.
+2. **Elegir el momento**: sin publicaciones programadas en los próximos 15 min, fuera de los minutos 38-59 (publicador del
+   blog) y lejos de las 21:00.
+3. **Copia de la base de datos**: `$DOCKER exec buenchollo-db-backup sh /db_backup.sh now`
+   ([`BACKUP-RESTORE.md`](BACKUP-RESTORE.md)).
+4. **Share del NAS en `main`** con `git pull --ff-only`. No hay dependencias nuevas ni hay que tocar el `.env`.
+5. **Reiniciar por orden**, porque la API aplica la migración y el scheduler la necesita:
+   ```bash
+   $DOCKER restart buenchollo-api
+   # esperar a que /health/ready responda 200
+   $DOCKER exec buenchollo-api alembic current   # la última de alembic/versions (head)
+   $DOCKER restart buenchollo-scheduler
+   ```
+   La migración espera como mucho 3 s a que se liberen las tablas. Si algo las tiene ocupadas, falla sin cambiar nada
+   (`lock timeout` en el log) y el contenedor se reinicia y lo repite solo. Si se repite más de un minuto, buscar qué las
+   ocupa (una copia de la BD en curso o una transacción abierta en el editor SQL) y cerrarlo.
+
+### Comprobar con el modo apagado
+
+- [ ] `/health` y `/health/ready` responden 200.
+- [ ] El log del scheduler muestra `autopilot_prepare` y `autopilot_discovery`, sin errores.
+- [ ] `/admin/automatico` dice **Apagado**, con 0 llamadas a Amazon y sin avisos de que falte nada.
+- [ ] **La siguiente publicación manual sale bien** en Admin, la web y las redes. Es lo más importante: el worker que la
+      envía ha cambiado.
+
+## Probar y encender
+
+1. Pulsar **Prueba**. Llega un mensaje de aviso a Admin y después los ejemplos.
+2. Mirar producto, precio, foto, texto y que «Ver en Amazon» abra el producto.
+3. Comprobar que no ha salido nada fuera de Admin. Esta consulta debe dar 0:
+   ```sql
+   select count(*) from scheduled_deals where origin = 'auto';
+   ```
+4. Con el visto bueno del dueño, pulsar **En marcha** y confirmar.
+
+Los dos primeros días conviene mirar en el panel los publicados, la cola, las llamadas a Amazon y qué limita la cantidad.
+Y aparte, los errores de cada red, los 429 de Amazon y la transferencia de Supabase (TD-74).
+
+## Pausar
+
+Pulsar **Apagado**. Lo que estaba reservado y sin enviar no sale. Lo que ya entró en las colas de WhatsApp, Facebook e
+Instagram sí termina de salir.
+
+## Casi iguales
+
+Como mucho **uno de la misma marca y tipo de producto cada 24 horas**: un monitor Lenovo, unos auriculares JBL. Cuentan los del
+dueño, publicados o programados, 24 horas antes y después; los suyos nunca se bloquean. Si no queda ninguno que cumpla, se
+espera. Las fichas que la revisión diaria de precios reactiva sola no cuentan, porque nadie las ha publicado.
+Se cambia con `AUTOPILOT_SIMILAR_HOURS` (de 0 a 720; `0` quita la regla) y el panel enseña el valor vigente.
+
+- **Tipo**: la subcategoría de la web. Se juntan las repetidas (auriculares y auriculares Bluetooth, televisores y smart TV,
+  las dos de NAS). «Varios» y «accesorios» no dicen qué es el producto: en un candidato se usa entonces la búsqueda que lo encontró.
+- **Marca**: la de Amazon o la de la ficha; «Logitech» y «Logitech G» son la misma. También WD, WD_BLACK y Western Digital;
+  Xiaomi, POCO y Redmi; y Anker y Soundcore. La lista está en `_SAME_HOUSE` (`domain/similar.py`).
+- **Si falta la marca o el tipo, no se inventa**: ese producto no cuenta para la regla. El de «mismo producto en 7 días» sigue.
+
+Fallos conocidos: una ficha mal clasificada cuenta como otro tipo; las submarcas que no están en
+esa lista (eufy y Anker) se toman por marcas distintas; unos cascos y unos auriculares de botón son el mismo tipo.
+
+## Ajustar
+
+- **Marcas**: en el panel, una por línea; con `*` al final sale antes.
+- **Descuentos, horario, ritmo, casi iguales y topes**: en el `.env` del NAS. Un `restart` no lo relee: hay que recrear los servicios
+  con `docker-compose -p buenchollo-api up -d --force-recreate buenchollo-api buenchollo-scheduler`.
+
+## Si algo va mal
+
+| Qué pasa | Qué hacer |
+|---|---|
+| Malos chollos o demasiados | **Apagado**; luego ajustar marcas o descuentos |
+| Una red da problemas | Bajar su `*_AUTO_DAILY_TOTAL`. `0` quita el tope, no la apaga |
+| Llega el aviso de que está parada | El panel dice la causa: Amazon, OpenAI o Telegram. Avisa una vez por avería |
+| No publica y no avisa | Lo normal es que no haya chollos que cumplan los filtros. Mirar «Qué limita la cantidad» |
+| Aviso «sin confirmar» de una manual | Telegram no respondió o hubo una caída a mitad de envío. Mirar si el mensaje llegó; no se repite solo |
+
+## Volver atrás
+
+1. **Apagado** en el panel y esperar 5 min.
+2. Comprobar que no queda nada a medias. **El código anterior publicaría las automáticas pendientes y repetiría lo que se
+   quedó a mitad de envío**, también lo manual. Las cinco cuentas deben dar 0:
+   ```sql
+   select 'automáticas pendientes' as que, count(*) from scheduled_deals where origin = 'auto' and status = 'programado'
+   union all
+   select 'Telegram a medias', count(*) from scheduled_deals where status = 'programado' and claimed_at is not null
+   union all
+   select 'Facebook a medias', count(*) from facebook_posts where status = 'pending' and sending_at is not null
+   union all
+   select 'Instagram a medias', count(*) from instagram_posts where status = 'pending' and sending_at is not null
+   union all
+   select 'WhatsApp a medias', count(*) from whatsapp_posts where status = 'pending' and sending_at is not null;
+   ```
+   Si alguna no da 0, **no cambiar el código todavía**:
+   - Dejar el scheduler en marcha 15 min y repetir la consulta: él libera las automáticas y cierra lo que quedó a medias.
+     Lo que no pueda confirmar lo da por publicado, no lo repite, y avisa en Admin si era manual.
+   - Si el scheduler no puede funcionar, pararlo y mirar cada caso en el canal o en la red. Lo que **sí salió**, o si hay
+     duda, se marca a mano: `status = 'publicado'` en `scheduled_deals` (y se activa el chollo en el panel), o
+     `status = 'published'` en la cola de esa red. Lo que **seguro que no salió** se deja como está: el código anterior lo
+     enviará. Las automáticas pendientes se cancelan: `status = 'cancelado_stock'`. Después,
+     borrar desde el panel los chollos nuevos que crearon, que se quedan como «programado».
+   - Instagram puede tardar más de 15 min si no contesta. Vale la misma regla.
+3. Elegir una:
+   - **Conservar la migración** (recomendado): revertir en `main` el código **menos**
+     `alembic/versions/20261222120000_deal_autopilot.py`, actualizar el share y reiniciar API y scheduler. El código
+     anterior ignora las columnas nuevas.
+   - **Deshacerla también**: con el código nuevo aún en el share, parar el scheduler, ejecutar
+     `$DOCKER exec buenchollo-api alembic downgrade 20261210120000`, volver el share al commit anterior y reiniciar los
+     dos. Se pierden la cola, el historial de precios y la lista de marcas; los chollos publicados se conservan.
+4. Comprobar `/health/ready` y la siguiente publicación manual.
+
+### Reinstalar después de volver atrás
+
+Si se conservó la migración, **antes de poner otra vez el código nuevo y con el scheduler parado**:
+
+```sql
+update scheduled_deals set origin = 'manual', claimed_at = null where status = 'programado';
+```
+
+Sin esto, lo que se haya vuelto a programar entretanto se tomaría por un envío a medias y se cerraría sin enviarse. Después,
+seguir los pasos de «Desplegar».
