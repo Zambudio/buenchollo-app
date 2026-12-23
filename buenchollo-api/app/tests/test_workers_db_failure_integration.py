@@ -77,12 +77,15 @@ async def _rejecting(engine, table: str, condition: str):
 
 
 @contextmanager
-def _losing_commit(applies):
-    """El siguiente commit que cumpla `applies()` se guarda, pero su respuesta se pierde."""
+def _losing_reservation():
+    """La reserva de WhatsApp (`sending_at`) se guarda, pero la respuesta del commit se pierde."""
     commit, lost = AsyncSession.commit, []
 
     async def cut(session):
-        lose = not lost and applies()
+        lose = not lost and any(
+            isinstance(row, WhatsAppPost) and row.sending_at and row.status == "pending"
+            for row in session.identity_map.values()
+        )
         await commit(session)
         if lose:
             lost.append(True)
@@ -134,10 +137,6 @@ async def post(engine):
     async with AsyncSession(engine) as cleanup:
         await cleanup.execute(delete(WhatsAppPost).where(WhatsAppPost.id == post.id))
         await cleanup.commit()
-
-
-def _reserved(post) -> bool:
-    return any(post_id == post.id for post_id, _ in whatsapp._unsent)
 
 
 async def _whatsapp_step(engine, gateway, now, notices):
@@ -209,7 +208,7 @@ async def test_whatsapp_corte_tras_enviar_y_no_se_guardo_no_se_repite(engine, po
 async def test_whatsapp_se_pierde_la_respuesta_al_reservar(engine, post):
     """La reserva se guardó, pero no se llegó a llamar a la pasarela: sale después, una vez."""
     gateway, notices = Gateway(), []
-    with _losing_commit(lambda: _reserved(post)):
+    with _losing_reservation():
         assert await _whatsapp_step(engine, gateway, NOW, notices) == 0
     saved = await _saved_post(engine, post)
     assert (saved.status, saved.sending_at, gateway.sent) == ("pending", NOW, [])
@@ -223,7 +222,7 @@ async def test_whatsapp_se_pierde_la_respuesta_al_reservar(engine, post):
 async def test_whatsapp_se_reserva_y_se_reinicia_no_se_repite(engine, post):
     """Sin la memoria del proceso no se sabe si salió: no se reenvía y se avisa."""
     gateway, notices = Gateway(), []
-    with _losing_commit(lambda: _reserved(post)):
+    with _losing_reservation():
         await _whatsapp_step(engine, gateway, NOW, notices)
     whatsapp._unsent.clear()
     for minutes in (5, 15, 20):
