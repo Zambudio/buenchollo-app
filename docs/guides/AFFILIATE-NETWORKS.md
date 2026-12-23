@@ -5,7 +5,7 @@
 > función `20261108120000`; producción va por Alembic `20261124150000`)
 > con las credenciales de ambas redes configuradas en el NAS. **Coolmod (Awin) activo**
 > desde el 2026-11-21: feed 114170 sincronizado (12.995 productos) y contrastado con datos
-> reales. Samsung ES aceptado pero sin habilitar; el resto, ver la tabla del runbook (2026-12-23).
+> reales. Samsung ES y Carrefour, activos solo en «Buscar en otras tiendas»; el resto, ver la tabla del runbook (2026-12-23).
 >
 > **Para activar una tienda cuando la aprueben: [`AFFILIATE-ACTIVATION-RUNBOOK.md`](AFFILIATE-ACTIVATION-RUNBOOK.md).**
 

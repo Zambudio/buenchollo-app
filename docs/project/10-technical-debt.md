@@ -160,9 +160,11 @@
     juguete o de camping, por baratas, van delante. «xbox» sigue enseñando antes mandos que consolas.
     «ordenador» en Carrefour empieza por accesorios titulados «Ordenadores…». «intel» puede empezar por algo «Inteligente», y «coolmod», por
     un lote, porque sus artículos no llevan la marca en el título.
+    En Carrefour, «playstation» empieza por una estación de recarga y juegos, y «roomba», por una batería: también son nombres de marca.
   - Quien busca un juego de consola («mario kart 8 switch») ve antes la consola.
   - Un envío que la tienda no indica cuenta como 0 al ordenar, y los 12 artículos de cada tienda se eligen por precio sin envío.
-  - Los avisos «Disponible» y el precio son los del catálogo diario. En Carrefour, 2 de 14 fichas miradas estaban agotadas.
+  - Los avisos «Disponible» y el precio son los del catálogo diario. En Carrefour, 2 de 14 fichas miradas estaban agotadas, y
+    el 2026-12-23 una lavadora costaba 35 € más en su web. En Coolmod, cuyo catálogo era del día anterior, un Galaxy S26 costaba 23 € más.
   - Un enlace firmado se puede reenviar 30 veces por minuto e IP durante dos días: solo infla el recuento de clics.
   - Con unas 8 publicaciones a la vez, las últimas llamarían juntas a Amazon, porque el turno espera 5 s como mucho
     (`amazon_pace.py`).
