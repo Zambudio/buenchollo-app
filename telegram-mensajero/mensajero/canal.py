@@ -7,6 +7,7 @@ import secrets
 from collections.abc import Collection
 from typing import Any
 
+from telethon.helpers import add_surrogate, del_surrogate, strip_text
 from telethon.tl import types
 from telethon.tl.functions import channels, messages, upload, users
 
@@ -69,6 +70,14 @@ def _entity(item: dict) -> Any:
     return _SIMPLE[kind](offset, length)
 
 
+def trimmed(text: str, entities: list[Any]) -> tuple[str, list[Any]]:
+    """Sin espacios en los extremos, con el formato ajustado. Telegram lo exige
+    (core.telegram.org/api/entities): si no, el post pierde la negrita. Al bot se lo
+    hace su propio servidor."""
+    text = strip_text(add_surrogate(text), entities)
+    return del_surrogate(text), entities
+
+
 def _icons(entities: list[Any] | None) -> int:
     return sum(isinstance(entity, types.MessageEntityCustomEmoji) for entity in entities or [])
 
@@ -99,6 +108,7 @@ class PostDoor(Door):
         self, text: str, entities: list[Any], photo: types.InputFile | None, random_id: int, *, silent: bool = False,
     ) -> tuple[int, bool]:
         """(identificador del mensaje, si conserva los iconos)."""
+        text, entities = trimmed(text, entities)
         common = {
             "peer": self._target, "message": text, "entities": entities, "random_id": random_id, "silent": silent,
         }

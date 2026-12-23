@@ -4,7 +4,7 @@ import pytest
 from telethon.tl import types
 from telethon.tl.functions import account, channels, messages
 
-from mensajero.canal import MainChannel, NotReady, to_entities
+from mensajero.canal import MainChannel, NotReady, to_entities, trimmed
 from mensajero.gateway import Forbidden, Rejected
 from tests.fakes import ADMIN_ID, MAIN_ID, admin_chat, channel, main_channel
 from tests.servicio import ENTITIES, MAIN, PHOTO, FakeAccount
@@ -130,3 +130,26 @@ def test_admin_chat_is_never_the_main_channel():
     with pytest.raises(NotReady):
         run(MainChannel(FakeAccount(admin_chat())).check())
     assert main_channel().username == "buenchollotech"
+
+
+def test_bold_over_trailing_blank_lines_is_kept():
+    """La plantilla acaba en líneas en blanco, dentro de la negrita."""
+    telegram = FakeAccount(main_channel())
+    text = "🍄 texto\n\n"
+    bold = {"type": "bold", "offset": 0, "length": 10}
+    message_id, icons = run(ready(telegram).publish(text, to_entities([ENTITIES[0], bold]), None, 1))
+    sent = telegram.sent[message_id]
+    assert icons and sent.message == "🍄 texto"
+    assert [(e.offset, e.length) for e in sent.entities] == [(0, 2), (0, 8)]
+
+
+def test_trimming_moves_every_entity_with_its_text():
+    """Por los dos extremos y en unidades UTF-16; lo que solo cubría espacios desaparece."""
+    bold, icon = types.MessageEntityBold, types.MessageEntityCustomEmoji
+    text, entities = trimmed("\n 🍄 a\n\n🛒 b \n\n", [
+        bold(0, 16), icon(2, 2, 1), icon(8, 2, 2), bold(0, 2), bold(13, 3), types.MessageEntityTextUrl(11, 1, "https://x"),
+    ])
+    assert text == "🍄 a\n\n🛒 b"
+    assert [(type(e), e.offset, e.length) for e in entities] == [
+        (bold, 0, 10), (icon, 0, 2), (icon, 6, 2), (types.MessageEntityTextUrl, 9, 1),
+    ]

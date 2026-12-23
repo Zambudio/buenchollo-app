@@ -114,6 +114,9 @@ class FakeTelegram:
         raise AssertionError(f"Petición inesperada: {type(request).__name__}")
 
     def _deliver(self, request, random_id, text, entities, media):
+        # Como Telegram: quita los espacios del final y, con ellos, el formato que no cabe.
+        text = text.rstrip()
+        entities = [e for e in entities or [] if e.offset + e.length <= len(text.encode("utf-16-le")) // 2]
         new_id = 900 + len(self.sent)
         target = getattr(request, "to_peer", None) or request.peer
         self.sent[new_id] = post(new_id, **{

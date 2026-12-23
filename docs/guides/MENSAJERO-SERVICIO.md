@@ -5,7 +5,8 @@ animación. Nunca salen los dos. Por qué es así: [diseño](../superpowers/spec
 
 **Estado (2026-12-23): pasos 1 a 3 hechos con `91a6a4a`; parado en el 4.** El token está en el `.env`, con el interruptor apagado, y la imagen y la
 sesión, en el NAS. En el PC ya no hay sesión. El servicio no ha arrancado nunca. El primer intento no publicó nada: buscaba un chollo en
-el chat de admin y la cuenta no ve allí ninguna foto. Ahora el chollo lo compone la API. Todo sale por el bot.
+el chat de admin y la cuenta no ve allí ninguna foto. Ahora el chollo lo compone la API. El segundo
+perdió solo la negrita, ya corregido. Hasta que diga SIRVE, todo sale por el bot.
 
 ## Apagarlo
 

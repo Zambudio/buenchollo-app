@@ -17,7 +17,7 @@ from telethon.tl import types
 
 from mensajero import network
 from mensajero.assistant import _explain
-from mensajero.canal import NotReady, PostDoor, new_random_id, to_entities
+from mensajero.canal import NotReady, PostDoor, new_random_id, to_entities, trimmed
 from mensajero.compare import YES, Report, compare
 from mensajero.gateway import Gateway, Rejected, UnknownDelivery
 from mensajero.network import limited
@@ -50,12 +50,7 @@ def read_order(raw: bytes) -> Order:
 
 
 def expected(order: Order) -> types.Message:
-    """Lo que debe verse: Telegram quita los espacios del final, y con ellos su formato."""
-    text = order.text.rstrip()
-    end = len(text.encode("utf-16-le")) // 2
-    entities = to_entities(order.entities)
-    for entity in entities:
-        entity.length = min(entity.length, end - entity.offset)
+    text, entities = trimmed(order.text, to_entities(order.entities))
     media = types.MessageMediaPhoto() if order.photo else None
     return types.Message(id=0, peer_id=None, date=None, message=text, entities=entities, media=media)
 
@@ -75,7 +70,6 @@ async def run(client: Any, state: dict[str, Any], order: Order) -> Report:
     result = await reader.read(message_id)
     if result is None:
         raise UserError("Publicado en el canal de prueba, pero ya no está.")
-    result.message = result.message.rstrip()
     return compare(expected(order), result)
 
 

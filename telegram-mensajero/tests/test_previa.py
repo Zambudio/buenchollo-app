@@ -41,23 +41,10 @@ def test_publishes_the_order_only_in_the_test_channel():
     report = check(telegram)
     assert [w.peer.channel_id for w in telegram.writes] == [TEST_ID]
     sent = telegram.writes[0]
-    assert isinstance(sent.media, types.InputMediaUploadedPhoto) and sent.silent and sent.message == TEXT
+    assert isinstance(sent.media, types.InputMediaUploadedPhoto) and sent.silent
     text = previa.render(report)
     assert "RESULTADO: SIRVE" in text
     assert "Teclado" not in text and OWNER_NAME not in text
-
-
-def test_trailing_blank_lines_removed_by_telegram_do_not_count():
-    telegram = account()
-    telegram.change[messages.SendMediaRequest] = {
-        "message": TEXT.rstrip(),
-        "entities": [
-            types.MessageEntityCustomEmoji(0, 2, 5242687246162731515),
-            types.MessageEntityTextUrl(3, 4, "https://example.com"),
-            types.MessageEntityBold(0, len(TEXT.rstrip().encode("utf-16-le")) // 2),
-        ],
-    }
-    assert "RESULTADO: SIRVE" in previa.render(check(telegram))
 
 
 def test_reads_nothing_but_the_test_channel():

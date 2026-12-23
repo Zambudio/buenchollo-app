@@ -15,7 +15,8 @@
   Cierra TD-84. Se quitó la repetición automática: tres revisiones seguidas encontraron fallos en ella.
 - **Estado**: aprobada en `91a6a4a`. Imagen, token y sesión ya en el NAS, con el servicio sin arrancar y el interruptor apagado.
 - **Pendiente**: la comprobación previa con foto. El primer intento no publicó nada: buscaba el chollo en el chat de admin, donde la cuenta no ve
-  ninguna foto. Ahora lo compone la API. Después, arrancar el servicio, desplegar la API y encender.
+  ninguna foto. Ahora lo compone la API. El segundo conservó iconos, enlaces y foto, pero perdió la negrita: abarcaba las líneas en blanco del final.
+  Corregido en el envío; falta repetirla. Después, arrancar el servicio, desplegar la API y encender.
 
 ## 2026-12-23 · Blog: carrusel de destacados (sin desplegar)
 
