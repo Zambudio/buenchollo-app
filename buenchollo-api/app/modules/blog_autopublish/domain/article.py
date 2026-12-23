@@ -87,7 +87,6 @@ class ArticleMeta:
     category: str | None = None
     tags: list[str] = field(default_factory=list)
     cover_alt: str | None = None
-    featured: bool = False
     og_image: str | None = None
 
 
@@ -201,8 +200,6 @@ def parse_meta(lines: list[str]) -> ArticleMeta:
             meta.tags = [t.strip() for t in value.split(",") if t.strip()]
         elif key.startswith("alt"):
             meta.cover_alt = value
-        elif "destacado" in key:
-            meta.featured = normalize_key(value).startswith("si")
         elif "open graph" in key:
             meta.og_image = value
     return meta

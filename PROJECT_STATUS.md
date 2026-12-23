@@ -16,6 +16,25 @@
 - **Pruebas**: `npm run test:e2e:prod` pasa los E2E sobre la compilación de producción en wrangler, con `ssr.spec.ts` (también en CI).
 - **Despliegue**: solo la web. Sin cambios en la API, migraciones ni `.env`.
 
+## 2026-12-23 · Blog: carrusel de destacados (sin desplegar)
+
+- **Problema**: el destacado de arriba era también el último publicado y salía repetido justo debajo. Había 7 destacados porque el publicador
+  copiaba la marca de la ficha de Drive.
+- **Cambio**: carrusel de 4 artículos elegidos por la API (los marcados a mano y, para completar, los mejores fuera de la primera página), que
+  no se repiten en la lista. El publicador ya no marca destacados. Marcar la casilla no cambia «Actualizado el». Guía:
+  [`BLOG-CARRUSEL.md`](docs/guides/BLOG-CARRUSEL.md).
+- **Desplegar**: reiniciar API y scheduler; la web, en cualquier orden. Sin migración, dependencias ni cambios de `.env`. Después, a mano,
+  `scripts/blog_featured.py` (simular, aplicar con copia; se puede deshacer).
+
+## 2026-12-23 · Blog: un artículo programado que falla no frena a los demás (sin desplegar)
+
+- **Programador**: si la BD rechazaba publicar un artículo, el registro del error leía su `id` ya caducado, saltaba `MissingGreenlet` y se
+  deshacía la pasada entera: ninguno de los vencidos salía, y se repetía cada vez. Ahora los demás se publican y el error queda con su `id`.
+- **Fecha de edición**: archivar, programar o volver a publicar conserva la fecha que hay en la BD al escribir, no la que se leyó. Así no se
+  pierde la de una edición guardada a la vez.
+- **Pruebas**: las dos cosas, con PostgreSQL real.
+- **Desplegar**: reiniciar API y scheduler. Sin migración, dependencias ni cambios de `.env`.
+
 ## 2026-12-23 · Buscar en otras tiendas (fase 2 del comparador, en PR, sin desplegar)
 
 - **Qué es**: en `/explorar`, un botón consulta Amazon y el catálogo de Coolmod. Destacado si no tenemos el producto y discreto si hay

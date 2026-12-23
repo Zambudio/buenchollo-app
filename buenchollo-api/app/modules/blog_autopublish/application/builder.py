@@ -188,7 +188,7 @@ class ArticleBuilder:
             "seo_description": (meta.seo_description or "")[: _LIMITS["seo_description"]] or None,
             "canonical_url": None,
             "og_image_url": None,
-            "is_featured": meta.featured,
+            "is_featured": False,  # el carrusel del blog se elige a mano, diga lo que diga la ficha
         }
         for key, label in (
             ("excerpt", "extracto"),
