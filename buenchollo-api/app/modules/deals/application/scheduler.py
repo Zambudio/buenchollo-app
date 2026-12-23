@@ -12,6 +12,7 @@ from app.core.config import Settings
 from app.modules.deals.application.cleaner_service import DealCleanerService
 from app.modules.scheduled_deals.application.publication_worker import run_due_scheduled_publications
 from app.modules.blog.application.scheduler import run_due_scheduled_posts
+from app.modules.telegram.application.relay_watch import run_relay_watch
 from app.modules.scheduled_tasks.application.scheduler import run_due_scheduled_tasks
 from app.modules.analytics.application.cleanup import run_analytics_cleanup
 from app.modules.emails.application.digest_worker import run_due_alert_digest
@@ -149,6 +150,17 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute="3-59/5",
         args=[settings],
         id="publish_facebook_queue",
+        max_instances=1,
+        coalesce=True,
+    )
+    # Aviso al dueño si se cierra la sesión del mensajero de Telegram. No usa la BD;
+    # sin TELEGRAM_RELAY_ENABLED no hace nada.
+    scheduler.add_job(
+        run_relay_watch,
+        "cron",
+        minute="8-59/10",
+        args=[settings],
+        id="telegram_relay_watch",
         max_instances=1,
         coalesce=True,
     )

@@ -1,0 +1,120 @@
+# Mensajero de Telegram: el servicio del NAS
+
+Publica en el canal principal con la cuenta del dueño, para que los posts conserven los **iconos animados**. Si no puede, publica el bot, sin
+animación. Nunca salen los dos. Por qué es así: [diseño](../superpowers/specs/2026-12-22-mensajero-telegram-design.md) y [ADR-031](../adr/ADR-031-mensajero-telegram.md).
+
+**Estado: construido y sin instalar.** El dueño no tiene que hacer nada: su cuenta ya está autorizada.
+
+## Apagarlo
+
+| Cuándo | Cómo |
+|---|---|
+| **Ya mismo** | Parar el contenedor `buenchollo-mensajero` (Container Manager o `docker stop buenchollo-mensajero`). El siguiente post sale por el bot |
+| Del todo | `TELEGRAM_RELAY_ENABLED=false` en el `.env` del NAS y recrear la API y el scheduler |
+
+Un reinicio del NAS puede volver a arrancar un contenedor parado: para dejarlo apagado, usa también la segunda forma.
+
+## Instalar
+
+Desde Git Bash en el PC del dueño, en una copia del repo. `C` es el commit revisado. Cada paso se comprueba antes de seguir.
+
+```bash
+C=<commit de 40 caracteres>
+nas() { ssh -o BatchMode=yes nas-zambu "$@"; }
+D="sudo -n /volume1/@appstore/ContainerManager/usr/bin/docker"
+ENV=<ruta en el NAS de buenchollo-api/.env>
+compose() { git show "$C:telegram-mensajero/compose.yml" | sed "s/\${MENSAJERO_VERSION[^}]*}/$C/" | nas "$D-compose --env-file '$ENV' -f - $*"; }
+```
+
+**1. Token.** Añade al `.env` del NAS `TELEGRAM_RELAY_TOKEN=` con el resultado de `openssl rand -hex 32`, sin mostrarlo. Deja `TELEGRAM_RELAY_ENABLED=false`.
+
+**2. Imagen y volumen**, desde git y no desde la carpeta compartida, donde «Todos» puede escribir:
+
+```bash
+git -c core.autocrlf=false archive "$C:telegram-mensajero" | nas "$D build -t buenchollo-mensajero:$C -"
+compose create
+```
+
+**3. Trasladar la sesión.** Con la ventana del acceso directo cerrada:
+
+```bash
+F="mensajero.session claves.json estado.json"
+VOL="$D run --rm -i --network none -v buenchollo-mensajero-sesion:/data buenchollo-mensajero:$C"
+tar -C ~/.buenchollo-mensajero -cf - $F | nas "$VOL sh -c 'umask 077 && tar -xf - -C /data'"
+(cd ~/.buenchollo-mensajero && sha256sum -b $F)
+nas "$VOL sh -c 'cd /data && sha256sum -b $F'"
+```
+
+Solo si las tres huellas coinciden, borra la del PC: `rm ~/.buenchollo-mensajero/mensajero.session`. **Hasta entonces no arranques nada**: la misma
+sesión en dos sitios a la vez puede hacer que Telegram la cierre.
+
+**4. Comprobación previa.** Lee del chat de admin el último chollo con foto e iconos y lo publica **solo en el canal privado de prueba**:
+
+```bash
+compose run --rm -T buenchollo-mensajero python -m mensajero.previa
+```
+
+Tiene que acabar en `RESULTADO: SIRVE`. Si no, para aquí: todo sigue saliendo por el bot.
+
+**5. Arrancar el servicio**, todavía sin usarlo: `compose up -d`.
+
+**6. Desplegar la API** como siempre ([`08-deployment.md`](../project/08-deployment.md)). Al arrancar crea la tabla `telegram_relays`. Después comprueba que se ven:
+
+```bash
+nas "$D exec -i buenchollo-scheduler python -" <<'PY'
+from app.core.config import get_settings
+from app.modules.telegram.infrastructure.relay_client import RelayClient
+s = get_settings()
+h = RelayClient(s.telegram_relay_url, s.telegram_relay_token).health()
+print("sin respuesta" if h is None else (h.ready, h.reason))
+PY
+```
+
+**7. Encender**, con `(True, None)` en el paso anterior: `TELEGRAM_RELAY_ENABLED=true` en el `.env` y
+`docker-compose -p buenchollo-api up -d --force-recreate buenchollo-api buenchollo-scheduler`.
+
+**8. Primer post** en el canal principal: iconos animados, sin remitente, una sola vez, y registrado con su identificador:
+
+```sql
+SELECT state, message_id, reason, created_at FROM telegram_relays ORDER BY created_at DESC LIMIT 5;
+```
+
+## Vuelta atrás
+
+1. **Apagarlo**, como arriba. Con esto basta: el código nuevo con el interruptor apagado publica igual que antes.
+2. **Quitar el servicio**: `compose down`. Para borrar también la sesión: Telegram > Ajustes > Dispositivos > *BuenCholloTech mensajero* > Cerrar
+   sesión, y `docker volume rm buenchollo-mensajero-sesion`.
+3. **Volver a la API anterior**. Antes de cambiar el código hay que deshacer la migración; si no, la API antigua no arranca porque no la conoce:
+   `docker exec buenchollo-api alembic downgrade 20261222180000`.
+
+## Si se cierra la sesión
+
+Llega **un** aviso privado del bot (a `TELEGRAM_OPS_CHAT_ID` o, si está vacío, al chat del dueño con el bot; si nunca lo ha abierto, solo queda en el
+registro). Los chollos siguen saliendo por el bot. Para recuperarla:
+
+1. El dueño hace doble clic en **Autorizar mensajero de Telegram** y escanea el QR. El acceso directo tiene que ser de un commit que incluya la fase 2.
+2. `docker stop buenchollo-mensajero`, repetir el paso 3 de la instalación y arrancarlo.
+
+## Actualizarlo
+
+Pasos 2 y 5 con el commit nuevo. Se reinicia solo ese contenedor. Un despliegue de la API no lo toca.
+
+## Qué mirar
+
+`docker logs buenchollo-mensajero` dice por qué no está listo o por qué ha rechazado algo. No contiene textos, claves ni datos de la cuenta.
+
+| Motivo | Qué significa |
+|---|---|
+| `sin sesión` | No se ha trasladado la sesión al volumen |
+| `sesión cerrada` | Telegram la ha cerrado: apartado anterior |
+| `cuenta sin Premium`, `… no puede publicar en el canal principal`, `… firma los mensajes` | Hay que corregirlo en Telegram |
+| `Telegram pide esperar …`, `en pausa por orden de Telegram`, `tope diario` | Se reanuda solo |
+
+En `telegram_relays`, `dudoso` significa que pudo salir o no: se da por publicado. Míralo en el canal y, si no está, publícalo desde el panel.
+
+## Límites
+
+- Solo escribe en el canal público `buenchollotech`, fijado en `mensajero/canal.py`, y no lee ningún chat. La comprobación previa lee solo el de admin.
+- **Quien administre el NAS puede leer el volumen**, y con él la cuenta. El volumen no entra en la copia de la base de datos ni en la carpeta
+  compartida; no lo incluyas en copias del NAS.
+- La API no edita ni borra mensajes. Hazlo desde Telegram: si lo editara el bot, perdería los iconos.

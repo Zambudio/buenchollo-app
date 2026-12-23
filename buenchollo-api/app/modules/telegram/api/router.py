@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 import asyncio
 import logging
 from fastapi import APIRouter, Depends, Request, Response
@@ -21,6 +21,7 @@ from app.modules.affiliates.infrastructure.repository import AffiliateRepository
 from app.modules.telegram.application.deal_card import DealCardData
 from app.modules.telegram.application.deal_photo import card_data, render_card, send_deal_post, store_name_of
 from app.modules.telegram.application.delivery import in_doubt, unconfirmed_notice
+from app.modules.telegram.application.main_channel import build_main_channel_publisher, content_of
 from app.modules.telegram.application.post_generator import TelegramPostGenerator
 from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
 from app.modules.telegram.application.whatsapp_formatter import to_whatsapp_text
@@ -281,16 +282,18 @@ async def notify_deal(
             return generator.build_entities(text, store_name=store_name)
 
         card = await run_in_threadpool(render_card, bot, payload.image_url, data)
-        sent_text = await run_in_threadpool(
-            send_deal_post,
-            bot,
-            text=payload.text,
-            entities_for=entities_for,
-            image_url=payload.image_url,
-            chat_id=channel_id,
-            card=card,
-            data=data,
-        )
+        post = {
+            "text": payload.text, "entities_for": entities_for, "image_url": payload.image_url,
+            "chat_id": channel_id, "card": card, "data": data,
+        }
+        publisher = build_main_channel_publisher(db, settings)
+        if publisher.handles(channel_id):
+            sent_text = await publisher.publish(
+                bot, key=f"p-{payload.publication_key or uuid4()}", content=content_of(payload.deal_id, payload.text),
+                confirmed=payload.confirm_repeat, **post,
+            )
+        else:
+            sent_text = await run_in_threadpool(send_deal_post, bot, **post)
         ok = sent_text is not None
 
     # Flujo rápido: construir mensaje en MarkdownV2

@@ -5,7 +5,7 @@ precio corregido cuando el chollo vuelve a estar en oferta (catálogo permanente
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, Uuid
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, Uuid, text
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 
@@ -39,3 +39,32 @@ class TelegramPublication(Base):
     sent_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), default=lambda: datetime.now(timezone.utc)
     )
+
+
+# Encargo de publicar en el canal principal: solo publica quien consigue el paso.
+RELAY_CALLING, RELAY_BOT = "llamando", "bot_enviando"
+RELAY_SENT, RELAY_DOUBTFUL, RELAY_FAILED = "enviado", "dudoso", "fallido"
+RELAY_OPEN = (RELAY_CALLING, RELAY_BOT)
+
+
+class TelegramRelay(Base):
+    __tablename__ = "telegram_relays"
+    __table_args__ = (
+        # Dos claves no pueden estar publicando lo mismo a la vez.
+        Index(
+            "uq_telegram_relays_open", "channel_id", "content", unique=True,
+            postgresql_where=text("state IN ('llamando', 'bot_enviando')"),
+        ),
+        Index("ix_telegram_relays_content", "channel_id", "content", "updated_at"),
+    )
+
+    key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    channel_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    content: Mapped[str] = mapped_column(String(80), nullable=False)  # chollo o huella del texto
+    state: Mapped[str] = mapped_column(String(16), nullable=False)
+    # Arranque del mensajero que se vio antes de llamarlo.
+    service_base: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

@@ -1,5 +1,5 @@
 import type { AiProvider } from "@/lib/ai-providers";
-import { apiClient } from "./client";
+import { ApiError, apiClient } from "./client";
 
 export interface TelegramChannel {
   id: string;
@@ -52,6 +52,10 @@ export interface TelegramNotifyRequest {
   whatsapp_text?: string | null;
   /** Tarjeta de oferta (imagen): tienda; con `current_price` y `previous_price`. */
   store_name?: string | null;
+  /** La misma en un doble clic o un reintento: el canal principal no la publica dos veces. */
+  publication_key?: string;
+  /** Publicar otra vez, a propósito, algo que acaba de salir. */
+  confirm_repeat?: boolean;
   // Flujo rápido (checkbox al guardar)
   title?: string;
   current_price?: number;
@@ -76,6 +80,14 @@ export interface TelegramPublication {
   sent_at: string;
   /** El mismo texto con el precio actual del chollo (null si no se puede corregir). */
   repriced_text?: string | null;
+}
+
+/** La API espera a que Telegram confirme; Cloudflare corta a los 100 s. */
+const NOTIFY_TIMEOUT_MS = 100_000;
+
+/** El chollo acaba de salir (o puede que haya salido): solo se repite si se confirma. */
+export function isAlreadyPublished(error: unknown): boolean {
+  return error instanceof ApiError && error.data?.code === "ALREADY_PUBLISHED";
 }
 
 export const telegramApi = {
@@ -127,6 +139,8 @@ export const telegramApi = {
    * `whatsapp_sent`: la copia «versión WhatsApp» llegó al canal Admin.
    */
   notify(data: TelegramNotifyRequest): Promise<TelegramNotifyResponse> {
-    return apiClient.post<TelegramNotifyResponse>("/telegram/notify", data);
+    return apiClient.post<TelegramNotifyResponse>("/telegram/notify", data, {
+      signal: AbortSignal.timeout(NOTIFY_TIMEOUT_MS),
+    });
   },
 };

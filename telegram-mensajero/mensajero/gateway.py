@@ -1,5 +1,6 @@
-"""Única puerta a la cuenta: solo crea, lee y escribe en su propio canal privado
-de prueba. Cualquier otra petición a Telegram se rechaza antes de salir."""
+"""Puertas a la cuenta: cada una tiene una lista cerrada de peticiones y rechaza las
+demás antes de que salgan. La de aquí solo crea, lee y escribe en su propio canal
+privado de prueba; la del canal principal está en `canal.py`."""
 
 import secrets
 from collections.abc import Awaitable, Callable, Iterable
@@ -16,9 +17,7 @@ CHANNEL_TITLE = "Prueba de iconos BuenCholloTech"
 CHANNEL_ABOUT = "Canal privado de prueba. Se puede borrar."
 ANIMATED = ("application/x-tgsticker", "video/webm")
 
-_ACCOUNT_ERRORS = (
-    errors.PeerFloodError, errors.UserRestrictedError, errors.FloodError, errors.UnauthorizedError, errors.AuthKeyError,
-)
+_ACCOUNT_ERRORS = (errors.PeerFloodError, errors.UserRestrictedError, errors.FloodError)
 
 
 class Forbidden(Exception):
@@ -39,6 +38,10 @@ class AccountLimited(Exception):
     """Telegram ha limitado o cerrado la cuenta: seguir la perjudicaría."""
 
 
+class SessionLost(AccountLimited):
+    """Telegram ya no reconoce la sesión: hay que volver a autorizarla."""
+
+
 class UnknownDelivery(Exception):
     """No se sabe si el mensaje llegó: no se puede repetir."""
 
@@ -53,9 +56,52 @@ def _is_ours(chat: Any) -> bool:
     )
 
 
-class Gateway:
+class Door:
+    """Lo común: comprobar antes de pedir y distinguir un rechazo de una duda."""
+
     def __init__(self, invoke: Callable[[Any], Awaitable[Any]]) -> None:
         self._invoke = invoke
+
+    def _allows(self, request: Any) -> bool:
+        raise NotImplementedError
+
+    def _check(self, request: Any) -> None:
+        if not self._allows(request):
+            raise Forbidden(type(request).__name__)
+
+    async def _write(self, request: Any) -> Any:
+        self._check(request)
+        try:
+            return await self._timed(request)
+        except errors.RPCError as exc:
+            _raise_if_stopped(exc)
+            # 4xx es un rechazo; con un 5xx Telegram pudo procesarlo antes de fallar.
+            if 400 <= abs(exc.code or 0) < 500:
+                raise Rejected(type(exc).__name__) from None
+            unknown(type(exc).__name__)
+        except Exception as exc:
+            unknown(type(exc).__name__)
+
+    async def _call(self, request: Any) -> Any:
+        try:
+            return await self._timed_checked(request)
+        except errors.RPCError as exc:
+            _raise_failed_read(exc)
+
+    async def _timed_checked(self, request: Any) -> Any:
+        self._check(request)
+        try:
+            return await self._timed(request)
+        except OSError:
+            raise UserError("No hay conexión con Telegram.") from None
+
+    async def _timed(self, request: Any) -> Any:
+        return await limited(self._invoke(request))
+
+
+class Gateway(Door):
+    def __init__(self, invoke: Callable[[Any], Awaitable[Any]]) -> None:
+        super().__init__(invoke)
         self._channel: types.InputPeerChannel | None = None
         # Mensajes creados aquí: los únicos que se leen o se reenvían.
         self._own_ids: set[int] = set()
@@ -65,7 +111,7 @@ class Gateway:
     async def create_channel(self) -> tuple[int, int]:
         result = await self._write(channels.CreateChannelRequest(CHANNEL_TITLE, CHANNEL_ABOUT, broadcast=True))
         # Sin mirar aún los miembros: si esa consulta fallara, se perdería cuál es el canal.
-        return self._open(getattr(result, "chats", [])) or _unknown("respuesta sin canal")
+        return self._open(getattr(result, "chats", [])) or unknown("respuesta sin canal")
 
     async def find_channel(self) -> tuple[int, int] | None:
         """Busca por su nombre exacto un canal ya creado; el resto se descarta sin mirarlo."""
@@ -170,40 +216,11 @@ class Gateway:
     async def _send(self, request: Any, random_id: int) -> int:
         if not await self._is_alone():
             raise UserError("Ha entrado alguien en el canal de prueba: no se envía nada más. Vuelve a hacer doble clic.")
-        message_id = _sent_id(await self._write(request), random_id) or _unknown("respuesta sin identificador")
+        message_id = sent_id(await self._write(request), random_id) or unknown("respuesta sin identificador")
         self._own_ids.add(message_id)
         return message_id
 
-    async def _write(self, request: Any) -> Any:
-        self._check(request)
-        try:
-            return await self._timed(request)
-        except errors.RPCError as exc:
-            _raise_if_stopped(exc)
-            # 4xx es un rechazo; con un 5xx Telegram pudo procesarlo antes de fallar.
-            if 400 <= abs(exc.code or 0) < 500:
-                raise Rejected(type(exc).__name__) from None
-            _unknown(type(exc).__name__)
-        except Exception as exc:
-            _unknown(type(exc).__name__)
-
-    async def _call(self, request: Any) -> Any:
-        try:
-            return await self._timed_checked(request)
-        except errors.RPCError as exc:
-            _raise_failed_read(exc)
-
-    async def _timed_checked(self, request: Any) -> Any:
-        self._check(request)
-        try:
-            return await self._timed(request)
-        except OSError:
-            raise UserError("No hay conexión con Telegram.") from None
-
-    async def _timed(self, request: Any) -> Any:
-        return await limited(self._invoke(request))
-
-    def _check(self, request: Any) -> None:
+    def _allows(self, request: Any) -> bool:
         match request:
             case users.GetUsersRequest():
                 allowed = all(isinstance(user, types.InputUserSelf) for user in request.id)
@@ -233,8 +250,7 @@ class Gateway:
                 )
             case _:
                 allowed = False
-        if not allowed:
-            raise Forbidden(type(request).__name__)
+        return allowed
 
     def _is_channel(self, peer: Any) -> bool:
         return (
@@ -243,7 +259,7 @@ class Gateway:
         )
 
 
-def _unknown(reason: str) -> NoReturn:
+def unknown(reason: str) -> NoReturn:
     raise UnknownDelivery(reason) from None
 
 
@@ -252,6 +268,8 @@ def _raise_if_stopped(exc: errors.RPCError) -> None:
     seconds = getattr(exc, "seconds", None)
     if seconds is not None:
         raise WaitRequired(seconds) from None
+    if isinstance(exc, (errors.UnauthorizedError, errors.AuthKeyError)):
+        raise SessionLost(type(exc).__name__) from None
     if isinstance(exc, _ACCOUNT_ERRORS):
         raise AccountLimited(type(exc).__name__) from None
 
@@ -261,7 +279,7 @@ def _raise_failed_read(exc: errors.RPCError) -> NoReturn:
     raise UserError(f"Telegram ha rechazado la consulta ({type(exc).__name__}).") from None
 
 
-def _sent_id(result: Any, random_id: int) -> int | None:
+def sent_id(result: Any, random_id: int) -> int | None:
     if isinstance(result, types.UpdateShortSentMessage):
         return result.id
     for update in getattr(result, "updates", []):

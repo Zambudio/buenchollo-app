@@ -43,7 +43,8 @@ class Assistant:
         self.write_report()
 
     async def run(self) -> None:
-        if not trial.finished(self.state):
+        # Sin sesión con la prueba hecha: se trasladó al servicio y toca autorizar otra.
+        if not trial.finished(self.state) or not self.path.exists():
             keys = await self._log_in()
             self.enter(TRIAL)
             print("\nProbando los iconos en un canal privado de prueba. Tarda unos segundos...")

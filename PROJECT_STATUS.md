@@ -3,6 +3,15 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Mensajero de Telegram: iconos animados en el canal principal (sin instalar)
+
+- **Por qué**: un bot pierde los iconos animados en un canal; la cuenta Premium del dueño, no. La prueba real salió bien.
+- **Qué hace**: el servicio `buenchollo-mensajero` publica en el canal principal lo automático, lo programado y lo del panel. Si no puede, publica
+  el bot sin animación, y nunca los dos ([ADR-031](docs/adr/ADR-031-mensajero-telegram.md)).
+- **Panel**: publicar en el principal algo que salió hace menos de 10 minutos pide confirmación. Solo con el interruptor encendido.
+- **Instalar**: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md). Migración `20261223120000` (tabla nueva). `TELEGRAM_RELAY_ENABLED`, apagado por defecto.
+- **Pendiente**: revisión, comprobación previa con un chollo real con foto en el canal de prueba, e instalación.
+
 ## 2026-12-23 · Publicación automática: la prueba elige como en marcha y sin casi iguales (sin desplegar)
 
 - **Por qué**: la segunda muestra de la prueba iba a ser el mismo POCO en otro color y después tres monitores Lenovo. La prueba ordenaba

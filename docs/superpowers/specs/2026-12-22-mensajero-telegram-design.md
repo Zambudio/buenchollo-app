@@ -76,8 +76,9 @@ reconstruye nada y es lo más parecido al gesto manual.
 
 - *Copia restaurada*: el identificador de la base de datos del servicio **es nuevo en cada arranque** y no se guarda en ella. Restaurar
   una copia exige parar y arrancar, así que siempre cambia, sin depender de que nadie se acuerde.
-- *Corte de luz*: SQLite con `synchronous=FULL` y sin WAL; un test lo comprueba.
-- *`fallido`* es final y no cuenta como «en curso». Reintentar abre un encargo nuevo (`clave#2`); el antiguo ya no puede publicar.
+- *Corte de luz*: SQLite sin WAL y con `synchronous=EXTRA`, que es `FULL` y además asegura en disco el borrado del diario. Sin WAL, `FULL`
+  solo aún puede perder la última reserva ([documentación](https://www.sqlite.org/pragma.html#pragma_synchronous)). Un test lo comprueba.
+- *`fallido`* es final y no cuenta como «en curso». Reintentar abre un encargo nuevo (`clave.2`); el antiguo ya no puede publicar.
 
 **2. Encaje con lo instalado**
 

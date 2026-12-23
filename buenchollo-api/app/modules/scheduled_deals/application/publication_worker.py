@@ -3,6 +3,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from collections.abc import Callable
+from functools import partial
 from typing import Protocol
 
 from app.core import events
@@ -19,6 +20,9 @@ from app.modules.scheduled_deals.domain.models import ORIGIN_AUTO, ScheduledDeal
 from app.modules.scheduled_deals.infrastructure.repository import ScheduledDealRepository
 from app.modules.telegram.application.deal_photo import store_name_of
 from app.modules.telegram.application.delivery import in_doubt, unconfirmed_notice
+from app.modules.telegram.application.main_channel import (
+    MainChannelPublisher, build_main_channel_publisher, content_of,
+)
 from app.modules.telegram.application.post_generator import TelegramPostGenerator
 from app.modules.telegram.application.post_sender import ReadyPost, deliver_post, prepare_post
 from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
@@ -85,6 +89,7 @@ class ScheduledPublicationWorker:
         publications=None,
         whatsapp_auto: Callable[[str], bool] | None = None,
         auto_policy: AutoDealPolicy | None = None,
+        main_channel: MainChannelPublisher | None = None,
     ):
         self.session = session
         self.repo = repo
@@ -94,6 +99,8 @@ class ScheduledPublicationWorker:
         self.admin_chat_id = admin_chat_id
         self.generator = TelegramPostGenerator()
         self.auto_policy = auto_policy
+        # Canal principal con el mensajero (iconos animados). None → siempre el bot.
+        self.main_channel = main_channel
         # Registro de lo enviado (telegram_publications); opcional en tests.
         self.publications = publications
         # Si un canal de Telegram sale solo en el Canal de WhatsApp (entonces la
@@ -431,7 +438,15 @@ class ScheduledPublicationWorker:
 
     async def _deliver(self, scheduled: ScheduledDeal, post: ReadyPost, chat_id: str) -> bool:
         """La tarjeta y el texto enviados se guardan para la copia de WhatsApp."""
-        sent = await deliver_post(self.bot, post, chat_id)
+        publish = None
+        if self.main_channel is not None and self.main_channel.handles(chat_id):
+            # La reserva ya impide repetir una programación: cada una es un intento nuevo.
+            publish = partial(
+                self.main_channel.publish,
+                key=f"s-{scheduled.id}-{int(scheduled.claimed_at.timestamp() * 1000)}",
+                content=content_of(getattr(scheduled, "deal_id", None), scheduled.telegram_text),
+            )
+        sent = await deliver_post(self.bot, post, chat_id, publish)
         self._card = sent.card if sent else None
         self._sent_text = sent.text if sent else None
         if sent and not post.automatic and in_doubt(self.bot):
@@ -524,6 +539,7 @@ async def _run(settings: Settings) -> int:
                 ),
                 whatsapp_auto=lambda channel_id: whatsapp_publishes(channel_id, settings),
                 auto_policy=build_auto_policy(session, settings),
+                main_channel=build_main_channel_publisher(session, settings),
             )
             count = await worker.process_due()
             await session.commit()

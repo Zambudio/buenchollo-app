@@ -85,3 +85,39 @@ jobs:
         run: |
           pip install -r requirements-dev.txt
           pytest -q tests/test_acceso.py -k clipboard
+
+  image:
+    name: Servicio (imagen y arranque sin sesión)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TELEGRAM_RELAY_TOKEN: token-de-prueba-solo-para-ci-0123456789
+      MENSAJERO_VERSION: ci
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Construir la imagen como en el NAS (desde git, no desde la carpeta)
+        run: git archive HEAD:telegram-mensajero | docker build --pull -t buenchollo-mensajero:ci -
+
+      - name: Arranca sin privilegios, sin puertos y sin conectar a nada
+        run: |
+          docker network create buenchollo-api_default
+          docker compose -f - up -d < telegram-mensajero/compose.yml
+          ask() { docker exec buenchollo-mensajero python -c "import os, urllib.request as r; print(r.urlopen(r.Request('http://127.0.0.1:8080$1', headers={'Authorization': 'Bearer ' + os.environ['TELEGRAM_RELAY_TOKEN']})).read().decode())"; }
+          for _ in $(seq 20); do ask /ping && break; sleep 1; done
+          sleep 1
+          ask /health | tee /dev/stderr | grep '"motivo": "sin sesi'
+          test "$(docker exec buenchollo-mensajero id -u)" = 10001
+          test -z "$(docker port buenchollo-mensajero)"
+          test "$(docker exec buenchollo-mensajero stat -c %a:%u /data)" = 700:10001
+          ! docker exec buenchollo-mensajero touch /app/x
+
+      - name: Trasladar archivos al volumen y comprobación previa sin sesión
+        run: |
+          docker stop buenchollo-mensajero
+          mkdir origen && echo '{}' > origen/claves.json
+          tar -C origen -cf - claves.json | docker run --rm -i --network none -v buenchollo-mensajero-sesion:/data buenchollo-mensajero:ci sh -c 'umask 077 && tar -xf - -C /data'
+          docker run --rm --network none -v buenchollo-mensajero-sesion:/data buenchollo-mensajero:ci stat -c %a:%u /data/claves.json | grep -x 600:10001
+          docker run --rm --network none -v buenchollo-mensajero-sesion:/data buenchollo-mensajero:ci python -m mensajero.previa | tee salida.txt || true
+          grep 'No hay sesión' salida.txt
+          docker logs buenchollo-mensajero 2>&1 | tail -20

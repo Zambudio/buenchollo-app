@@ -1,5 +1,5 @@
 """Excepciones de dominio del módulo telegram."""
-from app.core.exceptions import ServiceUnavailableError, ValidationError
+from app.core.exceptions import ConflictError, ServiceUnavailableError, ValidationError
 
 
 class TelegramNotConfigured(ServiceUnavailableError):
@@ -24,3 +24,16 @@ class TelegramNotifyPayloadInvalid(ValidationError):
 class TelegramSendFailed(ServiceUnavailableError):
     def __init__(self) -> None:
         super().__init__("Error al enviar a Telegram. Revisa los logs del servidor.")
+
+
+class TelegramPublicationInProgress(ConflictError):
+    def __init__(self) -> None:
+        super().__init__("Este chollo ya se está publicando en el canal principal. Espera un momento y míralo allí.")
+
+
+class TelegramAlreadyPublished(ConflictError):
+    """`code` deja que el panel ofrezca publicarlo otra vez a propósito."""
+
+    def __init__(self) -> None:
+        super().__init__("Este chollo acaba de salir en el canal principal, o puede que haya salido. Míralo antes de repetirlo.")
+        self.payload = {"code": "ALREADY_PUBLISHED"}

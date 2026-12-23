@@ -87,6 +87,11 @@ class TelegramNotifyRequest(BaseModel):
     # toma del chollo guardado (`deal_id`).
     store_name: str | None = Field(default=None, max_length=80)
 
+    # Canal principal con el mensajero: la misma en un doble clic o un reintento, para
+    # que no salga dos veces. `confirm_repeat`: publicarlo otra vez a propósito.
+    publication_key: UUID | None = None
+    confirm_repeat: bool = False
+
     # Flujo rápido (legado, se usa si text es None)
     title: str | None = None
     current_price: float | None = None

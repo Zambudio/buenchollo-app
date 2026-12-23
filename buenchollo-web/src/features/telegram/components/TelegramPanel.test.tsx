@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/services/api/client";
 import { renderWithProviders } from "@/test/utils";
 import { TelegramPanel } from "./TelegramPanel";
 
@@ -402,6 +403,42 @@ describe("TelegramPanel · registro de publicaciones", () => {
       previous_price: 29.99,
       store_name: "Amazon",
     });
+  });
+
+  it("reintenta con la misma clave y solo repite con otra si se confirma", async () => {
+    const error = vi.spyOn(toast, "error");
+    mocks.notify
+      .mockRejectedValueOnce(new ApiError(503, "Sin conexión", null))
+      .mockRejectedValueOnce(new ApiError(409, "Acaba de salir", { code: "ALREADY_PUBLISHED" }));
+    renderWithProviders(
+      <TelegramPanel
+        dealData={{
+          title: "Chollo de prueba",
+          current_price: 99,
+          affiliate_url: "https://amazon.es/dp/B0D9WH9WLD",
+        }}
+        onClose={vi.fn()}
+      />,
+    );
+    await screen.findByDisplayValue(/Chollo de prueba/);
+    const publish = () => screen.getByRole("button", { name: /PUBLICAR AHORA/ });
+    for (const times of [1, 2]) {
+      await waitFor(() => expect(publish()).toBeEnabled());
+      await userEvent.click(publish());
+      await waitFor(() => expect(error).toHaveBeenCalledTimes(times));
+    }
+    expect(error.mock.calls[0]?.[1]).not.toHaveProperty("action");
+
+    const { action } = error.mock.calls[1]?.[1] as unknown as {
+      action: { onClick: () => void };
+    };
+    action.onClick();
+    await waitFor(() => expect(mocks.notify).toHaveBeenCalledTimes(3));
+    const [first, retry, repeat] = mocks.notify.mock.calls.map(([data]) => data);
+    expect(first).toMatchObject({ confirm_repeat: false });
+    expect(retry.publication_key).toBe(first.publication_key);
+    expect(repeat.publication_key).not.toBe(first.publication_key);
+    expect(repeat.confirm_repeat).toBe(true);
   });
 
   it("muestra la última publicación del chollo y permite reutilizar su texto", async () => {

@@ -1,0 +1,115 @@
+import asyncio
+
+import pytest
+from telethon.tl import types
+from telethon.tl.functions import account, channels, messages
+
+from mensajero.canal import MainChannel, NotReady, to_entities
+from mensajero.gateway import Forbidden, Rejected
+from tests.fakes import ADMIN_ID, MAIN_ID, admin_chat, channel, main_channel
+from tests.servicio import ENTITIES, MAIN, PHOTO, FakeAccount
+
+
+def run(coroutine):
+    return asyncio.run(coroutine)
+
+
+def ready(telegram=None):
+    door = MainChannel(telegram or FakeAccount())
+    run(door.check())
+    return door
+
+
+def test_publishes_photo_text_and_icons_in_the_main_channel():
+    telegram = FakeAccount()
+    door = ready(telegram)
+    photo = run(door.upload(PHOTO))
+    message_id, icons = run(door.publish("🍄 texto", to_entities(ENTITIES), photo, 77))
+    sent = telegram.writes[0]
+    assert (message_id, icons) == (900, True)
+    assert sent.peer == types.InputPeerChannel(MAIN_ID, MAIN_ID * 7) and sent.random_id == 77
+    assert sent.media.file.parts == 2 and not sent.silent
+    assert [type(e).__name__ for e in sent.entities] == [
+        "MessageEntityCustomEmoji", "MessageEntityTextUrl", "MessageEntityBold"
+    ]
+
+
+def test_notices_when_telegram_drops_the_icons():
+    telegram = FakeAccount()
+    telegram.change[messages.SendMessageRequest] = {"entities": []}
+    assert run(ready(telegram).publish("🍄 texto", to_entities(ENTITIES), None, 1)) == (900, False)
+
+
+@pytest.mark.parametrize("main", [
+    channel(MAIN_ID, title="BuenCholloTech", username="otro"),
+    channel(MAIN_ID, title="BuenCholloTech", username="buenchollotech", broadcast=False, megagroup=True),
+    channel(MAIN_ID, title="BuenCholloTech", username="buenchollotech", creator=False),
+    channel(MAIN_ID, title="BuenCholloTech", username="buenchollotech", signatures=True),
+])
+def test_not_ready_without_the_exact_channel(main):
+    door = MainChannel(FakeAccount(main))
+    with pytest.raises(NotReady):
+        run(door.check())
+    with pytest.raises(Forbidden):
+        run(door.publish("x", [], None, 1))
+
+
+def test_an_editor_with_permission_can_post():
+    rights = types.ChatAdminRights(post_messages=True)
+    ready(FakeAccount(channel(MAIN_ID, username="BuenCholloTech", creator=False, admin_rights=rights)))
+
+
+def test_not_ready_without_premium():
+    telegram = FakeAccount()
+    telegram.premium = False
+    with pytest.raises(NotReady):
+        run(MainChannel(telegram).check())
+
+
+def test_only_accepts_the_channel_the_api_knows():
+    door = ready()
+    assert door.is_same(MAIN) and door.is_same("@BuenCholloTech")
+    assert not door.is_same(f"-100{ADMIN_ID}") and not door.is_same("") and not MainChannel(None).is_same("-100None")
+
+
+def test_everything_else_is_forbidden():
+    telegram = FakeAccount()
+    door = ready(telegram)
+    before = len(telegram.calls)
+    admin = types.InputPeerChannel(ADMIN_ID, 1)
+    main = types.InputPeerChannel(MAIN_ID, MAIN_ID * 7)
+    for request in (
+        messages.SendMessageRequest(admin, "x"),
+        messages.SendMessageRequest(types.InputPeerSelf(), "x"),
+        messages.SendMediaRequest(admin, types.InputMediaUploadedPhoto(None), "x"),
+        messages.SendMediaRequest(main, types.InputMediaPhoto(None), "x"),
+        messages.GetHistoryRequest(main, 0, None, 0, 1, 0, 0, 0),
+        messages.GetDialogsRequest(None, 0, types.InputPeerEmpty(), 1, 0),
+        messages.ForwardMessagesRequest(main, [1], main),
+        channels.DeleteMessagesRequest(types.InputChannel(MAIN_ID, 1), [1]),
+        channels.GetGroupsForDiscussionRequest(),
+        account.GetAuthorizationsRequest(),
+    ):
+        with pytest.raises(Forbidden):
+            run(door._write(request))
+        with pytest.raises(Forbidden):
+            run(door._call(request))
+    assert len(telegram.calls) == before
+
+
+@pytest.mark.parametrize("photo", [b"RIFFxxxxWEBP", b"\xff\xd8\xff" + b"x" * (10 * 1024 * 1024)], ids=["webp", "grande"])
+def test_rejects_photos_telegram_would_not_take(photo):
+    with pytest.raises(Rejected):
+        run(ready().upload(photo))
+
+
+@pytest.mark.parametrize("entity", [{}, {"type": "raro", "offset": 0, "length": 1}, "x", {"type": "bold"}])
+def test_unknown_formatting_is_rejected_before_sending(entity):
+    with pytest.raises(Rejected):
+        to_entities([entity])
+
+
+def test_admin_chat_is_never_the_main_channel():
+    with pytest.raises(NotReady):
+        run(MainChannel(FakeAccount(admin_chat())).check())
+    assert main_channel().username == "buenchollotech"

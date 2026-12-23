@@ -59,7 +59,7 @@ app/
     ├── catalog/           # catálogo permanente: products + product_listings, reglas de oferta, aviso de reactivación (ADR-017), histórico de precios (ADR-020)
     ├── submissions/       # propuestas de chollos de usuarios: check-link, imágenes (Pillow→WebP), moderación admin
     ├── affiliates/        # canonicalización/reescritores de URL + Awin/Tradedoubler: registro de programas, feeds, importación al editor y reglas de publicación (ADR-019)
-    ├── telegram/          # publicación al canal, formato emoji premium, hashtags IA
+    ├── telegram/          # publicación al canal, formato emoji premium, hashtags IA; canal principal con el mensajero o el bot (ADR-031)
     ├── instagram/         # publicación en el feed (cola + job del scheduler), token renovado solo (ADR-022)
     ├── whatsapp/          # publicación en el Canal de WhatsApp vía whatsapp-gateway (cola con ritmo + job, ADR-024)
     ├── facebook/          # publicación en la página de Facebook (cola + job del scheduler, token de página, ADR-025)
