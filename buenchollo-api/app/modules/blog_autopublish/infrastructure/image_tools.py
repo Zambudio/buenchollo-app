@@ -13,7 +13,7 @@ PRODUCT_PADDING = 24
 COVER_MAX_WIDTH = 1600
 COVER_RATIO = (16, 9)
 PREVIEW_MAX_SIDE = 512
-# Un recorte que deja menos de esto del lienzo es que rembg se ha comido el producto.
+# Un recorte que deja menos de esto de la foto no es un producto.
 MIN_SUBJECT_RATIO = 0.08
 
 
@@ -21,11 +21,10 @@ class ImageProcessingError(ValueError):
     pass
 
 
-def product_canvas(png: bytes) -> bytes:
+def product_canvas(image: Image.Image) -> bytes:
     """Recorta el margen transparente y centra el producto en un lienzo cuadrado
     fijo: todas las fotos de un artículo salen del mismo tamaño y proporción.
     Sale en WebP: pesa varias veces menos que en PNG y también admite transparencia."""
-    image = Image.open(io.BytesIO(png)).convert("RGBA")
     bbox = image.getchannel("A").point(lambda a: 255 if a > 8 else 0).getbbox()
     if not bbox:
         raise ImageProcessingError("La imagen sin fondo quedó vacía")

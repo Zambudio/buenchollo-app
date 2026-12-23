@@ -6,7 +6,7 @@ import pytest
 
 from app.modules.blog.domain.models import BlogPost
 from app.modules.blog_autopublish.application.requeue import skip_reason
-from app.modules.blog_autopublish.domain.models import AI_ALERT_KEY, BlogDriveImport
+from app.modules.blog_autopublish.domain.models import ALERT_KEY, BlogDriveImport
 from app.modules.blog_autopublish.domain.pruning import short_name
 
 CREATED = datetime(2026, 12, 22, 1, 0, tzinfo=timezone.utc)
@@ -36,7 +36,7 @@ def test_un_borrador_intacto_vuelve_a_la_cola():
         (_record(), _post(), False, "editado"),
         (_record(), _post(edited_after=timedelta(seconds=1)), True, "editado"),
         (_record(post_id=None), None, False, "ya no existe"),
-        (_record("error", post_id=None, folder=AI_ALERT_KEY), None, False, "aviso"),
+        (_record("error", post_id=None, folder=ALERT_KEY), None, False, "aviso"),
     ],
 )
 def test_ante_la_duda_no_se_toca(record, post, same_transaction, reason):

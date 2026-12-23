@@ -111,6 +111,8 @@ El NAS ve el share de red en tiempo real y los contenedores montan esa carpeta, 
 4. **Aplicar el cambio** por SSH ([`NAS-SSH.md`](../guides/NAS-SSH.md) §1.1):
    - Sin dependencias nuevas: `docker restart buenchollo-api buenchollo-scheduler`.
    - Con cambios en `requirements.txt` o `Dockerfile`: `docker-compose build && docker-compose up -d`. Un reinicio simple no basta: la imagen antigua no tendría las dependencias nuevas y la API no arrancaría.
+   - `buenchollo-rembg`: tras recrearlo, descarga los dos modelos antes de la siguiente pasada del publicador con
+     `docker exec buenchollo-rembg rembg d isnet-general-use u2net` ([`BLOG-AUTOPUBLICADOR.md`](../guides/BLOG-AUTOPUBLICADOR.md#despliegue)).
    - Con cambios en `docker-compose.yml` (p. ej. el driver de logs): `docker-compose -p buenchollo-api up -d` recrea solo los servicios cuya configuración cambió. Un `docker restart` no aplica cambios del compose. Para comprobar el driver: `docker inspect -f '{{.HostConfig.LogConfig.Type}}' buenchollo-scheduler` → `json-file`.
 5. **Verificar**:
    - `https://api.buenchollotech.com/health` (200, `"environment":"production"`) y `/health/ready`.
@@ -144,7 +146,9 @@ El guion manual completo antes de un release es [`SMOKE-TEST.md`](../guides/SMOK
 ## 🔙 Rollback
 
 - **Web**: revertir el merge en `main` (se redespliega sola) o elegir la versión anterior del Worker en Cloudflare.
-- **API sin migraciones nuevas**: volver el share al commit anterior de `main` (`git checkout <commit>` desde la máquina de trabajo, no en el NAS) y `docker restart buenchollo-api buenchollo-scheduler`; si cambiaron dependencias, `docker-compose build && docker-compose up -d`. Después, corregir en `develop` y volver a `main` con el arreglo.
+- **API sin migraciones nuevas**: volver el share al commit anterior de `main` (`git checkout <commit>` desde la máquina de trabajo, no en el NAS) y `docker restart buenchollo-api buenchollo-scheduler`; si cambiaron dependencias, `docker-compose build && docker-compose up -d`. **Si se vuelve a antes de la PR #187, recrea también
+  `buenchollo-rembg` con el compose anterior**, a la vez que el scheduler o antes: un `restart` no basta. El scheduler antiguo no se
+  entiende con el servidor nuevo del quitafondos y dejaría hasta 3 borradores por hora. Después, corregir en `develop` y volver a `main` con el arreglo.
 - **API con migraciones nuevas**: el arranque ejecuta `alembic upgrade head`, así que el código desplegado debe seguir conteniendo los ficheros de las revisiones aplicadas. Antes de volver al commit anterior, ejecuta `alembic downgrade <revisión anterior>` con el código nuevo todavía en el share. Revisa el `downgrade()` de cada migración: varias eliminan tablas con datos (propuestas, publicaciones de Telegram, votos de producto, catálogo) y esos datos se pierden; el `pg_dump` previo es la red de seguridad. Alternativa sin downgrade: revertir solo el código de la funcionalidad y conservar los ficheros de migración.
 
 ---
