@@ -120,8 +120,9 @@ def test_un_fallo_del_quitafondos_atraviesa_el_montaje(fails_at):
 
     store, Counting.used = FakeStore(), 0
     builder = ArticleBuilder(FakeSource(), FakeCatalog(), Remover(), store, Counting())
-    with pytest.raises(CutoutUnavailableError):
+    with pytest.raises(CutoutUnavailableError) as error:
         builder.build(FOLDER, CATEGORIES)
+    assert ("foto de «" in str(error.value)) == (fails_at > 2), "dice qué foto, si fue una"
     if fails_at <= 2:
         assert store.uploads == [] and Counting.used == 0, "ni imágenes subidas ni IA gastada"
 
@@ -152,6 +153,7 @@ def test_la_pasada_se_para_sin_gastar_la_cola_y_con_un_solo_aviso(alerts):  # no
     assert service.tried == ["c0"] * 5, "no prueba más carpetas"
     assert service.imports.known == set()
     assert len(alerts) == 1 and "el quitafondos no funciona" in alerts[0] and "u2net: HTTP 500" in alerts[0]
+    assert "carpeta «Carpeta 0»" in alerts[0]
 
 
 def test_el_aviso_de_la_ia_sigue_diciendo_que_es_la_ia(alerts):  # noqa: F811

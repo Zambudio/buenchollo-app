@@ -512,8 +512,8 @@ class ArticleBuilder:
             cutout = cut_out(raw, self._remover.mask)
             webp = product_canvas(cutout.image)
             logger.info("Foto de %s: %s", name, cutout.method.value)
-        except CutoutUnavailableError:
-            raise
+        except CutoutUnavailableError as exc:
+            raise CutoutUnavailableError(f"foto de «{name}», {exc}") from exc
         except Exception:
             logger.exception("Foto sin fondo fallida para %s", name)
             return None

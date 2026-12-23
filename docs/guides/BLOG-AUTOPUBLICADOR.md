@@ -122,7 +122,8 @@ tarjeta. Ninguna pierde producto que hoy se vea; una sale algo peor (Fanttik E1 
 ### Si la IA o el quitafondos se caen
 
 El **quitafondos** se trata igual que la IA: si no responde, tarda demasiado, se queda sin memoria o devuelve algo que no es una máscara,
-la pasada se para, la carpeta sigue en la cola y llega un solo aviso («parado porque el quitafondos no funciona», con el motivo). Antes de
+la pasada se para, la carpeta sigue en la cola y llega un solo aviso («parado porque el quitafondos no funciona», con la carpeta, la foto y el
+motivo). Antes de
 montar cada artículo se le pide una máscara de prueba con cada modelo, así que normalmente se sabe sin haber gastado IA ni subido fotos. Lo
 mismo si falta `numpy` porque no se ha reconstruido la imagen. Código: `CutoutUnavailableError`. Un problema de una foto concreta (sin
 foto en Amazon, en blanco) sigue dejando solo ese artículo en borrador.
@@ -177,6 +178,9 @@ El permiso es `drive` completo, porque hay que leer las carpetas y moverlas entr
 - **Un proceso por máscara** (`scripts/rembg_server.py`, montado en el contenedor): `rembg s` mantiene el modelo cargado y, aun con
   `--max-sessions 1`, carga el nuevo antes de soltar el anterior. El servidor propio lanza un proceso por petición, de uno en uno, que
   termina al acabar. En reposo no hay ningún modelo en memoria y arranca al momento.
+- **Desplegar y volver atrás**: recrea `buenchollo-rembg` y el scheduler a la vez (`up -d`, no `restart`), porque desde la PR #187 usan otra
+  dirección (`/mask` en vez de `/api/remove`). Al volver atrás es obligatorio: con el rembg nuevo, el código anterior toma cada
+  foto por fallida y deja hasta 3 borradores por hora.
 - **Memoria**: `mem_limit` y `memswap_limit` de 1000 MB. Si un proceso se pasa, muere solo él, el servidor responde un 500 y la pasada se
   para con aviso. Medido en el NAS el 2026-12-22 a las 21:50, con ese tope y la secuencia isnet, u2net, isnet, isnet, u2net, isnet:
 

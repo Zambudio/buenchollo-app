@@ -56,9 +56,12 @@ async def run_cycle(service: AutopublishService, source: ArticleSource, now: dat
             result = await service.import_folder(folder, target)
         except ServiceUnavailableError as exc:
             # La reserva ya está liberada: la carpeta sigue en la cola.
-            what = "el quitafondos" if isinstance(exc, CutoutUnavailableError) else "la IA"
-            await _alert_down(service, what, str(exc), now)
-            return f"moved={moved} pendientes={len(eligible)} (parado: {what} no funciona, {exc})"
+            what, reason = "la IA", str(exc)
+            if isinstance(exc, CutoutUnavailableError):
+                # Si siempre es la misma, el problema puede ser esa foto y no el servicio.
+                what, reason = "el quitafondos", f"carpeta «{folder.name}», {exc}"
+            await _alert_down(service, what, reason, now)
+            return f"moved={moved} pendientes={len(eligible)} (parado: {what} no funciona, {reason})"
         if result.status == "busy":
             return f"moved={moved} (otra pasada está importando)"
         await service.imports.session.commit()

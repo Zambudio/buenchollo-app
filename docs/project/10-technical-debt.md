@@ -154,6 +154,12 @@
   (servidor propio con tope de memoria, ya medido en el NAS) y ejecutar `recut` por tandas: simular, revisar y aplicar
   ([`BLOG-AUTOPUBLICADOR.md`](../guides/BLOG-AUTOPUBLICADOR.md)).
 
+## 🟢 Baja — quitafondos del blog (2026-12-23)
+
+- **TD-79 — Una foto que hiciera fallar siempre al quitafondos bloquearía la cola.** Todo fallo cuenta como caída general: la pasada se
+  para y la siguiente vuelve a la misma carpeta, gastando IA cada vez. No se conoce ninguna foto que lo provoque. El aviso ya dice la
+  carpeta y la foto; faltaría dejarla en borrador tras varios fallos seguidos con la prueba inicial correcta.
+
 ## 🟢 Baja — descarte de libros en el publicador del blog (2026-12-22)
 
 - **TD-78 — Dos mejoras opcionales de la revisión de la PR #189.**
