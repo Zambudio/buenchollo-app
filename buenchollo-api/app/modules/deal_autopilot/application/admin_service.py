@@ -71,6 +71,7 @@ class AutopilotAdminService:
             "expensive_from": s.autopilot_expensive_from,
             "max_discount": s.autopilot_max_discount,
             "min_price": s.autopilot_min_price,
+            "similar_hours": s.autopilot_similar_hours,
             "queue_size": await self.repo.queue_size(now),
             "queue": queue,
             "published_today": await self.repo.published_today(day_start(now)),

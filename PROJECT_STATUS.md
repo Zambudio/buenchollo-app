@@ -3,6 +3,15 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Publicación automática: la prueba elige como en marcha y sin casi iguales (sin desplegar)
+
+- **Por qué**: la segunda muestra de la prueba iba a ser el mismo POCO en otro color y después tres monitores Lenovo. La prueba ordenaba
+  solo por puntuación.
+- **Prueba**: usa el mismo código de selección que en marcha y cuenta las muestras ya enviadas.
+- **Casi iguales**: como mucho uno de la misma marca y tipo de producto cada 24 h (`AUTOPILOT_SIMILAR_HOURS`), contando lo manual, que
+  nunca se bloquea. Criterio y fallos conocidos en [`PUBLICACION-AUTOMATICA.md`](docs/guides/PUBLICACION-AUTOMATICA.md).
+- **Desplegar**: reiniciar API y scheduler. Sin migración, dependencias ni cambios de `.env`.
+
 ## 2026-12-23 · Sustituto de `gpt-4o` (TD-75, sin desplegar)
 
 - **Por qué**: OpenAI apaga `gpt-4o` el 2027-01-14. Sin el cambio, fallarían el respaldo de los modelos gratuitos y el motor «OpenAI» del panel.

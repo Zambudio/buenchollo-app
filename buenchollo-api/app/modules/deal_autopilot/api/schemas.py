@@ -51,6 +51,7 @@ class AutopilotStatus(BaseModel):
     expensive_from: float
     max_discount: float
     min_price: float
+    similar_hours: int
     queue_size: int
     queue: list[QueueItem]
     published_today: int

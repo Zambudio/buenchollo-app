@@ -269,6 +269,8 @@ La **puntuación** combina descuento, fiabilidad del precio anterior, distancia 
 - El tiempo se mide **entre marcas**, no entre envíos: si el anterior salió a las 10:00:20, las 10:15 sigue siendo válida.
 - Con lo manual cada hora en punto quedan :15, :30 y :45, es decir, hasta 3 automáticos por hora. Techo teórico: 64 al día.
 - No van seguidos dos de la misma familia (categoría raíz) si hay alternativa, ni dos de la misma marca. Tampoco más de 3 de una familia entre los últimos 8.
+- Como mucho uno de la misma marca y tipo de producto cada 24 h, contando lo manual de antes y de después (añadido el 2026-12-23; `AUTOPILOT_SIMILAR_HOURS`).
+- La prueba usa esta misma selección y cuenta como publicadas sus muestras de los últimos 7 días.
 - Si no hay nada que supere los filtros, **no se publica**. La calidad manda sobre la frecuencia.
 
 ### 5.7 Convivencia con lo manual

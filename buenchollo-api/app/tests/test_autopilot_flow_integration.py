@@ -1003,6 +1003,148 @@ async def test_modo_prueba_solo_envia_a_admin_y_no_cuenta_como_publicado(world):
     assert len(world.bot.to(MAIN)) == 1
 
 
+async def variety_queue(world):
+    """Tres monitores Lenovo, el mismo móvil en dos colores y unos auriculares."""
+    by_key = {t.key: t for t in TARGETS}
+    found = {
+        "monitor-gaming": [offer(n, brand="Lenovo", title=f"Lenovo Legion {n}, monitor", price=60.0) for n in (1, 2, 3)],
+        "smartphone": [offer(n, brand="Xiaomi", title=f"POCO C95 Pro, color {n}", parent="B0POCOPADR", price=55.0)
+                       for n in (4, 5)],
+        "auriculares-anc": [offer(6, brand="JBL", title="JBL Wave Beam 2, auriculares", price=75.0)],
+    }
+    async with world.session() as s:
+        await AutopilotRepository(s).update_state(target_cursor=0)
+        await s.commit()
+    for key, offers in found.items():
+        assert key in by_key
+        world.amazon.pages[key] = offers
+        world.amazon.offers |= {o.asin: o for o in offers}
+    await world.discover()
+    world.amazon.pages.clear()
+
+
+async def shown(world, mode, ticks):
+    """Títulos que salen con esa cola, dejando pasar una hora entre pasos."""
+    await world.mode(mode, test_sent=0, last_test_at=None)
+    for _ in range(ticks):
+        await world.tick()
+        await world.next_step()
+        await world.publish()
+        world.now += timedelta(minutes=56)
+    return [caption.splitlines()[0] for caption in world.bot.to(MAIN if mode == "live" else ADMIN)]
+
+
+@pytest.mark.parametrize("mode", ["test", "live"])
+async def test_los_dos_modos_alternan_y_no_repiten_variantes_ni_casi_iguales(world, mode):
+    await world.mode(mode)
+    await variety_queue(world)
+    titles = await shown(world, mode, 5)
+    assert len(titles) == 3
+    assert [next(b for b in ("POCO", "Lenovo", "JBL") if b in t) for t in titles] == ["POCO", "Lenovo", "JBL"]
+
+
+async def test_la_prueba_cuenta_lo_ya_ensenado_en_otra_activacion(world):
+    await world.mode("test")
+    await variety_queue(world)
+    first = await shown(world, "test", 1)
+    await world.mode("off")
+    assert "POCO" in first[0]
+    assert ["POCO" in t for t in await shown(world, "test", 3)] == [True, False, False]
+
+
+async def test_pasadas_24_horas_puede_salir_otro_de_la_misma_marca_y_tipo(world):
+    await world.mode("live")
+    await world.seed_queue(offer(1, brand="Lenovo", title="Lenovo Legion 1, uno"))
+    assert (await world.tick()).startswith("programado")
+    await world.next_step()
+    await world.publish()
+    world.now += timedelta(hours=1)
+    target = TARGETS[0].key
+    world.amazon.pages[target] = [offer(2, brand="Lenovo", title="Lenovo Legion 2, dos")]
+    world.amazon.offers["B0TEST0002"] = world.amazon.pages[target][0]
+
+    async def search_and_tick():
+        async with world.session() as s:
+            await AutopilotRepository(s).update_state(target_cursor=0)
+            await s.commit()
+        await world.discover()
+        return await world.tick()
+
+    assert await search_and_tick() == "sin chollos que cumplan los filtros"
+    [waiting] = await world.rows(AutopilotCandidate, asin="B0TEST0002")
+    assert waiting.status == "ready"                       # espera, no se descarta
+    world.now += timedelta(hours=23)
+    assert (await search_and_tick()).startswith("programado")
+
+
+@pytest.mark.parametrize("hours", [-5, 5, -30, 30])
+@pytest.mark.parametrize("mode", ["test", "live"])
+async def test_lo_manual_cuenta_antes_y_despues_y_nunca_se_bloquea(world, mode, hours):
+    await world.mode(mode)
+    await world.seed_queue(offer(1, brand="JBL", title="JBL Wave 1, auriculares"))
+    async with world.session() as s:
+        sub = (await s.execute(select(Category.id).where(Category.slug == "auriculares"))).scalar_one()
+    moment = world.now + timedelta(hours=hours, minutes=4)
+    row = await world.manual("B0MANUAL01", world.now + timedelta(minutes=4), title="JBL Tune del dueño", brand="JBL",
+                             subcategory_id=str(sub))
+    if hours < 0:
+        world.amazon.offers["B0MANUAL01"] = offer(1)
+        await world.publish(world.now + timedelta(minutes=4))
+    async with world.session() as s:                       # el servicio no deja programar en el pasado
+        await s.execute(update(ScheduledDeal).where(ScheduledDeal.id == row).values(scheduled_at=moment))
+        if hours < 0:
+            await s.execute(update(TelegramPublication).values(sent_at=moment))
+            await s.execute(update(Deal).where(Deal.external_id == "B0MANUAL01").values(published_at=moment))
+        await s.commit()
+    result = await world.tick()
+    if abs(hours) < 24:
+        assert result == "sin chollos que cumplan los filtros"
+    else:
+        assert result.startswith("prueba enviada" if mode == "test" else "programado")
+    [manual] = await world.rows(ScheduledDeal, origin="manual")
+    assert manual.status == (ScheduledDealStatus.PUBLISHED if hours < 0 else ScheduledDealStatus.SCHEDULED)
+
+
+async def test_si_el_dueno_programa_uno_casi_igual_en_el_ultimo_momento_la_automatica_espera(world):
+    await world.mode("live")
+    await world.seed_queue(offer(1, brand="JBL", title="JBL Wave 1, auriculares"))
+    assert (await world.tick()).startswith("programado")
+    async with world.session() as s:
+        sub = (await s.execute(select(Category.id).where(Category.slug == "auriculares-bluetooth"))).scalar_one()
+    await world.manual("B0MANUAL01", world.now + timedelta(hours=6, minutes=4), title="JBL Tune del dueño", brand="JBL",
+                       subcategory_id=str(sub))
+    await world.next_step()
+    await world.publish()
+    assert world.bot.to(MAIN) == []
+    [candidate] = await world.rows(AutopilotCandidate)
+    [left] = await world.rows(ScheduledDeal)
+    assert candidate.status == "ready" and left.origin == "manual"
+
+
+async def test_si_la_ia_lo_pone_en_otra_categoria_tambien_cuenta(world):
+    await world.mode("live")
+    await world.seed_queue(offer(1, brand="JBL", title="JBL Wave 1, auriculares"))
+    async with world.session() as s:
+        speakers = (await s.execute(select(Category).where(Category.slug == "altavoces"))).scalar_one()
+    await world.manual("B0MANUAL01", world.now + timedelta(hours=6, minutes=4), title="JBL Go del dueño", brand="JBL",
+                       subcategory_id=str(speakers.id))
+
+    async def write(offer, title, target, nodes):
+        return {"title": title, "telegram": "Suena bien.", "short": "Claro", "long": "• Bueno", "tags": [],
+                "category_id": str(speakers.parent_id), "subcategory_id": str(speakers.id)}
+
+    world.writer.write = write
+    assert await world.tick() == "ninguno sigue siendo buena oferta"
+    assert await world.tick() == "sin chollos que cumplan los filtros"
+
+
+async def test_sin_la_regla_salen_seguidos(world):
+    world.settings.autopilot_similar_hours = 0
+    await world.mode("live")
+    await variety_queue(world)
+    assert len(await shown(world, "live", 6)) == 5
+
+
 async def test_modo_prueba_tope_por_activacion_y_canal_obligatorio(world):
     world.settings.autopilot_test_max_posts = 1
     await world.mode("test")

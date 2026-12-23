@@ -5,10 +5,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import and_, case, delete, func, or_, select, text, update
+from sqlalchemy import String, and_, case, cast, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import defer, load_only
+from sqlalchemy.orm import aliased, defer
 
 from app.modules.categories.domain.models import Category
 from app.modules.deal_autopilot.domain.identity import ProductIndex, ProductRef, title_keys
@@ -25,6 +25,7 @@ from app.modules.deal_autopilot.domain.models import (
 )
 from app.modules.deal_autopilot.domain.rhythm import MADRID
 from app.modules.deal_autopilot.domain.rules import Offer, PriceStats
+from app.modules.deal_autopilot.domain.similar import Kind, product_types
 from app.modules.deals.domain.models import Deal
 from app.modules.scheduled_deals.domain.models import ORIGIN_AUTO, ORIGIN_MANUAL, ScheduledDeal, ScheduledDealStatus
 from app.modules.stores.domain.models import Store
@@ -36,6 +37,7 @@ FRESH_FOR = timedelta(hours=24)
 DRAFTS_SINCE = timedelta(days=90)
 FIRST_BACKOFF_MINUTES, MAX_BACKOFF_MINUTES = 10, 120
 QUEUE_LIMIT = 80
+TESTED_LIMIT = 500
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,34 @@ class CategoryNode:
     name: str
     slug: str
     parent_id: str | None
+
+
+@dataclass(frozen=True)
+class QueuedCandidate:
+    """Lo justo de un candidato para elegir: sin textos."""
+
+    id: str
+    asin: str
+    parent_asin: str | None
+    title_keys: tuple[str, ...]
+    brand: str | None
+    target: str
+    family: str
+    score: float
+    seller_id: str | None
+    tested_at: datetime | None
+    kind: Kind
+
+    @property
+    def ref(self) -> ProductRef:
+        return ProductRef(self.asin, self.parent_asin, self.title_keys)
+
+
+@dataclass(frozen=True)
+class Publication:
+    at: datetime
+    family: str | None
+    brand: str | None
 
 
 class AutopilotRepository:
@@ -269,19 +299,34 @@ class AutopilotRepository:
             .where(*self._ready(now)).order_by(C.score.desc()).limit(limit)
         )).all())
 
-    async def ready_candidates(self, now: datetime) -> list[AutopilotCandidate]:
+    async def _queued(self, *conditions, order_by, limit: int) -> list[QueuedCandidate]:
         C = AutopilotCandidate
+        # La subcategoría que eligió la IA, si ya hay textos: es con la que saldría.
         rows = await self.session.execute(
-            select(C)
-            .options(load_only(
-                C.asin, C.parent_asin, C.title_keys, C.brand, C.target, C.family, C.score, C.status, C.attempts,
-                C.tested_at, C.seller_id, raiseload=True,
-            ))
-            .where(*self._ready(now))
-            .order_by(C.score.desc(), C.last_seen_at.desc())
-            .limit(QUEUE_LIMIT)
+            select(C.id, C.asin, C.parent_asin, C.title_keys, C.brand, C.target, C.family, C.score, C.seller_id,
+                   C.tested_at, Category.slug)
+            .outerjoin(Category, cast(Category.id, String) == C.copy["subcategory_id"].astext)
+            .where(*conditions).order_by(*order_by).limit(limit)
         )
-        return list(rows.scalars())
+        return [
+            QueuedCandidate(
+                id=r.id, asin=r.asin, parent_asin=r.parent_asin, title_keys=tuple(r.title_keys), brand=r.brand,
+                target=r.target, family=r.family, score=r.score, seller_id=r.seller_id, tested_at=r.tested_at,
+                kind=Kind(r.brand, product_types(r.slug, r.target)),
+            )
+            for r in rows
+        ]
+
+    async def ready_candidates(self, now: datetime) -> list[QueuedCandidate]:
+        C = AutopilotCandidate
+        return await self._queued(
+            *self._ready(now), order_by=(C.score.desc(), C.last_seen_at.desc()), limit=QUEUE_LIMIT
+        )
+
+    async def tested_candidates(self, since: datetime) -> list[QueuedCandidate]:
+        """Lo enseñado en el modo prueba, lo último primero."""
+        C = AutopilotCandidate
+        return await self._queued(C.tested_at > since, order_by=(C.tested_at.desc(),), limit=TESTED_LIMIT)
 
     async def candidate(self, candidate_id: str) -> AutopilotCandidate | None:
         return (
@@ -397,16 +442,49 @@ class AutopilotRepository:
         )).scalar()
         return max((m for m in (sent, scheduled) if m is not None), default=None)
 
-    async def recent_publications(self, limit: int) -> list[tuple[str | None, str | None]]:
+    async def kind_of_scheduled(self, scheduled_deal_id: str) -> Kind | None:
+        found = await self._queued(
+            AutopilotCandidate.scheduled_deal_id == scheduled_deal_id, order_by=(AutopilotCandidate.id,), limit=1
+        )
+        return found[0].kind if found else None
+
+    async def kinds_around(
+        self, start: datetime, end: datetime, *, exclude_deal_id: str | None = None
+    ) -> list[Kind]:
+        """Marca y tipo de lo que ha salido o saldrá entre esas horas, manual o no."""
+        Sub, C = aliased(Category), AutopilotCandidate
+        query = (
+            select(func.coalesce(func.nullif(Deal.brand, ""), C.brand).label("brand"), Sub.slug, C.target)
+            .select_from(Deal)
+            .outerjoin(Sub, Sub.id == Deal.subcategory_id)
+            .outerjoin(C, C.asin == func.upper(Deal.external_id))
+            .where(or_(
+                and_(Deal.status.in_(["active", "expired"]), Deal.published_at > start, Deal.published_at < end),
+                select(TelegramPublication.id).where(
+                    TelegramPublication.deal_id == Deal.id, TelegramPublication.sent_at > start,
+                    TelegramPublication.sent_at < end,
+                ).exists(),
+                select(ScheduledDeal.id).where(
+                    ScheduledDeal.deal_id == Deal.id, ScheduledDeal.scheduled_at > start,
+                    ScheduledDeal.scheduled_at < end,
+                    ScheduledDeal.status.in_([ScheduledDealStatus.SCHEDULED, ScheduledDealStatus.PUBLISHED]),
+                ).exists(),
+            ))
+        )
+        if exclude_deal_id:
+            query = query.where(Deal.id != exclude_deal_id)
+        return [Kind(r.brand, product_types(r.slug, r.target)) for r in await self.session.execute(query)]
+
+    async def recent_publications(self, limit: int) -> list[Publication]:
         rows = await self.session.execute(
-            select(Category.slug, Deal.brand)
+            select(TelegramPublication.sent_at, Category.slug, Deal.brand)
             .select_from(TelegramPublication)
             .join(Deal, Deal.id == TelegramPublication.deal_id)
             .outerjoin(Category, Category.id == Deal.category_id)
             .order_by(TelegramPublication.sent_at.desc())
             .limit(limit)
         )
-        return [(r.slug, r.brand) for r in rows]
+        return [Publication(r.sent_at, r.slug, r.brand) for r in rows]
 
     async def manual_times(self, start: datetime, end: datetime) -> list[datetime]:
         rows = await self.session.execute(

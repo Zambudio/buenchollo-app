@@ -28,6 +28,7 @@ const base: AutopilotStatus = {
   expensive_from: 300,
   max_discount: 50,
   min_price: 12,
+  similar_hours: 24,
   queue_size: 1,
   queue: [
     {
@@ -82,6 +83,7 @@ describe("AutopilotPanel", () => {
     expect(await mode(/apagado/i)).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("link", { name: "LG UltraGear 27GS60F" })).toBeInTheDocument();
     expect(screen.getByRole("row", { name: "Marca no admitida 90 40" })).toBeInTheDocument();
+    expect(screen.getByText(/misma marca y tipo de producto cada 24 horas/)).toBeInTheDocument();
   });
 
   it("pasa a prueba sin preguntar", async () => {

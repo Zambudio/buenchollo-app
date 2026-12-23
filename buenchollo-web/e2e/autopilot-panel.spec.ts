@@ -33,6 +33,7 @@ const status = {
   expensive_from: 300,
   max_discount: 50,
   min_price: 12,
+  similar_hours: 24,
   queue_size: 2,
   queue: [
     {
