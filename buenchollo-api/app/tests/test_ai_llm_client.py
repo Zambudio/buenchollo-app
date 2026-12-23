@@ -1,5 +1,6 @@
 """Unit tests for the unified AI engine (LLM client, JSON extractor, fallback, and assistants)."""
 
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
@@ -461,3 +462,32 @@ def test_la_pasarela_no_cambia_aunque_el_modelo_se_llame_igual():
     client = OpenAICompatibleLLMClient(Settings(ai_model="gpt-6-luna", openai_api_key=""))
     _official, kwargs = next(client._steps([], None, 0.2, 200, "omniroute", False))
     assert kwargs["max_tokens"] == 200 and "reasoning_effort" not in kwargs
+
+
+# Se apagan el 2027-01-14: https://developers.openai.com/api/docs/deprecations
+_SHUTTING_DOWN = {"gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini"}
+
+
+def test_el_modelo_de_openai_por_defecto_sigue_vigente(monkeypatch):
+    monkeypatch.delenv("OPENAI_MODEL", raising=False)
+    assert Settings(_env_file=None).openai_model == "gpt-6-luna"
+    example = (Path(__file__).parents[2] / ".env.example").read_text(encoding="utf-8")
+    configured = dict(line.split("=", 1) for line in example.splitlines() if "MODEL=" in line and not line.startswith("#"))
+    assert configured["OPENAI_MODEL"] == "gpt-6-luna"
+    assert not _SHUTTING_DOWN & set(configured.values())
+
+
+def test_el_modelo_de_openai_se_cambia_por_configuracion(monkeypatch):
+    monkeypatch.setenv("OPENAI_MODEL", "otro-modelo")
+    assert Settings(_env_file=None).openai_model == "otro-modelo"
+
+
+@pytest.mark.parametrize("json_mode", [True, False])
+def test_openai_como_motor_directo_tambien_adapta_los_parametros(json_mode):
+    # Sin AI_BASE_URL ni AI_MODEL, el cliente principal llama a api.openai.com.
+    settings = Settings(_env_file=None, ai_base_url="", ai_model="", ai_api_key="", openai_api_key="k", openai_model="gpt-6-luna")
+    assert settings.effective_ai_base_url == "https://api.openai.com/v1"
+    _official, kwargs = next(OpenAICompatibleLLMClient(settings)._steps([], None, 0.2, 200, None, json_mode))
+    assert kwargs["model"] == "gpt-6-luna"
+    assert "max_tokens" not in kwargs and "temperature" not in kwargs
+    assert kwargs["max_completion_tokens"] >= 2000

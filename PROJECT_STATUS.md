@@ -3,6 +3,15 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-23 · Sustituto de `gpt-4o` (TD-75, sin desplegar)
+
+- **Por qué**: OpenAI apaga `gpt-4o` el 2027-01-14. Sin el cambio, fallarían el respaldo de los modelos gratuitos y el motor «OpenAI» del panel.
+- **Cambio**: `OPENAI_MODEL` pasa a valer `gpt-6-luna` por defecto, el sustituto que indica OpenAI. Se sigue cambiando por `.env`; el del NAS no
+  lo define, así que basta con desplegar. El cliente adapta también los parámetros cuando OpenAI es el motor directo (`AI_BASE_URL` vacío): con
+  el modelo nuevo, OpenAI habría rechazado esas llamadas.
+- **Comparado con llamadas reales** (3 chollos, 4 tipos de texto, 12 llamadas por modelo, sin publicar nada): mismas categorías y textos de
+  calidad parecida, con respuestas de 1 a 3 s. Coste de las 12: 0,033 USD con `gpt-4o` y 0,0016 USD con `gpt-6-luna`, unas 20 veces menos.
+
 ## 2026-12-23 · Publicación automática de chollos (PR #188, desarrollada; sin fusionar ni desplegar)
 
 - **Qué es**: busca chollos en Amazon, los filtra, redacta el texto con `gpt-6-luna` y los publica en el canal principal, la web y las
@@ -13,7 +22,7 @@
 - **Telegram**: si no se sabe si la foto llegó, ya no se reenvía por URL ni como texto. Podía salir dos veces.
 - **Revisión independiente**: una automática no cambia una ficha existente hasta que sale; la tarjeta se genera antes de reservar; se
   vuelve a comparar el vendedor al publicar; sin avisos falsos de parada; la cola solo se lee cuando toca publicar.
-- **IA**: el cliente común ya admite `gpt-6-luna`; falta el cambio de `.env` (TD-75).
+- **IA**: el cliente común ya admite `gpt-6-luna`; falta desplegar el modelo nuevo por defecto (TD-75).
 - **Migración** `20261222120000`, solo añade, con `lock_timeout` de 3 s. Sin dependencias nuevas ni cambios de `.env` obligatorios.
 - **Pendiente**: fusionar, desplegar apagada y pasar por el modo prueba. El envío real a Telegram y a las redes no se ha probado.
 
@@ -71,8 +80,9 @@
 - **Corregido a mano, con copia en `backups/`** y sin cambiar fecha ni URL: Netatmo, WORX M700 y Razer Pro Click V2 Vertical (enlazaban
   otro producto o un accesorio); Chipolo POP, SwitchBot Plug Mini y Synology DS224+ (enlazaban un paquete); portada de enchufes; y las
   tablas de webcams, micrófonos y ratones, que salían como texto porque se montaron antes de que el publicador hiciera tablas.
-- **Pendiente**: `gpt-4o` se apaga el 2027-01-14 (TD-75). Enlaces dudosos sin tocar, a decisión del dueño: iPad 11 reacondicionado (no
-  hay nuevo de 128 GB con stock), MX Mechanical Mini con teclado US y RØDE NT-USB+ sin ficha en Amazon.
+- **Enlaces dudosos, resueltos el 2026-12-23** (copias y vuelta atrás en `backups/enlaces-20261223`): Insta360 Ace Pro 2, Logitech MX Brio,
+  SanDisk Extreme, RØDE NT-USB+ y la segunda ficha de DJI pasan a la versión normal y actual. El iPad 11 (reacondicionado) y el MX Mechanical
+  Mini (teclado US) llevan un aviso en la ficha: no hay nuevo de 128 GB ni versión española con stock. Thunrlge ya era correcto.
 
 ## 2026-12-13 · Menos transferencia de Supabase (PR #176, desplegado)
 

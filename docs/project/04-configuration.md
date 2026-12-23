@@ -84,7 +84,7 @@ de los identificadores seudónimos, no descifra datos anteriores.
 | Variable | Descripción |
 |---|---|
 | `OPENAI_API_KEY` | Clave de OpenAI (`sk-...`). Usada automáticamente como fallback si no hay `AI_API_KEY` |
-| `OPENAI_MODEL` | `gpt-4o` por defecto |
+| `OPENAI_MODEL` | `gpt-6-luna` por defecto. Respaldo de los modelos gratuitos y motor «OpenAI» del panel (fichas y textos de Telegram) |
 
 > ⚠️ El fallback a OpenAI (`effective_ai_base_url` en `config.py`) solo se
 > activa si `AI_BASE_URL` está **vacío** al arrancar. No es un failover en

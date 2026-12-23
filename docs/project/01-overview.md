@@ -151,7 +151,7 @@ y comentan, y el sistema notifica vía **alertas personalizadas** y un
 ┌──────┐  ┌────────┐  ┌────────┐  ┌────────┐   ┌──────────┐
 │  🔐  │  │  💾    │  │  📦    │  │  🤖    │   │  ✈️      │
 │Supab.│  │Supab.  │  │Amazon  │  │OpenAI  │   │Telegram  │
-│Auth  │  │ DB+RLS │  │Creators│  │ GPT-4o │   │  Bot     │
+│Auth  │  │ DB+RLS │  │Creators│  │ GPT-6  │   │  Bot     │
 └──────┘  └────────┘  └────────┘  └────────┘   └──────────┘
 ```
 
