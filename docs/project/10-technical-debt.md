@@ -189,10 +189,10 @@
 
 ## 🟢 Baja — publicación automática y quitafondos (2026-12-23, revisión de la PR #209)
 
-- **TD-99 — «ANTES» no mira quién vendía ni cuándo.** Un `LIST_PRICE` pasa a «ANTES» si nuestro historial vio ese precio o uno mayor, aunque
+- **TD-101 — «ANTES» no mira quién vendía ni cuándo.** Un `LIST_PRICE` pasa a «ANTES» si nuestro historial vio ese precio o uno mayor, aunque
   fuese un solo día, hace meses o de otro vendedor. `price_history` no guarda el vendedor, así que exigirlo pide una migración, y poner un
   límite de antigüedad es decisión del dueño.
-- **TD-100 — `test_peticion_no_valida` falla a veces en Windows.** `rembg_server.py` contesta 400 sin leer el cuerpo y Windows puede cortar
+- **TD-102 — `test_peticion_no_valida` falla a veces en Windows.** `rembg_server.py` contesta 400 sin leer el cuerpo y Windows puede cortar
   la conexión antes. En producción da igual: el cliente trata el corte como el 400. El arreglo es leer el cuerpo antes de contestar, pero
   obliga a recrear el contenedor del quitafondos: hacerlo la próxima vez que se toque.
 
