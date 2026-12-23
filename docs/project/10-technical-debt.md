@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-23** (PR #204, mensajero de Telegram: TD-84 cerrada y nuevas TD-94 y TD-96 a TD-98; TD-93, fechas de modificación; TD-92, visto al comprobar el despliegue de la PR #191; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-23** (PR #204, mensajero de Telegram: TD-84 cerrada y nuevas TD-94 y TD-96 a TD-99; TD-93, fechas de modificación; TD-92, visto al comprobar el despliegue de la PR #191; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -170,6 +170,8 @@
   el canal. Ya pasaba con las demás claves. Es un cambio del compose de producción: hacerlo aparte, dando a cada uno solo sus variables.
 - **TD-96 — El panel propone «Canal Admin» por defecto**, que va por el bot y sin iconos. Cambiarlo a «Canal General» al encender el mensajero es
   decisión del dueño: hoy revisa en Admin y reenvía a mano.
+- **TD-99 — El número de mensaje de un envío resuelto más tarde no llega a `telegram_publications`**, solo a `telegram_relays`. Y si alguien copia a
+  mano el mismo texto en el canal, puede apuntarse el suyo. Hoy nada lee ese número: hacerlo cuando haga falta.
 - **TD-97 — La imagen base del mensajero está fijada por huella** y no recibe parches sola. Revisarla al actualizar Telethon.
 
 ## 🟢 Baja — quitafondos del blog (2026-12-23)

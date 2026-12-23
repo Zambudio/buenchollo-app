@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import Settings, get_settings
@@ -186,7 +186,7 @@ async def test_un_envio_del_panel_a_medias_tambien_cuenta(world):
     await world.relay("p-2", state="llamando", age=11, content="texto:y")
     await world.relay("p-3", state="llamando", age=1, content="texto:z")
     # Otro intento ya lo dio por abandonado.
-    await world.relays.open("p-4", channel_id=MAIN, content="texto:y", service_base="b")
+    await world.relays.open("p-4", channel_id=MAIN, content="texto:y", service_base="b", confirmed=True)
     assert await world.relay_state("p-2") == "dudoso"
     world.service.answers = {k: RelayAnswer("perdido", "b") for k in ("p-1", "p-2")}
     await world.check()
@@ -253,3 +253,13 @@ async def test_el_panel_las_ve_y_las_quita(world):
             assert (await client.post(f"/v1/telegram/doubts/{uuid.uuid4()}/reviewed")).status_code == 404
     finally:
         app.dependency_overrides.clear()
+
+
+async def test_el_aviso_mas_largo_cabe_en_un_mensaje(world):
+    for n in range(50):
+        await world.doubt(f"{n} " + "x" * 290)
+    await world.session.execute(update(TelegramDoubt).where(TelegramDoubt.title < "3").values(status="no_salio"))
+    await world.session.commit()
+    await world.check()
+    [(_, text)] = world.bot.sent
+    assert len(text) < 4096 and text.count("más") == 2

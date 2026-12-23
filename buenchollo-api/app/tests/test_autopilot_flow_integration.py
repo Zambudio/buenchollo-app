@@ -256,6 +256,13 @@ class World:
         async with self.session() as s:
             return (await s.execute(select(func.count()).select_from(model))).scalar_one()
 
+    async def waiting_for_a_lock(self) -> bool:
+        async with self.engine.connect() as conn:
+            return await conn.scalar(text(
+                "SELECT count(*) > 0 FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+                "AND application_name = current_setting('application_name')"
+            ))
+
     async def seed_queue(self, *offers: Offer):
         """Deja en cola estos productos pasando por el buscador de verdad."""
         async with self.session() as s:
@@ -279,7 +286,7 @@ async def world(monkeypatch):
     async with admin.begin() as conn:
         await conn.execute(text(f"CREATE SCHEMA {schema}"))
     engine = create_async_engine(
-        url, connect_args={"statement_cache_size": 0, "server_settings": {"search_path": schema}}
+        url, connect_args={"statement_cache_size": 0, "server_settings": {"search_path": schema, "application_name": schema}}
     )
     world = World(engine)
     async with engine.begin() as conn:
@@ -699,7 +706,11 @@ async def test_el_dueno_programa_mientras_el_worker_comprueba_el_precio(world, v
         # La petición del dueño queda esperando a que el worker suelte la fila.
         requests.append(asyncio.run_coroutine_threadsafe(
             world.manual(asin, world.now + timedelta(hours=5), title="Sony WH1000XM5 Pro Negro"), loop))
-        time.sleep(0.5)
+        # Con la máquina cargada puede tardar: se espera a verla, no un tiempo fijo.
+        deadline = time.monotonic() + 30
+        while not requests[0].done() and not asyncio.run_coroutine_threadsafe(world.waiting_for_a_lock(), loop).result():
+            assert time.monotonic() < deadline, "la petición del dueño no ha llegado"
+            time.sleep(0.05)
 
     world.amazon.on_preview = owner
     await world.next_step()

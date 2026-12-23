@@ -14,7 +14,8 @@ from mensajero.gateway import Door, Rejected, sent_id, unknown
 
 MAIN_USERNAME = "buenchollotech"
 PART_BYTES = 512 * 1024
-MAX_PHOTO_BYTES = 10 * 1024 * 1024
+# Las tarjetas rondan 0,3 MB; varias fotos mayores a la vez no caben en la memoria del contenedor.
+MAX_PHOTO_BYTES = 5 * 1024 * 1024
 RECENT = 50
 JPEG, PNG = b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n"
 

@@ -127,7 +127,7 @@ comprueba cada 5 minutos y, como mucho a los 20, lo da por resuelto. Si no sali�
 - aparece arriba en todo el panel de administración, hasta pulsar **Revisada**;
 - llega **un** aviso privado con todas (al mismo chat que el de la sesión; si no hay chat privado o no lo admite, al grupo de administración).
 
-Nada se repite solo después de eso. `perdido` en el registro del servicio significa que no está en el canal; `dudoso`, que no se pudo mirar.
+Nada se repite solo después de eso. Mientras se comprueba, y como mucho 10 minutos, ese producto no se puede publicar otra vez en el canal principal.
 
 ## Límites
 

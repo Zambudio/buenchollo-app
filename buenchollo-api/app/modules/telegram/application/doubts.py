@@ -27,7 +27,8 @@ logger = logging.getLogger(__name__)
 WAIT = timedelta(minutes=20)
 # Un aviso no espera más que esto a que se resuelvan las demás para ir juntas.
 GROUP_WAIT = timedelta(minutes=30)
-MAX_LISTED = 20
+# Dos listas de títulos caben así en un mensaje de Telegram.
+MAX_LISTED = 10
 
 
 async def record_doubt(session, bot, admin_chat: str | None, *, title: str, **doubt) -> None:

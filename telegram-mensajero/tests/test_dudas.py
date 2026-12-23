@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import pytest
 from telethon import errors
 from telethon.tl import types
-from telethon.tl.functions import messages
+from telethon.tl.functions import messages, upload
 
 from mensajero import relevo
 from mensajero.canal import MainChannel, NotReady
@@ -85,7 +85,12 @@ def test_it_is_never_sent_a_third_time(relay, clock, telegram):
     assert (entry.state, entry.final) == (DOUBTFUL, False)
     telegram.fail.clear()
     run(relay._resolve_doubts())
-    assert relay.ledger.get("a").state == LOST
+    assert not relay.ledger.get("a").final
+    clock.now += relevo.REPEAT_SECONDS
+    run(relay._resolve_doubts())
+    # Repetido y sin verse: no se sabe, y no se intenta más.
+    entry = relay.ledger.get("a")
+    assert (entry.state, entry.final) == (DOUBTFUL, True)
     run(relay._resolve_doubts())
     assert len(telegram.writes) == 2 and telegram.sent == {}
 
@@ -99,20 +104,45 @@ def test_the_second_one_also_counts_if_its_answer_is_lost(relay, clock, telegram
     assert len(telegram.sent) == 1
 
 
-def test_telegram_saying_it_already_has_it_means_it_was_sent(relay, clock, telegram):
+@pytest.mark.parametrize("appears", [True, False])
+def test_a_repeated_identifier_is_not_taken_as_sent_until_it_is_seen(relay, clock, telegram, appears):
+    """Solo dice que Telegram tiene la petición, no que haya terminado bien."""
     telegram.hide = True  # el canal aún no lo enseña
     telegram.lose.add(SEND)
     original = telegram._answer
 
     def answer(request):
         if isinstance(request, SEND) and telegram.sent:
-            telegram.hide = False
             raise errors.RandomIdDuplicateError(None)
         return original(request)
 
     telegram._answer = answer
     entry = run(relay.send(order(clock)))
-    assert (entry.state, entry.message_id) == (SENT, 900) and len(telegram.sent) == 1
+    assert (entry.state, entry.final) == (DOUBTFUL, False)
+    telegram.hide = not appears
+    clock.now += relevo.REPEAT_SECONDS
+    run(relay._resolve_doubts())
+    entry = relay.ledger.get("a")
+    assert (entry.state, entry.message_id, entry.final) == ((SENT, 900, True) if appears else (DOUBTFUL, None, True))
+    assert len(telegram.writes) == 2
+
+
+def test_too_late_while_getting_ready_is_not_sent_again(relay, clock, telegram):
+    telegram.fail_once[SEND] = ConnectionError()
+    telegram.fail[READ] = ConnectionError()
+    run(relay.send(order(clock)))
+    telegram.fail.clear()
+    clock.now = relay.ledger.doubts()[0].created + relevo.REPEAT_SECONDS - 1
+    original = telegram._answer
+
+    def slow_upload(request):
+        if isinstance(request, upload.SaveFilePartRequest):
+            clock.now += 5
+        return original(request)
+
+    telegram._answer = slow_upload
+    run(relay._resolve_doubts())
+    assert relay.ledger.get("a").state == LOST and len(telegram.writes) == 1
 
 
 @pytest.mark.parametrize("error", [errors.ChatWriteForbiddenError(None), errors.FloodWaitError(None, 300)])

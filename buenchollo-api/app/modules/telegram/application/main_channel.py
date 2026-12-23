@@ -6,9 +6,11 @@ que no lo ha enviado ni lo enviará. Lo dudoso no se repite
 desde aquí: lo resuelve el mensajero mirando el canal (`doubts.py`)."""
 
 import asyncio
+import contextlib
 import hashlib
 import io
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 
@@ -17,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.channels import channel_kind
 from app.core.config import Settings
+from app.modules.affiliates.domain.links import canonicalize
 from app.modules.telegram.application.deal_photo import caption_for, send_deal_post
 from app.modules.telegram.application.delivery import in_doubt
 from app.modules.telegram.domain.models import (
@@ -33,11 +36,19 @@ logger = logging.getLogger(__name__)
 EXPIRES_SECONDS = 25
 CANCEL_SECONDS = 10
 CANCEL_EVERY_SECONDS = 1
-MAX_PHOTO_BYTES = 10 * 1024 * 1024
+# El mismo tope que el mensajero (canal.py).
+MAX_PHOTO_BYTES = 5 * 1024 * 1024
+_URL = re.compile(r"https?://\S+")
 
 
 def content_of(deal_id: object | None, text: str) -> str:
-    """Qué se publica, para no sacar lo mismo dos veces con claves distintas."""
+    """Qué se publica, para no sacar lo mismo dos veces con claves distintas. En Amazon, el
+    producto: una automática todavía no tiene ficha cuando se envía."""
+    for url in _URL.findall(text):
+        with contextlib.suppress(ValueError):
+            link = canonicalize(url)
+            if link.asin:
+                return link.canonical_url
     return str(deal_id) if deal_id else "texto:" + hashlib.sha256(text.strip().encode()).hexdigest()
 
 

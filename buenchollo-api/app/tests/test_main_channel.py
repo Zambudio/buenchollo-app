@@ -272,6 +272,9 @@ def test_contenido_por_chollo_o_por_texto():
     assert content_of("deal-1", "a") == "deal-1"
     assert content_of(None, "a ") == content_of(None, "a") != content_of(None, "b")
     assert len(content_of(None, "a")) <= 80
+    # El mismo producto, con ficha o todavía sin ella y con otro texto.
+    link = "https://www.amazon.es/dp/B0TEST0001"
+    assert content_of(None, f"Uno\n\n🛒 {link}?tag=a-21\n\nfin") == content_of("deal-1", f"Dos {link}/ref=x") == link
 
 
 # ── Cliente HTTP ─────────────────────────────────────────────────────────────

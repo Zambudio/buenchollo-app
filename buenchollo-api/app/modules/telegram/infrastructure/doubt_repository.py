@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import String, cast, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,6 +65,9 @@ class TelegramDoubtRepository:
         ).limit(MAX_SHOWN).with_for_update(skip_locked=True))
         found = []
         for relay in list(relays):
-            is_text = relay.content.startswith("texto:")
-            found.append((relay, None if is_text else await self.session.get(Deal, relay.content)))
+            # El contenido es el id de la ficha, su enlace canónico o la huella del texto.
+            deal = await self.session.scalar(select(Deal).where(
+                or_(cast(Deal.id, String) == relay.content, Deal.canonical_url == relay.content)
+            ).limit(1))
+            found.append((relay, deal))
         return found

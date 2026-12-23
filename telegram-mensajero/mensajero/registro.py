@@ -119,9 +119,12 @@ class Ledger:
         )
         return [Doubt(*row[:5], repeated=bool(row[5])) for row in rows]
 
-    def repeat(self, key: str) -> None:
-        """Se apunta antes de repetir: solo puede pasar una vez."""
-        self._db.execute("UPDATE envios SET repetido = 1, intento = ? WHERE clave = ?", (self._now(), key))
+    def repeat(self, key: str, *, created_after: float) -> bool:
+        """Se apunta antes de repetir: solo puede pasar una vez, y no si ya es tarde."""
+        return self._db.execute(
+            "UPDATE envios SET repetido = 1, intento = ? WHERE clave = ? AND repetido = 0 AND creado > ?",
+            (self._now(), key, created_after),
+        ).rowcount == 1
 
     def settle(self, key: str, state: str, *, message_id: int | None = None, reason: str | None = None) -> None:
         self._move(key, (DOUBTFUL,), state, message_id=message_id, reason=reason)

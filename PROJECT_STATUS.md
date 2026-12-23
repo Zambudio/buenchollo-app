@@ -12,6 +12,7 @@
 - **Instalar**: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md). Migración `20261223120000` (dos tablas nuevas). `TELEGRAM_RELAY_ENABLED`, apagado por defecto.
 - **Envíos dudosos**: el mensajero los busca en el canal y, si faltan, los publica una vez. Lo que no salió o no se sabe se marca en el panel y va en un
   solo aviso privado, también lo automático. Una programación que choca con el mismo chollo recién publicado ya no queda en error. Cierra TD-84.
+  Mientras el mensajero pueda repetir un dudoso, nadie más publica ese producto.
 - **Pendiente**: revisión, comprobación previa con un chollo real con foto en el canal de prueba, e instalación.
 
 ## 2026-12-23 · Blog: «Actualizado el» solo si hubo una edición (PR #206, desplegada el 2026-12-23)

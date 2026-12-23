@@ -9,6 +9,7 @@ import base64
 import contextlib
 import json
 import logging
+import sqlite3
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -18,9 +19,7 @@ from telethon import errors
 
 from mensajero import network
 from mensajero.canal import MainChannel, NotReady, new_random_id, to_entities
-from mensajero.gateway import (
-    AccountLimited, AlreadyReceived, Forbidden, Rejected, SessionLost, UnknownDelivery, WaitRequired,
-)
+from mensajero.gateway import AccountLimited, Forbidden, Rejected, SessionLost, UnknownDelivery, WaitRequired
 from mensajero.network import limited
 from mensajero.registro import DOUBTFUL, LOST, PREPARING, REJECTED, SENT, Doubt, Entry, Ledger
 from mensajero.session import close_client
@@ -36,7 +35,8 @@ RETRY_SECONDS = 60
 # Lo que se deja a Telegram para terminar de publicar antes de dar por cierto que no está.
 SETTLE_SECONDS = 20
 CLOCK_MARGIN_SECONDS = 60
-# Pasado este tiempo un chollo que no salió ya no se repite: puede haber cambiado.
+# Pasado este tiempo un chollo que no salió ya no se repite. La API no deja publicar otra
+# vez el mismo mientras pueda repetirse (`RETRY_POSSIBLE` en relay_repository.py).
 REPEAT_SECONDS = 5 * 60
 GIVE_UP_SECONDS = 15 * 60
 
@@ -77,7 +77,13 @@ class Relay:
 
     async def send(self, order: Order) -> Entry:
         # Antes de esperar turno: así un reinicio sabe que no llegó a enviarse.
-        created = self.ledger.accept(order.key, order.pack())
+        try:
+            created = self.ledger.accept(order.key, order.pack())
+        except sqlite3.Error:
+            # Sin apuntarlo no se envía: es un no seguro. Hasta que se pueda, publica el bot.
+            self.problem = "no se puede escribir el registro"
+            logger.error("No se puede escribir el registro de envíos")
+            return self.ledger.get(order.key) or Entry(REJECTED, reason=self.problem)
         async with self._lock:
             if created and self.ledger.get(order.key).state == PREPARING:
                 try:
@@ -141,33 +147,31 @@ class Relay:
         door = await self._ready()
         post = json.loads(doubt.post)
 
-        async def find() -> int | None:
-            return await door.find(post["text"], doubt.created - CLOCK_MARGIN_SECONDS, self.ledger.message_ids())
-
-        message_id = await find()
+        message_id = await door.find(
+            post["text"], doubt.created - CLOCK_MARGIN_SECONDS, self.ledger.message_ids()
+        )
         if message_id is not None:
             self.ledger.settle(doubt.key, SENT, message_id=message_id)
             return
-        if doubt.repeated or self._now() - doubt.created > REPEAT_SECONDS:
-            self.ledger.settle(doubt.key, LOST, reason="no está en el canal")
+        if doubt.repeated:
+            # No verlo no demuestra que no vaya a salir: se sigue mirando y, si no aparece, queda dudoso.
+            if self._now() - doubt.created > REPEAT_SECONDS:
+                self.ledger.give_up(doubt.key)
             return
         entities = to_entities(post["entities"])
         photo = await door.upload(base64.b64decode(post["photo"])) if post["photo"] else None
-        self.ledger.repeat(doubt.key)
+        if not self.ledger.repeat(doubt.key, created_after=self._now() - REPEAT_SECONDS):
+            self.ledger.settle(doubt.key, LOST, reason="no está en el canal")
+            return
         try:
-            # El mismo `random_id`: si el primero hubiera llegado, Telegram rechaza este.
+            # El mismo `random_id`: Telegram no publica dos veces el mismo.
             message_id, _ = await door.publish(post["text"], entities, photo, doubt.random_id)
-        except AlreadyReceived:
-            # Salió seguro; saber cuál es ya solo sirve para el registro.
-            with contextlib.suppress(Exception):
-                message_id = await find()
         except (Rejected, WaitRequired, AccountLimited) as exc:
             self.ledger.settle(doubt.key, LOST, reason=self._note(exc))
-            return
         except UnknownDelivery:
             await self._disconnect()
-            return
-        self.ledger.settle(doubt.key, SENT, message_id=message_id)
+        else:
+            self.ledger.settle(doubt.key, SENT, message_id=message_id)
 
     def cancel(self, key: str) -> Entry:
         """Sin esperar turno: si se está preparando, gana quien antes llegue al registro."""

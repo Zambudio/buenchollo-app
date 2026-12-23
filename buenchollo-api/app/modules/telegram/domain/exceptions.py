@@ -28,7 +28,7 @@ class TelegramSendFailed(ServiceUnavailableError):
 
 class TelegramPublicationInProgress(ConflictError):
     def __init__(self) -> None:
-        super().__init__("Este chollo ya se está publicando en el canal principal. Espera un momento y míralo allí.")
+        super().__init__("Este chollo se está publicando en el canal principal o se está comprobando si salió. Espera unos minutos.")
 
 
 class TelegramAlreadyPublished(ConflictError):

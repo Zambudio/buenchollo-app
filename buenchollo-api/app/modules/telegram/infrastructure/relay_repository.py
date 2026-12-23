@@ -4,7 +4,7 @@ cuenta antes de la acción externa: por eso abre su propia sesión en cada uno."
 from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, update
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,11 @@ from app.modules.telegram.domain.models import (
 ABANDONED_AFTER = timedelta(minutes=10)
 ABANDONED = "el proceso cayó a mitad"
 REPEAT_WINDOW = timedelta(minutes=10)
+# Una duda sin resolver cuenta como «puede que haya salido» durante más tiempo.
+DOUBT_WINDOW = timedelta(days=1)
+# El mensajero puede volver a publicar un dudoso hasta 5 min después de recibirlo
+# (`REPEAT_SECONDS` en su relevo.py). Con margen de sobra: hasta entonces, nadie más.
+RETRY_POSSIBLE = timedelta(minutes=10)
 MAX_ATTEMPTS = 20
 
 
@@ -32,7 +37,8 @@ class TelegramRelayRepository:
         self, key: str, *, channel_id: str, content: str, service_base: str | None, confirmed: bool = False,
     ) -> str:
         """Reserva la publicación y devuelve su clave definitiva. Lanza si ya se está
-        publicando lo mismo o si acaba de salir (salvo `confirmed`)."""
+        publicando lo mismo, si el mensajero aún puede repetirlo o si acaba de salir (esto
+        último, salvo `confirmed`)."""
         async with self._open_session() as session:
             attempt_key = key
             for attempt in range(2, MAX_ATTEMPTS + 2):
@@ -45,6 +51,9 @@ class TelegramRelayRepository:
                 await session.commit()
                 if created:
                     # Después de reservar: lo que hubiera en curso ya es final y se ve aquí.
+                    if await self._may_be_retried(session, channel_id, content):
+                        await self._set(session, attempt_key, RELAY_OPEN, state=RELAY_FAILED, reason="duda pendiente")
+                        raise TelegramPublicationInProgress()
                     if not confirmed and await self._recent(session, attempt_key, channel_id, content):
                         await self._set(session, attempt_key, RELAY_OPEN, state=RELAY_FAILED, reason="repetida")
                         raise TelegramAlreadyPublished()
@@ -68,10 +77,21 @@ class TelegramRelayRepository:
             raise TelegramPublicationInProgress()
 
     @staticmethod
+    async def _may_be_retried(session: AsyncSession, channel_id: str, content: str) -> bool:
+        return await session.scalar(select(TelegramRelay.key).where(
+            TelegramRelay.channel_id == channel_id, TelegramRelay.content == content,
+            TelegramRelay.state == RELAY_DOUBTFUL, TelegramRelay.service_base.is_not(None),
+            TelegramRelay.created_at > _now() - RETRY_POSSIBLE,
+        ).limit(1)) is not None
+
+    @staticmethod
     async def _recent(session: AsyncSession, key: str, channel_id: str, content: str) -> bool:
         return await session.scalar(select(TelegramRelay.key).where(
             TelegramRelay.channel_id == channel_id, TelegramRelay.content == content, TelegramRelay.key != key,
-            TelegramRelay.state.in_((RELAY_SENT, RELAY_DOUBTFUL)), TelegramRelay.updated_at > _now() - REPEAT_WINDOW,
+            or_(
+                and_(TelegramRelay.state == RELAY_SENT, TelegramRelay.updated_at > _now() - REPEAT_WINDOW),
+                and_(TelegramRelay.state == RELAY_DOUBTFUL, TelegramRelay.updated_at > _now() - DOUBT_WINDOW),
+            ),
         ).limit(1)) is not None
 
     @staticmethod

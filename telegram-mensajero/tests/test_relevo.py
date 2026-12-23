@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import sqlite3
 
 import pytest
 from telethon import errors
@@ -243,3 +244,17 @@ def test_logs_have_no_content_or_personal_data(relay, clock, telegram, caplog):
     assert "enviado" in caplog.text
     for private in ("texto", OWNER_NAME, str(OWNER_ID), "example.com", "usuario_x"):
         assert private not in caplog.text
+
+
+def test_without_a_ledger_nothing_is_sent_and_the_bot_takes_over(relay, ledger, clock, telegram, monkeypatch):
+    run(relay.check())
+
+    def full(*args):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(ledger, "accept", full)
+    assert run(relay.send(order(clock))).state == REJECTED
+    assert telegram.writes == [] and not relay.health()["lista"]
+    monkeypatch.undo()
+    run(relay.check())
+    assert relay.health()["lista"] and run(relay.send(order(clock, "b"))).state == SENT

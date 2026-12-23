@@ -152,9 +152,12 @@ SQLite con `clave` única: `preparando` → `reservado` → `enviado` | `rechaza
 
 1. El servicio espera 20 s, se vuelve a conectar y lee los últimos 50 mensajes del canal principal. La lista cerrada solo permite esa lectura.
 2. Busca el mismo texto, publicado desde que llegó el encargo y que no sea de otro encargo conocido. Si está: `enviado`.
-3. Si no está y no han pasado 5 minutos, apunta que lo repite y lo publica otra vez con el **mismo `random_id`**: si el primero hubiera llegado,
-   Telegram rechaza el segundo. Solo una vez.
-4. Si sigue sin estar, si es tarde o si Telegram lo rechaza: `perdido`. Si no puede leer el canal en 15 minutos: `dudoso` para siempre.
+3. Si no está y no han pasado 5 minutos, apunta que lo repite y lo publica otra vez con el **mismo `random_id`**, que Telegram no publica dos veces.
+   Solo una vez. Si contesta que ya lo tenía, no se da por enviado hasta verlo en el canal.
+4. Si es tarde para repetirlo o Telegram lo rechaza: `perdido`. Si se repitió y no se ve, o no se puede leer el canal: `dudoso` para siempre.
+
+**Mientras pueda repetirlo, nadie más publica ese producto**: durante 10 minutos desde el encargo, o hasta saber que no salió, la API no abre otro, ni
+confirmando ni por el bot. El panel lo dice y las programaciones esperan al siguiente paso. Está en la base de datos, así que vale tras un reinicio.
 
 La API lo pregunta cada 5 minutos (`GET /relays/{clave}`) y marca la publicación como confirmada, «no salió» o «sin confirmar». Las dos últimas se ven
 en el panel y van juntas en un aviso. Lo que envió el bot no se puede mirar (la Bot API no lee el canal): va directo a «sin confirmar». También se
@@ -175,9 +178,9 @@ Desde `llamando`, la API pide la anulación durante 10 s y decide solo con la re
 
 - **Programaciones**: su id y el instante de la reserva (`claimed_at`), que ya impedía repetirlas.
 - **Panel**: la genera el navegador al abrirse. Doble clic y reintentos envían la misma.
-- **Dos claves para lo mismo** (dos pestañas, panel y programación): índice único por canal y chollo (o texto, si no hay chollo) sobre
+- **Dos claves para lo mismo** (dos pestañas, panel y programación): índice único por canal y producto de Amazon (o chollo, o texto) sobre
   los encargos en curso. El segundo no publica.
-- **Repetir un chollo que salió hace menos de 10 minutos**: se rechaza. Desde el panel se puede confirmar con «Publicar otra vez».
+- **Repetir un chollo que salió hace menos de 10 minutos**: se rechaza; si quedó en duda, durante un día. Desde el panel se puede confirmar con «Publicar otra vez».
 
 ### Casos de fallo
 

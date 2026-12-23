@@ -60,7 +60,7 @@ class TelegramRelay(Base):
 
     key: Mapped[str] = mapped_column(String(120), primary_key=True)
     channel_id: Mapped[str] = mapped_column(String(100), nullable=False)
-    content: Mapped[str] = mapped_column(String(80), nullable=False)  # chollo o huella del texto
+    content: Mapped[str] = mapped_column(String(80), nullable=False)  # producto, chollo o huella del texto
     state: Mapped[str] = mapped_column(String(16), nullable=False)
     # Arranque del mensajero que se vio antes de llamarlo. Nulo si lo envía el bot.
     service_base: Mapped[str | None] = mapped_column(String(64), nullable=True)
