@@ -59,10 +59,10 @@ class FakeRelays:
     def __init__(self):
         self.rows, self.steps, self.fail_on = {}, [], None
 
-    async def open(self, key, *, channel_id, content, service_base, confirmed=False):
+    async def open(self, key, *, channel_id, content, title, source, state, confirmed=False):
         if key in self.rows:
             raise TelegramAlreadyPublished()
-        self.rows[key] = "llamando" if service_base else "bot_enviando"
+        self.rows[key] = state
         return key
 
     async def move(self, key, before, after, *, message_id=None, reason=None):
@@ -131,7 +131,8 @@ async def publish(service, relays, bot, **changes):
         "text": "🍄 Chollo", "entities_for": lambda text: [{"type": "bold", "offset": 0, "length": len(text)}],
         "image_url": "https://img/x", "chat_id": MAIN, "card": CARD, "data": None, **changes,
     }
-    return await publisher(service, relays).publish(bot, key="p-1", content="deal-1", **post)
+    return await publisher(service, relays).publish(
+        bot, key="p-1", content="deal-1", title="Chollo", source="panel", **post)
 
 
 def test_solo_actua_en_el_canal_principal_y_encendido(channel, relays):
@@ -235,7 +236,7 @@ async def test_publicado_aunque_falle_el_cierre_en_la_bd(channel, relays):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fail, state, sent", [("rechazo", "fallido", False), ("duda", "dudoso", True)])
+@pytest.mark.parametrize("fail, state, sent", [("rechazo", "fallido", False), ("duda", "sin_confirmar", True)])
 async def test_resultado_del_bot(channel, relays, fail, state, sent):
     result = await publish(FakeService(channel, ready=False), relays, FakeBot(channel, fail), image_url=None, card=None)
     assert (result is not None) == sent

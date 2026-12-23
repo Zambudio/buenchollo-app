@@ -1,38 +1,33 @@
 """Publicaciones que no se sabe si salieron (ADR-031): ninguna queda en silencio.
 
-Se apuntan al enviar. Un job pregunta al mensajero, que lo mira en el canal y, si
-falta, la publica una vez. Lo que aun así no salió o no se puede saber queda marcado
-en el panel y se avisa en un solo mensaje privado. Aquí no se publica nada."""
+Un job pregunta al mensajero, que las busca en el canal. Las que siguen sin saberse al
+acabar el plazo quedan marcadas en el panel y se avisan en un solo mensaje privado.
+Aquí no se publica ni se repite nada."""
 
 import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
-from app.core.channels import channel_kind
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.config import Settings
 from app.core.jobs import job_session
 from app.modules.telegram.application.delivery import unconfirmed_notice
 from app.modules.telegram.application.relay_watch import private_chat
-from app.modules.telegram.domain.models import (
-    DOUBT_CONFIRMED, DOUBT_NOT_SENT, DOUBT_UNKNOWN, RELAY_DOUBTFUL, RELAY_FAILED, RELAY_SENT, TelegramDoubt,
-)
+from app.modules.telegram.domain.models import RELAY_NOT_SENT, RELAY_OPEN, RELAY_SENT, RELAY_UNKNOWN, TelegramRelay
 from app.modules.telegram.infrastructure.doubt_repository import TelegramDoubtRepository
-from app.modules.telegram.infrastructure.relay_client import DOUBTFUL, LOST, REJECTED, SENT, RelayClient
-from app.modules.telegram.infrastructure.relay_repository import ABANDONED, ABANDONED_AFTER
+from app.modules.telegram.infrastructure.relay_client import REJECTED, SENT, RelayClient
+from app.modules.telegram.infrastructure.relay_repository import TelegramRelayRepository, close_overdue
 from app.modules.telegram.infrastructure.telegram_bot import TelegramBot
 
 logger = logging.getLogger(__name__)
 
-# El mensajero lo resuelve o se rinde antes (15 min).
-WAIT = timedelta(minutes=20)
-# Un aviso no espera más que esto a que se resuelvan las demás para ir juntas.
-GROUP_WAIT = timedelta(minutes=30)
 # Dos listas de títulos caben así en un mensaje de Telegram.
 MAX_LISTED = 10
 
 
 async def record_doubt(session, bot, admin_chat: str | None, *, title: str, **doubt) -> None:
-    """El post ya se ha intentado enviar: nunca lanza. Si no se puede apuntar, avisa ya."""
+    """Lo que envió el bot sin encargo. Nunca lanza: si no se puede apuntar, avisa ya."""
     try:
         async with session.begin_nested():
             await TelegramDoubtRepository(session).add(title=title, **doubt)
@@ -42,12 +37,12 @@ async def record_doubt(session, bot, admin_chat: str | None, *, title: str, **do
             await asyncio.to_thread(bot.send_admin_notification, unconfirmed_notice(title), chat_id=admin_chat)
 
 
-def notice(doubts: list[TelegramDoubt]) -> str:
+def notice(doubts: list[TelegramRelay]) -> str:
     lines = ["⚠️ Chollos de Telegram que conviene mirar"]
-    for status, heading in (
-        (DOUBT_NOT_SENT, "No han salido:"), (DOUBT_UNKNOWN, "No se ha podido saber si salieron:"),
+    for state, heading in (
+        (RELAY_NOT_SENT, "No han salido:"), (RELAY_UNKNOWN, "No se ha podido saber si salieron:"),
     ):
-        titles = [d.title for d in doubts if d.status == status]
+        titles = [d.title for d in doubts if d.state == state]
         if titles:
             lines += ["", heading, *(f"• {title[:120]}" for title in titles[:MAX_LISTED])]
             if len(titles) > MAX_LISTED:
@@ -56,59 +51,30 @@ def notice(doubts: list[TelegramDoubt]) -> str:
 
 
 class DoubtResolver:
-    def __init__(
-        self, session, settings: Settings, client: RelayClient, bot: TelegramBot, now: datetime | None = None,
-    ) -> None:
+    def __init__(self, session, settings: Settings, client: RelayClient, bot: TelegramBot) -> None:
         self._session, self._settings, self._client, self._bot = session, settings, client, bot
         self._repo = TelegramDoubtRepository(session)
-        self._now = now or datetime.now(timezone.utc)
+        self._relays = TelegramRelayRepository(lambda: AsyncSession(bind=session.bind, expire_on_commit=False))
 
     async def run(self) -> None:
-        await self._adopt_abandoned()
-        for doubt in await self._repo.pending():
-            doubt.status = await self._outcome(doubt) or doubt.status
-            await self._session.commit()
-        await self._notify()
-
-    async def _adopt_abandoned(self) -> None:
-        for relay, deal in await self._repo.abandoned_panel_relays(self._now - ABANDONED_AFTER):
-            await self._repo.add(
-                title=deal.title if deal else "Una publicación del panel", source="panel",
-                channel_kind=channel_kind(relay.channel_id, self._settings) or "other", deal_id=deal.id if deal else None,
-                relay_key=relay.key,
-            )
-            relay.state, relay.reason = RELAY_DOUBTFUL, ABANDONED
+        for key in await self._repo.to_look_for():
+            await self._session.commit()  # sin transacción abierta mientras contesta
+            answer = await asyncio.to_thread(self._client.status, key)
+            if answer is not None and answer.state in (SENT, REJECTED):
+                await self._relays.move(
+                    key, RELAY_OPEN, RELAY_SENT if answer.state == SENT else RELAY_NOT_SENT,
+                    message_id=answer.message_id, reason=answer.reason,
+                )
+        await close_overdue(self._session)
         await self._session.commit()
-
-    async def _outcome(self, doubt: TelegramDoubt) -> str | None:
-        """None: todavía puede saberse."""
-        relay = await self._repo.relay(doubt.relay_key)
-        if relay is None:
-            return DOUBT_UNKNOWN
-        if relay.state in (RELAY_SENT, RELAY_FAILED):
-            return DOUBT_CONFIRMED if relay.state == RELAY_SENT else DOUBT_NOT_SENT
-        if relay.service_base is None:
-            return DOUBT_UNKNOWN  # lo envió el bot, que no puede mirar el canal
-        answer = await asyncio.to_thread(self._client.status, relay.key)
-        if answer is not None and answer.state == SENT:
-            relay.state, relay.message_id = RELAY_SENT, answer.message_id
-            return DOUBT_CONFIRMED
-        if answer is not None and answer.state in (LOST, REJECTED):
-            relay.state, relay.reason = RELAY_FAILED, (answer.reason or "")[:200] or None
-            return DOUBT_NOT_SENT
-        gave_up = answer is not None and answer.state == DOUBTFUL and answer.final
-        return DOUBT_UNKNOWN if gave_up or self._now - doubt.created_at > WAIT else None
+        await self._notify()
 
     async def _notify(self) -> None:
         doubts = await self._repo.to_notify()
-        if not doubts or (
-            doubts[0].created_at > self._now - GROUP_WAIT and await self._repo.pending()
-        ):
-            return
-        if not await asyncio.to_thread(self._send, notice(doubts)):
-            return  # se reintenta en el siguiente paso
+        if not doubts or not await asyncio.to_thread(self._send, notice(doubts)):
+            return  # si no ha llegado, se reintenta en el siguiente paso
         for doubt in doubts:
-            doubt.notified_at = self._now
+            doubt.notified_at = datetime.now(timezone.utc)
         await self._session.commit()
 
     def _send(self, text: str) -> bool:

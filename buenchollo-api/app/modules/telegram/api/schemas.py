@@ -120,12 +120,10 @@ class TelegramPublicationResponse(BaseModel):
 
 
 class TelegramDoubtResponse(BaseModel):
-    id: str
+    key: str
     title: str
     source: str
-    channel_kind: str
-    deal_id: str | None = None
-    status: str
+    state: str
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)

@@ -10,7 +10,9 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import get_settings
-from app.modules.telegram.domain.exceptions import TelegramAlreadyPublished, TelegramPublicationInProgress
+from app.modules.telegram.domain.exceptions import (
+    TelegramAlreadyPublished, TelegramPublicationInProgress, TelegramUnresolvedDoubt,
+)
 from app.modules.telegram.domain.models import TelegramRelay
 from app.modules.telegram.infrastructure.relay_repository import TelegramRelayRepository
 
@@ -30,9 +32,9 @@ async def env():
     class Env:
         repo = TelegramRelayRepository(session)
 
-        async def open(self, key, content="deal", base="b", **kwargs):
+        async def open(self, key, content="deal", state="llamando", source="panel", **kwargs):
             return await self.repo.open(
-                f"{channel}-{key}", channel_id=channel, content=content, service_base=base, **kwargs
+                f"{channel}-{key}", channel_id=channel, content=content, state=state, title="Chollo", source=source, **kwargs
             )
 
         async def states(self):
@@ -44,7 +46,7 @@ async def env():
             async with session() as s:
                 await s.execute(update(TelegramRelay).where(TelegramRelay.channel_id == channel).values(
                     created_at=datetime.now(timezone.utc) - timedelta(minutes=minutes),
-                    updated_at=datetime.now(timezone.utc) - timedelta(minutes=minutes)))
+                    closed_at=TelegramRelay.closed_at - timedelta(minutes=minutes)))
                 await s.commit()
 
     yield Env()
@@ -70,17 +72,14 @@ async def test_solo_un_proceso_da_cada_paso(env):
     assert not await env.repo.move(key, {"llamando"}, "enviado")
 
 
-async def test_sin_servicio_empieza_en_el_bot(env):
-    await env.open("a", base=None)
-    assert await env.states() == {"a": "bot_enviando"}
-
-
-@pytest.mark.parametrize("base, final", [("b", "enviado"), (None, "dudoso")])
-async def test_lo_que_acaba_de_salir_no_se_repite_sin_confirmar(env, base, final):
-    key = await env.open("a", base=base)
-    await env.repo.move(key, {"llamando", "bot_enviando"}, final, message_id=5)
+@pytest.mark.parametrize("final, error", [
+    ("enviado", TelegramAlreadyPublished), ("sin_confirmar", TelegramUnresolvedDoubt),
+])
+async def test_lo_que_acaba_de_salir_o_quedo_en_duda_no_se_repite_sin_confirmar(env, final, error):
+    key = await env.open("a")
+    await env.repo.move(key, {"llamando"}, final, message_id=5)
     for again in ("a", "b"):
-        with pytest.raises(TelegramAlreadyPublished):
+        with pytest.raises(error):
             await env.open(again)
     assert (await env.states())["b"] == "fallido"
     await env.open("c", confirmed=True)
@@ -88,22 +87,30 @@ async def test_lo_que_acaba_de_salir_no_se_repite_sin_confirmar(env, base, final
     await env.open("d", content="otro")
 
 
-@pytest.mark.parametrize("base", ["b", None])
+@pytest.mark.parametrize("state", ["llamando", "bot_enviando"])
 @pytest.mark.parametrize("confirmed", [True, False])
-async def test_nadie_publica_mientras_el_mensajero_pueda_repetirlo(env, base, confirmed):
-    """Ni el mensajero ni el bot: el dudoso y el nuevo llevan identificadores distintos."""
+async def test_nadie_publica_mientras_se_comprueba_y_el_plazo_termina(env, state, confirmed):
     key = await env.open("a")
     await env.repo.move(key, {"llamando"}, "dudoso")
-    with pytest.raises(TelegramPublicationInProgress):
-        await env.open("n", base=base, confirmed=confirmed)
+    for _ in range(25):  # insistir no estropea la ventana del panel
+        with pytest.raises(TelegramPublicationInProgress):
+            await env.open("n", state=state, confirmed=confirmed)
     await env.open("otro", content="otro")
     await env.age(11)
-    if not confirmed:
-        # Sin nadie que lo haya mirado, una duda antigua sigue contando como publicada.
-        with pytest.raises(TelegramAlreadyPublished):
-            await env.open("n", base=base)
+    if confirmed:
+        assert await env.open("n", state=state, confirmed=True)
     else:
-        assert await env.open("n", base=base, confirmed=True)
+        with pytest.raises(TelegramUnresolvedDoubt):
+            await env.open("n", state=state)
+    assert (await env.states())["a"] == "sin_confirmar"
+
+
+async def test_una_programada_frenada_por_una_duda_queda_marcada(env):
+    key = await env.open("a")
+    await env.repo.move(key, {"llamando"}, "sin_confirmar")
+    with pytest.raises(TelegramUnresolvedDoubt):
+        await env.open("s", source="scheduled")
+    assert (await env.states())["s"] == "no_salio"
 
 
 async def test_en_cuanto_se_sabe_que_no_salio_se_puede_publicar(env):
@@ -123,7 +130,7 @@ async def test_pasado_el_plazo_se_puede_volver_a_publicar(env):
 
 
 async def test_un_fallido_se_reintenta_con_otra_clave_y_el_antiguo_no_revive(env):
-    old = await env.open("a", base=None)
+    old = await env.open("a", state="bot_enviando")
     await env.repo.move(old, {"bot_enviando"}, "fallido")
     new = await env.open("a")
     assert new != old
@@ -133,17 +140,16 @@ async def test_un_fallido_se_reintenta_con_otra_clave_y_el_antiguo_no_revive(env
     assert await env.states() == {"a": "fallido", "a.2": "llamando"}
 
 
-@pytest.mark.parametrize("base", ["b", None])
-async def test_un_encargo_abandonado_pasa_a_dudoso_y_no_se_reanuda(env, base):
-    old = await env.open("a", base=base)
+@pytest.mark.parametrize("state", ["llamando", "bot_enviando"])
+async def test_un_encargo_abandonado_queda_sin_confirmar_y_no_se_reanuda(env, state):
+    old = await env.open("a", state=state)
     await env.age(9)
     with pytest.raises(TelegramPublicationInProgress):
         await env.open("b")
     await env.age(11)
-    with pytest.raises(TelegramAlreadyPublished):
-        await env.open("a")
-    with pytest.raises(TelegramAlreadyPublished):
-        await env.open("b")
+    for key in ("a", "b"):
+        with pytest.raises(TelegramUnresolvedDoubt):
+            await env.open(key)
     await env.open("c", confirmed=True)
-    assert await env.states() == {"a": "dudoso", "b": "fallido", "c": "llamando"}
+    assert await env.states() == {"a": "sin_confirmar", "b": "fallido", "c": "llamando"}
     assert not await env.repo.move(old, {"llamando", "bot_enviando"}, "enviado")

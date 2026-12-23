@@ -2,8 +2,8 @@
 animados, o con el bot. Nunca con los dos (ADR-031).
 
 La regla: el bot solo publica si nunca se llamó al mensajero o si este ha confirmado
-que no lo ha enviado ni lo enviará. Lo dudoso no se repite
-desde aquí: lo resuelve el mensajero mirando el canal (`doubts.py`)."""
+que no lo ha enviado ni lo enviará. Lo dudoso no lo repite nadie: el mensajero
+lo busca en el canal (`doubts.py`)."""
 
 import asyncio
 import contextlib
@@ -23,10 +23,10 @@ from app.modules.affiliates.domain.links import canonicalize
 from app.modules.telegram.application.deal_photo import caption_for, send_deal_post
 from app.modules.telegram.application.delivery import in_doubt
 from app.modules.telegram.domain.models import (
-    RELAY_BOT, RELAY_CALLING, RELAY_DOUBTFUL, RELAY_FAILED, RELAY_SENT,
+    RELAY_BOT, RELAY_CALLING, RELAY_DOUBTFUL, RELAY_FAILED, RELAY_SENT, RELAY_UNKNOWN,
 )
 from app.modules.telegram.infrastructure.relay_client import (
-    CANCELLED, DOUBTFUL, LOST, REJECTED, SENT, RelayAnswer, RelayClient,
+    CANCELLED, DOUBTFUL, REJECTED, SENT, RelayAnswer, RelayClient,
 )
 from app.modules.telegram.infrastructure.relay_repository import TelegramRelayRepository
 
@@ -78,13 +78,13 @@ class MainChannelPublisher:
         self._relays = relays
         self._client = client
         self._sleep, self._monotonic = sleep, monotonic
-        # Encargo de la última publicación, para seguirle la pista si queda en duda.
-        self.last_key: str | None = None
 
     def handles(self, chat_id: str | None) -> bool:
         return self._settings.telegram_relay_enabled and channel_kind(chat_id, self._settings) == "main"
 
-    async def publish(self, bot, *, key: str, content: str, confirmed: bool = False, **post) -> str | None:
+    async def publish(
+        self, bot, *, key: str, content: str, title: str, source: str, confirmed: bool = False, **post,
+    ) -> str | None:
         """Como `send_deal_post`: el texto que salió, o None si no se publicó. Lo que
         pasó queda en `bot.last_*`, igual que si lo hubiera enviado él."""
         photo, usable = await self._photo(bot, post)
@@ -96,10 +96,9 @@ class MainChannelPublisher:
                 else health.reason if health else "el mensajero no responde"
             ))
         key = await self._relays.open(
-            key, channel_id=str(post["chat_id"]), content=content, service_base=health.base if ready else None,
-            confirmed=confirmed,
+            key, channel_id=str(post["chat_id"]), content=content, title=title, source=source,
+            state=RELAY_CALLING if ready else RELAY_BOT, confirmed=confirmed,
         )
-        self.last_key = key
         if ready:
             caption = caption_for(post["text"], card_sent=bool(post["card"]), data=post["data"])
             answer = await self._call(key, health.base, post, caption, photo)
@@ -107,7 +106,7 @@ class MainChannelPublisher:
                 await self._close(key, RELAY_CALLING, RELAY_SENT, answer.message_id)
                 bot.record_delivery(answer.message_id)
                 return caption
-            if answer.state in (DOUBTFUL, LOST):
+            if answer.state == DOUBTFUL:
                 logger.warning("Entrega del mensajero dudosa (%s): no se repite desde aquí", answer.reason)
                 await self._close(key, RELAY_CALLING, RELAY_DOUBTFUL, reason=answer.reason)
                 bot.record_delivery(None, unknown=True)
@@ -130,7 +129,7 @@ class MainChannelPublisher:
         return photo, photo is not None
 
     async def _call(self, key: str, base: str, post: dict, caption: str, photo: bytes | None) -> RelayAnswer:
-        """Siempre termina en enviado, dudoso, perdido o rechazado."""
+        """Siempre termina en enviado, dudoso o rechazado."""
         try:
             answer = await asyncio.to_thread(
                 self._client.send, key, channel=str(post["chat_id"]), text=caption,
@@ -139,7 +138,7 @@ class MainChannelPublisher:
         except Exception:
             logger.exception("Fallo llamando al mensajero")
             answer = None
-        if answer is not None and answer.state in (SENT, DOUBTFUL, LOST, REJECTED):
+        if answer is not None and answer.state in (SENT, DOUBTFUL, REJECTED):
             return answer
         return await self._cancel(key, base)
 
@@ -150,7 +149,7 @@ class MainChannelPublisher:
         while True:
             answer = await asyncio.to_thread(self._client.cancel, key)
             if answer is not None:
-                if answer.state in (SENT, DOUBTFUL, LOST, REJECTED):
+                if answer.state in (SENT, DOUBTFUL, REJECTED):
                     return answer
                 if answer.state == CANCELLED:
                     # Otro arranque puede haber perdido la clave: su «anulado» no demuestra nada.
@@ -167,12 +166,13 @@ class MainChannelPublisher:
         try:
             sent = await asyncio.to_thread(send_deal_post, bot, **post)
         except BaseException:
-            await self._close(key, RELAY_BOT, RELAY_DOUBTFUL, reason="interrumpido")
+            await self._close(key, RELAY_BOT, RELAY_UNKNOWN, reason="interrumpido")
             raise
         if sent is None:
             await self._close(key, RELAY_BOT, RELAY_FAILED, reason=getattr(bot, "last_error", None))
         elif in_doubt(bot, automatic=post.get("card_only", False)):
-            await self._close(key, RELAY_BOT, RELAY_DOUBTFUL, reason=getattr(bot, "last_error", None))
+            # El bot no puede leer el canal: no hay nada que esperar.
+            await self._close(key, RELAY_BOT, RELAY_UNKNOWN, reason=getattr(bot, "last_error", None))
         else:
             await self._close(key, RELAY_BOT, RELAY_SENT, getattr(bot, "last_message_id", None))
         return sent
@@ -181,7 +181,7 @@ class MainChannelPublisher:
         self, key: str, before: str, after: str, message_id: int | None = None, reason: str | None = None,
     ) -> None:
         """El envío ya ha terminado: un fallo aquí no puede hacer que se repita. El
-        encargo queda en curso y a los 10 minutos cuenta como dudoso."""
+        encargo queda abierto y al acabar el plazo cuenta como sin confirmar."""
         try:
             await self._relays.move(key, {before}, after, message_id=message_id, reason=reason)
         except Exception:

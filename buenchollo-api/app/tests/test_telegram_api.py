@@ -112,7 +112,7 @@ def test_notify_sin_confirmar_lo_dice_y_queda_apuntado(client, monkeypatch, payl
 
     assert r.status_code == 200
     assert (r.json()["ok"], r.json()["unconfirmed"]) == (False, True)
-    assert [(d["title"], d["source"], d["channel_kind"]) for d in recorded] == [("Ratón X", "panel", "main")]
+    assert [(d["title"], d["source"], d["channel_id"]) for d in recorded] == [("Ratón X", "panel", "chan")]
 
 
 def test_notify_envia_a_telegram_fuera_del_event_loop(client, monkeypatch):

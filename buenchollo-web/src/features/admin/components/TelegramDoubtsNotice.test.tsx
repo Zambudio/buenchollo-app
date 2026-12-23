@@ -11,13 +11,11 @@ vi.mock("@/services/api/telegram", async (orig) => ({
   telegramApi: mocks,
 }));
 
-const doubt = (id: string, status: string, source = "auto") => ({
-  id,
-  title: `Chollo ${id}`,
+const doubt = (key: string, state: string, source = "auto") => ({
+  key,
+  title: `Chollo ${key}`,
   source,
-  channel_kind: "main",
-  deal_id: null,
-  status,
+  state,
   created_at: "2026-12-23T10:00:00Z",
 });
 
@@ -28,7 +26,7 @@ describe("TelegramDoubtsNotice", () => {
     mocks.listDoubts.mockResolvedValue([
       doubt("1", "no_salio"),
       doubt("2", "sin_confirmar", "scheduled"),
-      doubt("3", "pendiente", "panel"),
+      doubt("3", "dudoso", "panel"),
     ]);
     renderWithProviders(<TelegramDoubtsNotice enabled />);
     expect(

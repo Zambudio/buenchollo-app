@@ -41,10 +41,14 @@ class TelegramPublication(Base):
     )
 
 
-# Encargo de publicar en el canal principal: solo publica quien consigue el paso.
-RELAY_CALLING, RELAY_BOT = "llamando", "bot_enviando"
-RELAY_SENT, RELAY_DOUBTFUL, RELAY_FAILED = "enviado", "dudoso", "fallido"
-RELAY_OPEN = (RELAY_CALLING, RELAY_BOT)
+# Un envío al canal principal: solo publica quien consigue el paso. Mientras está abierto
+# (también si es dudoso y se busca en el canal) nadie más puede publicar lo mismo.
+RELAY_CALLING, RELAY_BOT, RELAY_DOUBTFUL = "llamando", "bot_enviando", "dudoso"
+RELAY_OPEN = (RELAY_CALLING, RELAY_BOT, RELAY_DOUBTFUL)
+# Finales. «fallido»: no salió y quien lo pidió ya lo sabe. «no_salio» y «sin_confirmar»
+# se enseñan en el panel y se avisan.
+RELAY_SENT, RELAY_FAILED = "enviado", "fallido"
+RELAY_NOT_SENT, RELAY_UNKNOWN = "no_salio", "sin_confirmar"
 
 
 class TelegramRelay(Base):
@@ -53,43 +57,21 @@ class TelegramRelay(Base):
         # Dos claves no pueden estar publicando lo mismo a la vez.
         Index(
             "uq_telegram_relays_open", "channel_id", "content", unique=True,
-            postgresql_where=text("state IN ('llamando', 'bot_enviando')"),
+            postgresql_where=text("state IN ('llamando', 'bot_enviando', 'dudoso')"),
         ),
-        Index("ix_telegram_relays_content", "channel_id", "content", "updated_at"),
+        Index("ix_telegram_relays_content", "channel_id", "content", "closed_at"),
     )
 
     key: Mapped[str] = mapped_column(String(120), primary_key=True)
     channel_id: Mapped[str] = mapped_column(String(100), nullable=False)
     content: Mapped[str] = mapped_column(String(80), nullable=False)  # producto, chollo o huella del texto
     state: Mapped[str] = mapped_column(String(16), nullable=False)
-    # Arranque del mensajero que se vio antes de llamarlo. Nulo si lo envía el bot.
-    service_base: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
-
-
-# Qué se acabó sabiendo de un envío dudoso.
-DOUBT_PENDING, DOUBT_CONFIRMED = "pendiente", "confirmado"
-DOUBT_NOT_SENT, DOUBT_UNKNOWN = "no_salio", "sin_confirmar"
-
-
-class TelegramDoubt(Base):
-    __tablename__ = "telegram_doubts"
-
-    id: Mapped[str] = mapped_column(
-        Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()), server_default=func.gen_random_uuid()
-    )
     title: Mapped[str] = mapped_column(String(300), nullable=False)
     source: Mapped[str] = mapped_column(String(16), nullable=False)  # panel | scheduled | auto
-    channel_kind: Mapped[str] = mapped_column(String(16), nullable=False)  # main | admin | other
-    deal_id: Mapped[str | None] = mapped_column(
-        ForeignKey("deals.id", ondelete="SET NULL"), type_=Uuid(as_uuid=False), nullable=True
-    )
-    # Sin FK: una programación puede no haber llegado a abrir su encargo.
-    relay_key: Mapped[str | None] = mapped_column(String(120), nullable=True, unique=True)
-    status: Mapped[str] = mapped_column(String(16), nullable=False, default=DOUBT_PENDING, server_default=DOUBT_PENDING)
+    message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    # Siempre con el reloj de la base de datos. `closed_at`: cuándo se supo cómo acabó.
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

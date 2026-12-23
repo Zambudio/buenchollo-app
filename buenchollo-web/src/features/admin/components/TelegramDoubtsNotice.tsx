@@ -6,10 +6,11 @@ import { type TelegramDoubt, telegramApi } from "@/services/api/telegram";
 
 const KEY = ["admin", "telegram-doubts"] as const;
 
-const STATUS: Record<TelegramDoubt["status"], string> = {
-  no_salio: "No ha salido. Publícalo desde el panel si sigue interesando.",
-  sin_confirmar: "No se sabe si salió. Míralo en el canal antes de repetirlo.",
-  pendiente: "Comprobando si salió. No lo repitas todavía.",
+const STATUS: Record<TelegramDoubt["state"], string> = {
+  no_salio: "No ha salido. Publícalo otra vez si sigue interesando.",
+  sin_confirmar:
+    "No se sabe si salió. Míralo en el canal y márcalo como revisado antes de repetirlo.",
+  dudoso: "Comprobando si salió. No lo repitas todavía.",
 };
 
 const SOURCE: Record<TelegramDoubt["source"], string> = {
@@ -36,7 +37,7 @@ export function TelegramDoubtsNotice({ enabled }: { readonly enabled: boolean })
     refetchInterval: 60_000,
   });
   const review = useMutation({
-    mutationFn: (id: string) => telegramApi.reviewDoubt(id),
+    mutationFn: (key: string) => telegramApi.reviewDoubt(key),
     onError: () => toast.error("No se ha podido quitar. Inténtalo otra vez."),
     onSettled: () => client.invalidateQueries({ queryKey: KEY }),
   });
@@ -57,16 +58,16 @@ export function TelegramDoubtsNotice({ enabled }: { readonly enabled: boolean })
       <ul className="mt-2 max-h-80 divide-y divide-amber-500/30 overflow-y-auto">
         {data.map((doubt) => (
           <li
-            key={doubt.id}
+            key={doubt.key}
             className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
           >
             <div className="min-w-0">
               <p className="text-sm font-medium break-words">{doubt.title}</p>
               <p className="text-xs text-muted-foreground">
-                {STATUS[doubt.status]} {SOURCE[doubt.source]}, {when(doubt.created_at)}.
+                {STATUS[doubt.state]} {SOURCE[doubt.source]}, {when(doubt.created_at)}.
               </p>
             </div>
-            {doubt.status === "pendiente" ? (
+            {doubt.state === "dudoso" ? (
               <Loader2
                 className="size-4 shrink-0 text-amber-600 motion-safe:animate-spin"
                 aria-hidden
@@ -74,7 +75,7 @@ export function TelegramDoubtsNotice({ enabled }: { readonly enabled: boolean })
             ) : (
               <button
                 type="button"
-                onClick={() => review.mutate(doubt.id)}
+                onClick={() => review.mutate(doubt.key)}
                 disabled={review.isPending}
                 aria-label={`Marcar como revisada: ${doubt.title}`}
                 className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 border border-amber-500/60 px-3 font-mono text-xs uppercase hover:bg-amber-500/20 disabled:opacity-50 sm:min-h-9"

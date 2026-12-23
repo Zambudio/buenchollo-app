@@ -93,13 +93,11 @@ for (const [name, width, height] of [
     await page.setViewportSize({ width, height });
     let current = { ...status };
     const modes: string[] = [];
-    const doubts = ["no_salio", "sin_confirmar", "pendiente"].map((state, n) => ({
-      id: `00000000-0000-4000-8000-00000000001${n}`,
+    const doubts = ["no_salio", "sin_confirmar", "dudoso"].map((state, n) => ({
+      key: `s-00000000-0000-4000-8000-00000000001${n}`,
       title: `${n} ${status.queue[0].title}`,
       source: "auto",
-      channel_kind: "main",
-      deal_id: null,
-      status: state,
+      state,
       created_at: now,
     }));
 

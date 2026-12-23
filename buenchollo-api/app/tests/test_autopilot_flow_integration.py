@@ -54,7 +54,7 @@ from app.modules.stores.domain.models import Store
 from app.modules.telegram.application import deal_photo
 from app.modules.telegram.application.publications import PublicationRecorder
 from app.modules.telegram.domain.exceptions import TelegramAlreadyPublished, TelegramPublicationInProgress
-from app.modules.telegram.domain.models import TelegramDoubt, TelegramPublication
+from app.modules.telegram.domain.models import TelegramPublication, TelegramRelay
 from app.modules.telegram.infrastructure.publication_repository import TelegramPublicationRepository
 
 pytestmark = [
@@ -867,11 +867,13 @@ async def test_caida_a_mitad_del_envio_no_se_repite(world, auto):
         await world.publish()
     assert sends == [1] and world.bot.posts == [] and world.published == []
     [row] = await world.rows(ScheduledDeal)
-    assert (row.status, row.cancellation_reason) == (ScheduledDealStatus.PUBLISHED, UNCONFIRMED)
+    # Una del dueño no cuenta como publicada si no consta que saliera.
+    status = ScheduledDealStatus.PUBLISHED if auto else ScheduledDealStatus.ERROR
+    assert (row.status, row.cancellation_reason) == (status, UNCONFIRMED)
     # Nadie se queda sin saberlo, tampoco si es automática.
-    [doubt] = await world.rows(TelegramDoubt)
-    assert (doubt.title, doubt.source, doubt.status) == (row.title, "auto" if auto else "scheduled", "pendiente")
-    assert doubt.relay_key == f"s-{row.id}-{int(row.claimed_at.timestamp() * 1000)}" and doubt.deal_id == row.deal_id
+    [doubt] = await world.rows(TelegramRelay)
+    assert (doubt.title, doubt.source, doubt.state) == (row.title, "auto" if auto else "scheduled", "sin_confirmar")
+    assert doubt.key == f"s-{row.id}-{int(row.claimed_at.timestamp() * 1000)}"
 
 
 async def test_una_que_no_se_puede_cerrar_avisa_una_vez_y_no_bloquea_a_las_demas(world):
@@ -891,11 +893,11 @@ async def test_una_que_no_se_puede_cerrar_avisa_una_vez_y_no_bloquea_a_las_demas
         world.now += timedelta(minutes=15)
         await world.publish()
     status = {row.origin: row.status for row in await world.rows(ScheduledDeal)}
-    assert status == {"auto": ScheduledDealStatus.SCHEDULED, "manual": ScheduledDealStatus.PUBLISHED}
+    assert status == {"auto": ScheduledDealStatus.SCHEDULED, "manual": ScheduledDealStatus.ERROR}
     assert world.bot.posts == []
     assert len([text for _, text in world.bot.notices if auto.title in text]) == 1
     assert len(world.bot.notices) == 1
-    assert [d.source for d in await world.rows(TelegramDoubt)] == ["scheduled"]
+    assert [d.source for d in await world.rows(TelegramRelay)] == ["scheduled"]
 
 
 @pytest.mark.parametrize("auto", [True, False])
@@ -904,17 +906,16 @@ async def test_un_envio_dudoso_queda_apuntado_con_la_publicacion(world, auto):
     await one_ready(world, auto)
     await world.publish()
     [row] = await world.rows(ScheduledDeal)
-    [doubt] = await world.rows(TelegramDoubt)
-    assert row.status == ScheduledDealStatus.PUBLISHED and len(world.bot.to(MAIN if auto else ADMIN)) == 1
-    assert (doubt.title, doubt.source, doubt.channel_kind) == (
-        (row.title, "auto", "main") if auto else (row.title, "scheduled", "admin")
-    )
+    [doubt] = await world.rows(TelegramRelay)
+    channel = MAIN if auto else ADMIN
+    assert row.status == (ScheduledDealStatus.PUBLISHED if auto else ScheduledDealStatus.SCHEDULED)
+    assert row.cancellation_reason == (None if auto else publication_worker.CHECKING) and len(world.bot.to(channel)) == 1
+    assert (doubt.title, doubt.source, doubt.channel_id) == (row.title, "auto" if auto else "scheduled", channel)
     assert world.bot.notices == []
 
 
-@pytest.mark.parametrize("auto", [True, False])
-async def test_si_ya_habia_salido_por_otro_lado_no_es_un_error(world, monkeypatch, auto):
-    await one_ready(world, auto)
+async def test_si_ya_habia_salido_por_otro_lado_no_es_un_error(world, monkeypatch):
+    await one_ready(world, auto=False)
     conflicts = [TelegramPublicationInProgress(), TelegramAlreadyPublished()]
 
     async def deliver(self, *args):
@@ -930,7 +931,7 @@ async def test_si_ya_habia_salido_por_otro_lado_no_es_un_error(world, monkeypatc
         ScheduledDealStatus.PUBLISHED, publication_worker.ALREADY_PUBLISHED)
     [deal] = await world.rows(Deal)
     assert deal.status == "active" and deal.published_at is not None
-    assert world.bot.posts == world.bot.notices == world.published == [] and await world.count(TelegramDoubt) == 0
+    assert world.bot.posts == world.bot.notices == world.published == [] and await world.count(TelegramRelay) == 0
 
 
 async def test_caida_antes_de_enviar_no_pierde_ni_repite(world):

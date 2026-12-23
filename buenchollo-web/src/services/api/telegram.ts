@@ -84,12 +84,10 @@ export interface TelegramPublication {
 
 /** Publicación que no salió o que no se sabe si salió. */
 export interface TelegramDoubt {
-  id: string;
+  key: string;
   title: string;
   source: "panel" | "scheduled" | "auto";
-  channel_kind: "main" | "admin" | "other";
-  deal_id: string | null;
-  status: "pendiente" | "no_salio" | "sin_confirmar";
+  state: "dudoso" | "no_salio" | "sin_confirmar";
   created_at: string;
 }
 
@@ -122,8 +120,8 @@ export const telegramApi = {
     return apiClient.get<TelegramDoubt[]>("/telegram/doubts");
   },
 
-  reviewDoubt(id: string): Promise<void> {
-    return apiClient.post<void>(`/telegram/doubts/${encodeURIComponent(id)}/reviewed`, {});
+  reviewDoubt(key: string): Promise<void> {
+    return apiClient.post<void>(`/telegram/doubts/${encodeURIComponent(key)}/reviewed`, {});
   },
 
   getChannels(): Promise<TelegramChannel[]> {

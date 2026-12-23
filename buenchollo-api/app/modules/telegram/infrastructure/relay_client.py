@@ -10,12 +10,12 @@ from dataclasses import dataclass
 import requests
 
 SENT, REJECTED, DOUBTFUL, CANCELLED = "enviado", "rechazado", "dudoso", "anulado"
-# Se envió con duda y se ha visto que no está en el canal ni va a salir.
-LOST = "perdido"
 
 HEALTH_TIMEOUT = (2, 5)
 SEND_TIMEOUT = (3, 60)
 CANCEL_TIMEOUT = (2, 4)
+# Si es dudoso, antes de contestar lo busca en el canal.
+STATUS_TIMEOUT = (2, 60)
 
 
 @dataclass(frozen=True)
@@ -33,8 +33,6 @@ class RelayAnswer:
     base: str
     message_id: int | None = None
     reason: str | None = None
-    # False: el mensajero aún está comprobando si salió.
-    final: bool = True
 
 
 class RelayClient:
@@ -75,7 +73,7 @@ class RelayClient:
         return self._answer(self._ask("POST", f"/relays/{key}/cancel", CANCEL_TIMEOUT))
 
     def status(self, key: str) -> RelayAnswer | None:
-        return self._answer(self._ask("GET", f"/relays/{key}", CANCEL_TIMEOUT))
+        return self._answer(self._ask("GET", f"/relays/{key}", STATUS_TIMEOUT))
 
     def session_notified(self) -> None:
         self._ask("POST", "/session/notified", CANCEL_TIMEOUT)
@@ -84,7 +82,4 @@ class RelayClient:
     def _answer(data: dict | None) -> RelayAnswer | None:
         if data is None or not data.get("estado") or not data.get("base"):
             return None
-        return RelayAnswer(
-            str(data["estado"]), str(data["base"]), data.get("message_id"), data.get("motivo"),
-            final=data.get("final") is not False,
-        )
+        return RelayAnswer(str(data["estado"]), str(data["base"]), data.get("message_id"), data.get("motivo"))

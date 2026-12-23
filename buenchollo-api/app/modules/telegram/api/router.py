@@ -270,13 +270,19 @@ async def notify_deal(
         raise TelegramChannelNotConfigured()
 
     # Flujo panel: texto pre-formateado con custom entities
+    relayed = False
+    relay = {
+        "key": f"p-{payload.publication_key or uuid4()}", "source": "panel",
+        "content": content_of(payload.deal_id, payload.text or payload.title or ""),
+        "title": payload.title or (payload.text or "").strip().partition("\n")[0],
+    }
     card: bytes | None = None
     sent_text: str | None = None
     deal = None
-    relay_key: str | None = None
     if payload.text:
         generator = TelegramPostGenerator()
         deal = await _saved_deal(db, payload.deal_id)
+        relay["title"] = payload.title or getattr(deal, "title", None) or relay["title"]
         store_name = payload.store_name or store_name_of(deal)
         data = _notify_card_data(payload, deal)
 
@@ -292,12 +298,9 @@ async def notify_deal(
             "chat_id": channel_id, "card": card, "data": data,
         }
         publisher = build_main_channel_publisher(db, settings)
-        if publisher.handles(channel_id):
-            sent_text = await publisher.publish(
-                bot, key=f"p-{payload.publication_key or uuid4()}", content=content_of(payload.deal_id, payload.text),
-                confirmed=payload.confirm_repeat, **post,
-            )
-            relay_key = publisher.last_key
+        relayed = publisher.handles(channel_id)
+        if relayed:
+            sent_text = await publisher.publish(bot, confirmed=payload.confirm_repeat, **relay, **post)
         else:
             sent_text = await run_in_threadpool(send_deal_post, bot, **post)
         ok = sent_text is not None
@@ -323,13 +326,8 @@ async def notify_deal(
     unconfirmed = in_doubt(bot)
     if not ok and not unconfirmed:
         raise TelegramSendFailed()
-    if unconfirmed:
-        await record_doubt(
-            db, bot, settings.telegram_admin_channel_id,
-            title=payload.title or getattr(deal, "title", None) or payload.text.strip().splitlines()[0],
-            source="panel", channel_kind=channel_kind(channel_id, settings), deal_id=getattr(deal, "id", None),
-            relay_key=relay_key,
-        )
+    if unconfirmed and not relayed:
+        await record_doubt(db, bot, settings.telegram_admin_channel_id, channel_id=channel_id, **relay)
         await db.commit()  # lo que falle después no puede borrarla
 
     if payload.text:
@@ -423,13 +421,13 @@ async def list_doubts(
     return [TelegramDoubtResponse.model_validate(d) for d in await TelegramDoubtRepository(db).to_review()]
 
 
-@router.post("/doubts/{doubt_id}/reviewed", status_code=204)
+@router.post("/doubts/{key}/reviewed", status_code=204)
 async def review_doubt(
-    doubt_id: UUID,
+    key: str,
     db: AsyncSession = Depends(get_db),
     _auth=Depends(require_admin),
 ) -> None:
-    if not await TelegramDoubtRepository(db).mark_reviewed(str(doubt_id), datetime.now(timezone.utc)):
+    if not await TelegramDoubtRepository(db).mark_reviewed(key, datetime.now(timezone.utc)):
         raise TelegramDoubtNotFound()
 
 
