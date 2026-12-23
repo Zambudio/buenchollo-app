@@ -1,8 +1,7 @@
 """Normalización de títulos de chollos (reglas puras, sin BD).
 
-Se aplica al publicar o editar un chollo y, una vez, a los ya publicados
-(`scripts/normalize_titles.py`). Es deliberadamente conservadora: los nombres
-de modelo («LG S95AR», «MSI MPG A850GS PCIE5», «ASUS TUF B850M-PLUS») no se
+Se aplica al publicar o editar un chollo. Es deliberadamente conservadora: los
+nombres de modelo («LG S95AR», «MSI MPG A850GS PCIE5», «ASUS TUF B850M-PLUS») no se
 tocan; solo se corrigen caracteres raros, espacios y los títulos que «gritan»
 enteros en mayúsculas («AURICULARES INFANTILES INALÁMBRICOS…»).
 """
