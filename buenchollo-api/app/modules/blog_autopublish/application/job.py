@@ -13,7 +13,7 @@ from app.core.config import Settings
 from app.core.jobs import job_session
 from app.modules.blog_autopublish.application.service import AutopublishService
 from app.modules.blog_autopublish.domain.calendar import TIMEZONE, publish_at, publishes_today
-from app.modules.blog_autopublish.domain.ports import AIUnavailableError, ArticleSource
+from app.modules.blog_autopublish.domain.ports import ArticleSource, CutoutUnavailableError, ServiceUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -21,15 +21,15 @@ logger = logging.getLogger(__name__)
 MAX_ATTEMPTS_PER_RUN = 3
 # Margen mínimo antes de las 21:00 para programar el artículo del día.
 MIN_LEAD = timedelta(minutes=15)
-# Con la IA caída, un aviso al empezar y un recordatorio al día, no uno por hora.
-AI_ALERT_INTERVAL = timedelta(hours=24)
+# Con la IA o el quitafondos caídos, un aviso al empezar y un recordatorio al día, no uno por hora.
+ALERT_INTERVAL = timedelta(hours=24)
 
 
-async def _alert_ai_down(service: AutopublishService, reason: str, now: datetime) -> None:
-    if not await service.imports.claim_ai_alert(reason, now, AI_ALERT_INTERVAL):
+async def _alert_down(service: AutopublishService, what: str, reason: str, now: datetime) -> None:
+    if not await service.imports.claim_alert(what, reason, now, ALERT_INTERVAL):
         return
     await events.publish(events.AdminAlert(text=(
-        "🛑 Blog desde Drive: parado porque la IA no funciona.\n"
+        f"🛑 Blog desde Drive: parado porque {what} no funciona.\n"
         f"• {reason}\n"
         "No se ha creado ningún borrador ni se ha gastado la cola. Lo reintento cada hora."
     )))
@@ -54,16 +54,20 @@ async def run_cycle(service: AutopublishService, source: ArticleSource, now: dat
     for folder in eligible[:MAX_ATTEMPTS_PER_RUN]:
         try:
             result = await service.import_folder(folder, target)
-        except AIUnavailableError as exc:
+        except ServiceUnavailableError as exc:
             # La reserva ya está liberada: la carpeta sigue en la cola.
-            await _alert_ai_down(service, str(exc), now)
-            return f"moved={moved} pendientes={len(eligible)} (parado: IA no disponible, {exc})"
+            what, reason = "la IA", str(exc)
+            if isinstance(exc, CutoutUnavailableError):
+                # Si siempre es la misma, el problema puede ser esa foto y no el servicio.
+                what, reason = "el quitafondos", f"carpeta «{folder.name}», {exc}"
+            await _alert_down(service, what, reason, now)
+            return f"moved={moved} pendientes={len(eligible)} (parado: {what} no funciona, {reason})"
         if result.status == "busy":
             return f"moved={moved} (otra pasada está importando)"
         await service.imports.session.commit()
         if result.status in ("scheduled", "needs_review"):
-            # Montado con la IA: funciona. «error» y «duplicate» no la usan.
-            await service.imports.clear_ai_alert()
+            # Montado con la IA y el quitafondos: funcionan. «error» y «duplicate» no los usan.
+            await service.imports.clear_alert()
         if result.status == "scheduled":
             return f"moved={moved} programado «{folder.name}» para {target.isoformat()}"
     return f"moved={moved} pendientes={len(eligible)} (sin artículo completo hoy)"

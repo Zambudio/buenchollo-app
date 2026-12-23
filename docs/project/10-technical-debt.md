@@ -4,7 +4,7 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-22** (publicador del blog y auditoría de dependencias: TD-75 y TD-76). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-22** (publicador del blog, auditoría de dependencias y recortes: TD-75 a TD-77). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
 
 ---
 
@@ -146,6 +146,19 @@
   sustituto `gpt-6-luna`). Lo usa `llm_client.py` como respaldo de los modelos gratuitos (textos de Telegram, fichas de
   producto) y en las llamadas con `provider="openai"`. No basta con cambiar el `.env`: `gpt-6-luna` rechaza `max_tokens`
   (pide `max_completion_tokens`; comprobado el 2026-12-22). Hay que adaptar el cliente antes de esa fecha.
+
+## 🟠 Media — recortes del blog (2026-12-22)
+
+- **TD-77 — Desplegar el recorte comprobado y rehacer los 26 recortes malos.** Hasta el despliegue, el publicador sigue sacando
+  recortes a los que les falta producto. Hay que reconstruir las imágenes de API y scheduler (`numpy`), recrear `buenchollo-rembg`
+  (servidor propio con tope de memoria, ya medido en el NAS) y ejecutar `recut` por tandas: simular, revisar y aplicar
+  ([`BLOG-AUTOPUBLICADOR.md`](../guides/BLOG-AUTOPUBLICADOR.md)).
+
+## 🟢 Baja — quitafondos del blog (2026-12-23)
+
+- **TD-79 — Una foto que hiciera fallar siempre al quitafondos bloquearía la cola.** Todo fallo cuenta como caída general: la pasada se
+  para y la siguiente vuelve a la misma carpeta, gastando IA cada vez. No se conoce ninguna foto que lo provoque. El aviso ya dice la
+  carpeta y la foto; faltaría dejarla en borrador tras varios fallos seguidos con la prueba inicial correcta.
 
 ## 🟢 Baja — descarte de libros en el publicador del blog (2026-12-22)
 

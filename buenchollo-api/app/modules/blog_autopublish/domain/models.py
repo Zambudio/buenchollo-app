@@ -20,10 +20,10 @@ from app.core.database import Base
 # - error: la carpeta no se pudo leer (sin Markdown, formato roto…).
 IMPORT_STATUSES = ("in_progress", "scheduled", "needs_review", "duplicate", "moving", "published", "error")
 
-# Fila que no es una carpeta: el aviso de IA caída en curso. `updated_at` es la
+# Fila que no es una carpeta: el aviso de que la IA o el quitafondos no funcionan. `updated_at` es la
 # hora del último aviso. Va aquí (con el estado `error`, que ya admite el CHECK
 # de la tabla) para que lo compartan todos los procesos y sobreviva a reinicios.
-AI_ALERT_KEY = "aviso-ia-caida"
+ALERT_KEY = "aviso-ia-caida"
 
 
 class BlogDriveImport(Base):

@@ -38,7 +38,7 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   añade.
 - **Productos**: búsqueda en Amazon (Creators API). Solo se acepta un anuncio cuyo título nombra la marca y el código
   de modelo, sin packs ni recambios, preferiblemente con stock. Si hay duda, decide la IA. Foto: la de Amazon, sin
-  fondo (rembg, modelo `isnet-general-use`), centrada en un lienzo WebP transparente de 600 × 600, igual para todas. Bajo la foto, la ficha «Producto manual» con el enlace
+  fondo (abajo, «Foto sin fondo»), centrada en un lienzo WebP transparente de 600 × 600, igual para todas. Bajo la foto, la ficha «Producto manual» con el enlace
   largo `https://www.amazon.es/dp/<ASIN>?tag=<tag>` y el botón «Ver en Amazon».
 - **Libros y contenidos**: la búsqueda descarta lo que Amazon clasifica como libro, audiolibro, música, película, software o
   tarjeta regalo («DWARF 3 GUÍA DE USUARIO» es un libro, no el telescopio). Vale también para los sustitutos.
@@ -90,14 +90,50 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
   tokens, comprobado el 2026-12-22) para todo, por decisión del dueño. Hasta el 2026-12-11 era `gpt-5-nano`, que OpenAI apagó. La descripción del PR del publicador explica la
   calidad de la reescritura de sustitutos con nano, con ejemplos.
 
-### Si la IA se cae
+### Foto sin fondo
+
+Código: `infrastructure/cutout.py`. El modelo (`isnet-general-use`) a veces da por fondo partes del producto: la carcasa blanca del
+QNAP TS-233, pero también el cristal negro de una báscula o una tablet. Como las fotos principales de Amazon llevan fondo liso, lo que
+quita se compara con el color del fondo:
+
+1. **Recorte normal**: se piden las máscaras de isnet y de `u2net`. Si no falta nada, sale el recorte de isnet con el mismo contorno y
+   el interior opaco (un 90 % de opacidad se veía como una mancha oscura).
+2. **Recorte rehecho**: si falta más del 1,5 % del producto o hay manchas, se añade una pasada de isnet con los blancos oscurecidos.
+   Si a u2net no le falta nada, se usa su contorno. Si no, se juntan las tres máscaras con las piezas que no son del color del fondo.
+   Una sombra nace del color del fondo y crece hacia el producto, y así se distingue de una carcasa blanca, que empieza con un
+   escalón. En este recorte los huecos (un anillo) quedan vacíos y se quitan las tiras finas de suelo casi blanco.
+3. **Foto original en tarjeta clara**: sale la foto entera sobre una tarjeta blanca de esquinas redondeadas si:
+   - la foto no tiene fondo liso;
+   - hay una zona grande que puede ser sombra o carcasa y no se puede saber;
+   - la máscara se ha llevado un bloque de fondo: más de la mitad de su contorno cae en pleno fondo liso;
+   - **el borde saldría a escalones**: más del 2 % del contorno casi no se distingue del fondo y ningún modelo lo ve en la foto
+     normal. Ahí el borde lo dibujan los bloques del JPEG. Es el caso del QNAP TS-233.
+
+Lo que cruza la foto de lado a lado cuando el producto no llega a los lados (el borde de un monitor bajo una webcam) es el soporte, no
+producto: si solo falta eso, el recorte normal se queda como está.
+
+Solo se decide qué píxeles se ven; nunca se pinta producto. El log dice cómo salió cada foto. Con las 74 fotos del publicador que tenían
+original en Amazon el 2026-12-22, que son las que sirvieron para ajustar los umbrales: 50 salen con el recorte normal, 21 rehechas y 3 en
+tarjeta (QNAP TS-233, Deco BE65 y proyector Thunrlge; ninguna salía bien antes). Cuatro siguen con defectos visibles: ver
+«Problemas conocidos».
+Validado después, sin reajustar nada, con otras 40 fotos de productos de la cola: 27 con el recorte normal, 8 rehechas y 5 en
+tarjeta. Ninguna pierde producto que hoy se vea; una sale algo peor (Fanttik E1 Max) y otra sigue sin su conector (RØDE Wireless Micro).
+
+### Si la IA o el quitafondos se caen
+
+El **quitafondos** se trata igual que la IA: si no responde, tarda demasiado, se queda sin memoria o devuelve algo que no es una máscara,
+la pasada se para, la carpeta sigue en la cola y llega un solo aviso («parado porque el quitafondos no funciona», con la carpeta, la foto y el
+motivo). Antes de
+montar cada artículo se le pide una máscara de prueba con cada modelo, así que normalmente se sabe sin haber gastado IA ni subido fotos. Lo
+mismo si falta `numpy` porque no se ha reconstruido la imagen. Código: `CutoutUnavailableError`. Un problema de una foto concreta (sin
+foto en Amazon, en blanco) sigue dejando solo ese artículo en borrador.
 
 «La IA no funciona» y «el producto no se confirma» son cosas distintas:
 
 - **Caída general** (modelo retirado, clave, cuota, OpenAI caído tras 2 reintentos, parámetros que el modelo no admite):
   la pasada se para, la carpeta **sigue en la cola** y no se crea ningún borrador. Llega **un** aviso al canal Admin con el
   motivo real (`gpt-5-nano: HTTP 404 model_not_found …`) y, si sigue caída, un recordatorio cada 24 h. La hora del último
-  aviso se guarda en `blog_drive_imports` (fila `aviso-ia-caida`, estado `error`; no es una carpeta: ni `status`, ni los
+  aviso, y si es de la IA o del quitafondos, se guarda en `blog_drive_imports` (fila `aviso-ia-caida`, estado `error`; no es una carpeta: ni `status`, ni los
   pendientes, ni `requeue` la tienen en cuenta), así que reiniciar el
   scheduler o lanzar `run-job` a la vez no lo repite; se borra cuando un artículo se monta bien. El job lo
   reintenta cada hora y sigue solo cuando la IA vuelve. Código: `infrastructure/openai_chat.py` y `AIUnavailableError`.
@@ -137,9 +173,29 @@ El permiso es `drive` completo, porque hay que leer las carpetas y moverlas entr
 ## Despliegue
 
 - `docker-compose.yml` añade `buenchollo-rembg` (imagen `danielgatis/rembg:2.0.88`, amd64, sin puerto publicado). La
-  primera petición descarga el modelo (~170 MB) al volumen `rembg-models`. Tarda unos 2 minutos en escuchar tras
-  arrancar y unos 25 s por foto en el NAS. La 2.0.89 devuelve 500 en cada petición (FastAPI 0.165.1 con
-  OpenTelemetry 1.46.0): antes de subir el tag, pruébalo con un contenedor temporal en la red del compose.
+  primera petición de cada modelo lo descarga (isnet y u2net, ~175 MB cada uno) al volumen `rembg-models`; `U2NET_HOME` es lo que hace que
+  vayan ahí. Para no hacerlo en la primera pasada: `docker exec buenchollo-rembg rembg d isnet-general-use u2net`.
+- **Un proceso por máscara** (`scripts/rembg_server.py`, montado en el contenedor): `rembg s` mantiene el modelo cargado y, aun con
+  `--max-sessions 1`, carga el nuevo antes de soltar el anterior. El servidor propio lanza un proceso por petición, de uno en uno, que
+  termina al acabar. En reposo no hay ningún modelo en memoria y arranca al momento.
+- **Desplegar y volver atrás**: recrea `buenchollo-rembg` y el scheduler a la vez (`up -d`, no `restart`), porque desde la PR #187 usan otra
+  dirección (`/mask` en vez de `/api/remove`). Al volver atrás es obligatorio: con el rembg nuevo, el código anterior toma cada
+  foto por fallida y deja hasta 3 borradores por hora.
+- **Memoria**: `mem_limit` y `memswap_limit` de 1000 MB. Si un proceso se pasa, muere solo él, el servidor responde un 500 y la pasada se
+  para con aviso. Medido en el NAS el 2026-12-22 a las 21:50, con ese tope y la secuencia isnet, u2net, isnet, isnet, u2net, isnet:
+
+  | | Memoria del proceso | Tiempo |
+  |---|---|---|
+  | isnet | 744-795 MB | 13-14 s (18 s la primera) |
+  | u2net | 507 MB | 7-8 s |
+  | En reposo | menos de 20 MB | |
+
+  El tope no se tocó y al NAS le quedaron siempre más de 1,2 GB disponibles. El servidor anterior ocupaba 1 GB de RAM y 1,2 GB de swap
+  (lo que se liberó al pararlo). No bajes el tope: con 700 MB isnet no cabe (probado en el PC).
+- **Tiempo por foto** en el NAS: unos 20 s con el recorte normal y 35 s con el rehecho, más el cálculo de `cutout.py`, sin medir allí
+  (en el PC, 0,9 s de mediana y hasta 5 s). La prueba inicial añade unos 20 s por artículo.
+- La 2.0.89 devuelve 500 en cada petición con `rembg s` (FastAPI 0.165.1 con OpenTelemetry 1.46.0), y `rembg_server.py` usa piezas internas
+  de la 2.0.88: antes de subir el tag, pruébalo con un contenedor temporal en la red del compose.
 - Migración `20261207120000` (tabla `blog_drive_imports`); se aplica sola al arrancar `buenchollo-api`.
 - Orden: rebuild de `buenchollo-api` y `buenchollo-scheduler`, `up -d buenchollo-rembg`, variables en el `.env`, y
   `BLOG_AUTOPUBLISH_ENABLED=true` al final.
@@ -156,6 +212,7 @@ Desde `buenchollo-api/`, con el `.env` cargado:
 | `… run-job` | Una pasada del job ahora |
 | `… requeue --drive-folder-id <id> [<id> …] --backup-dir backups/<nombre>` | Devuelve a la cola borradores **sin editar** (ver abajo). `--dry-run` solo dice qué haría |
 | `… restore --backup <copia>.json [<copia> …]` | Deshace un `requeue` a partir de sus copias |
+| `… recut --dir backups/<nombre> [--dry-run \| --undo]` | Rehace recortes malos de artículos publicados y programados (ver abajo) |
 | `… status` | Últimos registros de `blog_drive_imports` |
 
 ### Devolver borradores a la cola (`requeue` / `restore`)
@@ -174,7 +231,34 @@ Desde `buenchollo-api/`, con el `.env` cargado:
 - `restore` comprueba la copia y vuelve a crear las dos filas con sus ids y fechas. No pisa nada: si la carpeta ya se ha
   vuelto a importar, lo dice y no la toca.
 
+### Rehacer recortes ya publicados (`recut`)
+
+Solo toca las fotos que subió el publicador; las puestas a mano se dejan. Se ejecuta desde `buenchollo-scheduler` y **por tandas**: unos
+pocos artículos cada vez con `--slug`, cada tanda en su carpeta. Las 75 fotos seguidas serían más de media hora. Empieza después de cada
+pasada del publicador (minuto 40) y acaba antes de la siguiente, y nunca entre las 20:45 y las 21:15: el quitafondos atiende de uno en uno
+y la pasada esperaría su turno hasta agotar el plazo.
+
+1. `recut --dir backups/recut-<fecha> --dry-run [--slug <slug> …] [--include <ASIN> …]`: baja cada foto de Amazon, la recorta y deja
+   `original`, `actual.webp` y `nuevo.webp` de las que cambian, más `plan.json`. No escribe en la web. `--include` rehace también fotos
+   cuyo contorno está bien (para quitar manchas). El plan se guarda foto a foto: si se corta, repite el mismo comando y sigue por donde iba
+   (reintenta las que dieron error). Un plan ya aplicado no se puede ampliar: usa otra carpeta.
+2. **Mira las fotos** de la carpeta.
+3. `recut --dir backups/recut-<fecha> [--skip <ASIN> …]`: publica justo lo revisado. Cada artículo es una transacción, con copia de su
+   contenido en `copias/`; la foto nueva lleva otro nombre (las URL tienen un año de caché) y la anterior no se borra. La fecha de
+   actualización del artículo no cambia. Se puede repetir.
+4. `recut --dir backups/recut-<fecha> --undo`: vuelve a las fotos anteriores y respeta lo que se haya editado entre medias.
+
+Para los artículos del 2026-12-22: `--include B09BTTVJLX B0991GVBYK` (BenQ GS50 y Ecowitt, con manchas).
+
 ## Problemas conocidos
+
+- Recortes que mejoran o se mantienen, pero siguen con defectos: **Ecowitt WS2910** (casi no se ve una cazoleta del anemómetro y falta un
+  icono de nube en la pantalla; como hoy), **RingConn Gen 2** (el hueco del anillo sale gris, como hoy, y ahora con motas blancas: el recorte
+  normal no vacía los huecos), **RENPHO con pantalla grande** (falta un tramo fino del borde superior) y **Sainlogic SA9** (dientes y restos
+  blancos en el mástil).
+- La tarjeta por fondo sobrante solo salta si la máscara se lleva fondo por casi todo el contorno; un trozo pegado a un solo lado puede pasar.
+- En un recorte normal con el borde a medio borrar, hacer opaco el interior puede marcar una línea o una muesca (Fanttik E1 Max).
+- El recorte rehecho puede dejar algún diente pequeño en el borde, y un accesorio de la foto que antes faltaba hace el producto más pequeño. Un detalle por debajo del 1,5 % del producto (un cable fino) se puede perder sin aviso.
 
 - Los motivos de los H4 los escribe la IA cuando el Markdown no los trae («Nombre: motivo»).
 - Algunas fotos de Amazon son pequeñas (≈260 px); salen nítidas pero no grandes.

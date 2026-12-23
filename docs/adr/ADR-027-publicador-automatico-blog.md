@@ -36,12 +36,19 @@ Opción 3.
 - **Idempotencia**: tabla `blog_drive_imports` (una fila por carpeta, `drive_folder_id` único) y comprobación de slug.
 - **Fallos**: el post queda en borrador, el registro guarda lo que falta y se avisa al canal Admin con `AdminAlert`.
 - **IA caída** (2026-12-22): un fallo general de OpenAI lanza `AIUnavailableError`, para la pasada sin consumir la cola y manda un
-  solo aviso (persistido en `blog_drive_imports`); no se confunde con una duda sobre el artículo.
+  solo aviso (persistido en `blog_drive_imports`); no se confunde con una duda sobre el artículo. Con el **quitafondos caído** se hace
+  lo mismo (`CutoutUnavailableError`).
 - **Tipo del sustituto** (2026-12-22): lo deciden la única categoría dominante de Amazon y el título, no la IA; si hay empate o mezcla, no hay sustituto.
 - **IA**: `gpt-6-luna` (`gpt-5-nano` hasta que OpenAI lo apagó el 2026-12-11) para decidir y redactar, por coste. El modelo de redacción es configurable
   (`BLOG_AUTOPUBLISH_WRITER_MODEL`).
 - **rembg** en su propio contenedor, sin puerto ni secretos; modelo `isnet-general-use` (el de por defecto, BRIA,
-  es de uso no comercial).
+  es de uso no comercial). Un proceso por máscara que termina al acabar (`scripts/rembg_server.py`) y tope de 1000 MB: el servidor de
+  rembg llega a tener dos modelos en memoria al cambiar de uno a otro, y al NAS no le sobra.
+- **Recorte comprobado** (2026-12-22): lo que quita el modelo se contrasta con el color del fondo. Si falta producto, se rehace con isnet,
+  `u2net` y una pasada con los blancos oscurecidos; si no es fiable o el
+  borde saldría a escalones (producto que se confunde con el fondo), la foto original entera en una tarjeta clara. Descartado, medido con
+  74 fotos reales: `u2net` solo (acierta en cajas blancas y falla en otras), BiRefNet-lite (12 GB de pico en el PC, el NAS tiene 5,6 GB, y
+  también falla en cajas blancas) y quitar solo el color del fondo (deja sombras y huecos). Un servicio de pago no se consideró.
 
 ## Consecuencias
 
