@@ -1,10 +1,13 @@
 from datetime import datetime, timezone
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from app.modules.alerts.domain.models import Alert
 from app.modules.alerts.application.matching import matches_alert
 from app.modules.deals.domain.models import Deal
+
+# Clave de `pg_advisory_xact_lock` que serializa los avisos de alertas.
+_NOTICE_LOCK = 0x0BC7_A1E7
 
 
 class AlertRepository:
@@ -64,9 +67,13 @@ class AlertRepository:
         candidates = list(result.scalars().all())
         return [a for a in candidates if matches_alert(a, deal)]
 
-    async def lock_deal(self, deal_id: str) -> None:
-        """Turno para avisar de ese chollo, hasta el fin de la transacción."""
-        await self.db.execute(select(Deal.id).where(Deal.id == deal_id).with_for_update(key_share=True))
+    def savepoint(self):
+        return self.db.begin_nested()
+
+    async def lock_notices(self) -> None:
+        """Turno único para avisar, hasta el fin de la transacción: quien lo tiene ve lo que
+        han avisado los demás. Después de pedirlo no se deben tocar filas de otros chollos."""
+        await self.db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _NOTICE_LOCK})
 
     async def mark_triggered(self, alerts: list[Alert]) -> None:
         """Se salta las que otro proceso está marcando ahora: les pone la misma hora, y

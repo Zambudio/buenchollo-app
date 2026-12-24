@@ -1,3 +1,4 @@
+import type { DealCardData } from "@/features/deals/components/DealCard";
 import { apiClient } from "./client";
 
 export interface Notification {
@@ -15,6 +16,10 @@ export interface Notification {
 
 export const notificationsApi = {
   list: (): Promise<Notification[]> => apiClient.get<Notification[]>("/notifications"),
+
+  /** Los chollos de un aviso agrupado (los que siguen a la vista). */
+  groupedDeals: (id: string): Promise<DealCardData[]> =>
+    apiClient.get<DealCardData[]>(`/notifications/${id}/deals`),
 
   unreadCount: (): Promise<{ count: number }> =>
     apiClient.get<{ count: number }>("/notifications/unread-count"),

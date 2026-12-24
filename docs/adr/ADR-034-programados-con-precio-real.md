@@ -46,8 +46,10 @@ En Telegram la búsqueda de frases dudosas es amplia; en la web, más estrecha, 
 
 - El programador emite `DealPublished` cuando el chollo ya ha salido y está en la web. Lo escucha `alerts`, con el mismo cruce que lo publicado a mano.
 - No se emite al programar, en la comprobación previa, si el envío falla ni si el destino es el canal Admin.
+- **Como mucho 3 sueltos por persona y día** y el resto en uno agrupado, desde [ADR-035](ADR-035-avisos-de-alertas-agrupados.md).
 - **Una vez por persona y chollo**, también en lo publicado a mano: con dos alertas que coinciden llegaban dos avisos.
-- Para que dos procesos no avisen a la vez, el cruce bloquea la fila del chollo. No hace falta un índice único ni borrar avisos antiguos.
+- Para que dos procesos no avisen a la vez, el cruce pide un turno único (desde [ADR-035](ADR-035-avisos-de-alertas-agrupados.md); antes, la fila del
+  chollo). No hace falta un índice único ni borrar avisos antiguos.
 - El aviso va en la misma transacción que la publicación. Si falla, la publicación se queda y ese aviso se pierde: antes eso que repetir el envío.
 - Nada recorre lo ya publicado, así que el despliegue no manda avisos.
 
