@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/utils";
@@ -131,6 +131,27 @@ describe("AutopilotPanel", () => {
     );
     await userEvent.click(await screen.findByRole("button", { name: /lista inicial/i }));
     await waitFor(() => expect(mocks.setBrands).toHaveBeenLastCalledWith(null, expect.anything()));
+  });
+
+  it("un fallo del refresco avisa sin borrar las marcas a medio editar", async () => {
+    const { queryClient } = renderWithProviders(<AutopilotPanel />);
+    const box = await screen.findByRole("textbox", { name: "Marcas admitidas" });
+    await userEvent.type(box, "\nSony");
+    mocks.status.mockRejectedValue(new Error("x"));
+    await act(() => queryClient.refetchQueries());
+
+    expect(await screen.findByText(/no se ha podido actualizar/i)).toBeInTheDocument();
+    expect(screen.queryByText(/error al cargar/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Marcas admitidas" })).toHaveValue(
+      "LG*\nTrust\nSony",
+    );
+  });
+
+  it("enseña las horas en la zona de España", async () => {
+    // El entorno de pruebas puede estar en cualquier zona: a esa hora, en Madrid ya es día 24.
+    mocks.status.mockResolvedValue({ ...base, last_published_at: "2026-12-23T23:30:00Z" });
+    renderWithProviders(<AutopilotPanel />);
+    expect(await screen.findByText("24/12/26, 0:30")).toBeInTheDocument();
   });
 
   it("error de carga", async () => {

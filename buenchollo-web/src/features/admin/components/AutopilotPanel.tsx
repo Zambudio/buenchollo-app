@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage } from "@/lib/errors";
+import { formatDateTime, formatPrice } from "@/lib/format";
 import { autopilotApi, type AutopilotMode, type AutopilotStatus } from "@/services/api/autopilot";
 import { adminInputCls } from "../deal-form";
 
@@ -47,12 +48,7 @@ const FILTER_LABELS: Record<string, string> = {
   repetido: "Ya publicado o programado",
 };
 
-const price = (value: number) =>
-  value.toLocaleString("es-ES", { style: "currency", currency: "EUR" });
-const moment = (value: string | null) =>
-  value
-    ? new Date(value).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" })
-    : "nunca";
+const moment = (value: string | null) => (value ? formatDateTime(value) : "nunca");
 
 const sectionCls = "bg-surface-800 border border-surface-700 p-4 sm:p-5";
 const titleCls = "font-mono text-xs uppercase text-cyan-glow";
@@ -80,7 +76,7 @@ export function AutopilotPanel() {
     mode === "live" ? setConfirming(true) : save.mutate(mode);
 
   if (isLoading) return <Skeleton className="h-64 w-full" />;
-  if (isError || !data)
+  if (!data)
     return (
       <div className="text-center py-12 border border-red-500/30 bg-red-500/5 text-red-700 dark:text-red-400">
         Error al cargar la publicación automática.
@@ -90,6 +86,11 @@ export function AutopilotPanel() {
   return (
     <div className="space-y-6">
       <h2 className="font-mono text-sm uppercase text-cyan-glow">Publicación automática</h2>
+      {isError && (
+        <p role="status" className="text-sm text-alert-red">
+          No se ha podido actualizar: los datos pueden no estar al día.
+        </p>
+      )}
 
       <section className={sectionCls}>
         <div className="grid gap-2 sm:grid-cols-3" role="group" aria-label="Modo">
@@ -210,8 +211,8 @@ function Queue({ data }: { readonly data: AutopilotStatus }) {
                 {item.title}
               </a>
               <span className="whitespace-nowrap font-mono text-xs">
-                {price(item.price)}{" "}
-                <s className="text-muted-foreground">{price(item.previous_price)}</s> −
+                {formatPrice(item.price)}{" "}
+                <s className="text-muted-foreground">{formatPrice(item.previous_price)}</s> −
                 {item.discount_pct} %
               </span>
             </li>
@@ -230,7 +231,8 @@ function Filters({ data }: { readonly data: AutopilotStatus }) {
       <p className="mt-2 text-sm text-muted-foreground">
         En los últimos {data.filter_days} días ha visto {seen} productos y han pasado {passed}.
         Descuento admitido: del {data.min_discount} % ({data.min_discount_expensive} % desde{" "}
-        {data.expensive_from} €) al {data.max_discount} %; precio mínimo, {price(data.min_price)}.
+        {data.expensive_from} €) al {data.max_discount} %; precio mínimo,{" "}
+        {formatPrice(data.min_price)}.
         {data.similar_hours > 0 &&
           ` Como mucho uno de la misma marca y tipo de producto cada ${data.similar_hours} horas, contando los tuyos.`}
       </p>

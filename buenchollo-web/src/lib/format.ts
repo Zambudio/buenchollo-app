@@ -12,6 +12,15 @@ export function formatPrice(price: number | null | undefined): string {
   }).format(price);
 }
 
+/** Fecha y hora cortas, en la hora de España: «24/12/26, 0:30». */
+export function formatDateTime(date: string | Date): string {
+  return new Date(date).toLocaleString("es-ES", {
+    dateStyle: "short",
+    timeStyle: "short",
+    timeZone: TIME_ZONE,
+  });
+}
+
 export function formatRelativeTime(date: string | Date | null | undefined): string {
   if (!date) return "—";
   const d = typeof date === "string" ? new Date(date) : date;
