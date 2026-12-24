@@ -1,7 +1,30 @@
-import { createContext, useCallback, useContext, useEffect, useState, ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  ReactNode,
+} from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Session, User } from "@supabase/supabase-js";
 import { authApi, type MeResponse } from "@/services/api/auth";
+import { ApiError } from "@/services/api/client";
+
+// Red de seguridad: si Supabase no emite el evento inicial o la API no
+// responde, la web no se queda en «cargando». Mayor que el tope de 15 s de
+// las peticiones a la API.
+const MAX_LOADING_MS = 20_000;
+
+/** Supabase entrega un `user` nuevo en cada evento, y al renovar el token solo
+ *  cambian estas fechas: no cuentan como cambio de usuario. */
+function sameUser(a: User, b: User): boolean {
+  const comparable = (user: User) =>
+    JSON.stringify({ ...user, updated_at: undefined, last_sign_in_at: undefined });
+  return comparable(a) === comparable(b);
+}
 
 interface AuthContextValue {
   user: User | null;
@@ -16,53 +39,81 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const queryClient = useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [me, setMe] = useState<MeResponse | null>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
   const [loading, setLoading] = useState(true);
+  const isAdmin = me?.is_admin ?? false;
 
-  const loadMe = useCallback(async (sess: Session | null) => {
-    if (!sess?.user) {
-      setMe(null);
-      setIsAdmin(false);
-      return;
-    }
+  const currentUser = useRef<User | null>(null);
+  const loadingUserId = useRef<string | null>(null);
+  const welcomedUserId = useRef<string | null>(null);
+  const lastRequest = useRef(0);
+  const lastApplied = useRef(0);
+
+  const loadMe = useCallback(async (nextUser: User) => {
+    const request = ++lastRequest.current;
+    // Una respuesta tardía no pisa a otra más nueva ni a la de otra cuenta.
+    const isStale = () => request < lastApplied.current || currentUser.current?.id !== nextUser.id;
 
     try {
       const nextMe = await authApi.me();
-      setMe(nextMe);
-      setIsAdmin(nextMe.is_admin);
+      if (isStale()) return;
+      lastApplied.current = request;
+      setMe((prev) => (JSON.stringify(prev) === JSON.stringify(nextMe) ? prev : nextMe));
 
       // Disparar bienvenida oficial solo si no consta enviada y no es un usuario dummy de test
-      const userMeta = sess.user.user_metadata as Record<string, unknown> | undefined;
-      if (!userMeta?.welcome_email_sent_at && !sess.user.id.startsWith("00000000-")) {
+      const userMeta = nextUser.user_metadata as Record<string, unknown> | undefined;
+      if (
+        !userMeta?.welcome_email_sent_at &&
+        !nextUser.id.startsWith("00000000-") &&
+        welcomedUserId.current !== nextUser.id
+      ) {
         const displayName =
           nextMe.display_name?.trim() ||
           (userMeta?.full_name as string | undefined) ||
           (userMeta?.name as string | undefined) ||
           (userMeta?.display_name as string | undefined) ||
-          sess.user.email?.split("@")[0] ||
+          nextUser.email?.split("@")[0] ||
           "Chollero";
-        void authApi.sendWelcomeEmail(displayName).catch(() => {});
+        welcomedUserId.current = nextUser.id;
+        void authApi.sendWelcomeEmail(displayName).catch(() => {
+          welcomedUserId.current = null;
+        });
       }
-    } catch {
-      setMe(null);
-      setIsAdmin(false);
+    } catch (error) {
+      // Un corte puntual no retira los permisos ya cargados: solo lo hace la
+      // API al rechazar la sesión. Los de otra cuenta se vacían al cambiar.
+      if (error instanceof ApiError && [401, 403].includes(error.status) && !isStale()) {
+        lastApplied.current = request;
+        setMe(null);
+      }
     }
   }, []);
 
   const refreshMe = useCallback(async () => {
-    await loadMe(session);
-  }, [loadMe, session]);
+    if (currentUser.current) await loadMe(currentUser.current);
+  }, [loadMe]);
 
   useEffect(() => {
-    // 1) Listener primero
+    // Supabase emite siempre un evento inicial con la sesión guardada o la de
+    // la URL, así que no hace falta pedirla aparte con getSession().
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, sess) => {
+      const nextUser = sess?.user ?? null;
+      const previousId = currentUser.current?.id;
+      if (previousId !== nextUser?.id) {
+        // Las claves de la caché no llevan el usuario: sin esto, la siguiente
+        // cuenta vería los datos de la anterior.
+        if (previousId) queryClient.clear();
+        setMe(null);
+      }
+      currentUser.current = nextUser;
       setSession(sess);
-      setUser(sess?.user ?? null);
+      setUser((prev) => (prev && nextUser && sameUser(prev, nextUser) ? prev : nextUser));
+
       if (event === "PASSWORD_RECOVERY") {
         if (
           typeof window !== "undefined" &&
@@ -71,21 +122,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           window.location.href = "/restablecer-password";
         }
       }
-      // diferimos para evitar carreras con el cliente HTTP
+
+      if (!nextUser) {
+        loadingUserId.current = null;
+        setLoading(false);
+        return;
+      }
+      // Al arrancar llegan varios eventos seguidos de la misma cuenta.
+      if (loadingUserId.current === nextUser.id) return;
+      loadingUserId.current = nextUser.id;
+      // Diferido: el cliente HTTP pide la sesión a Supabase, que sigue
+      // bloqueada mientras se ejecuta este callback.
       setTimeout(() => {
-        void loadMe(sess);
+        void loadMe(nextUser).finally(() => {
+          if (loadingUserId.current !== nextUser.id) return;
+          loadingUserId.current = null;
+          setLoading(false);
+        });
       }, 0);
     });
+    const timeout = setTimeout(() => setLoading(false), MAX_LOADING_MS);
 
-    // 2) Sesión existente
-    supabase.auth.getSession().then(({ data: { session: sess } }) => {
-      setSession(sess);
-      setUser(sess?.user ?? null);
-      void loadMe(sess).finally(() => setLoading(false));
-    });
-
-    return () => subscription.unsubscribe();
-  }, [loadMe]);
+    return () => {
+      clearTimeout(timeout);
+      subscription.unsubscribe();
+    };
+  }, [loadMe, queryClient]);
 
   const signOut = async () => {
     await supabase.auth.signOut();
