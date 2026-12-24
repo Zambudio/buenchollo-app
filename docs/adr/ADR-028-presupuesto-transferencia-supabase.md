@@ -39,9 +39,11 @@ Opción 3:
 - **Colas de redes** (Instagram, Facebook, WhatsApp) cada 5 min en vez de cada 1-2, desfasadas 2-4 min de las
   programaciones, que son las que las llenan. Un test impide registrar un job con pasos de menos de 5 min.
 - **Imágenes**: WebP y caché de un año en todo lo que se sube (el navegador las reduce antes; `compress-image.ts`) y en
-  las fotos de producto del publicador del blog. Lo ya subido se convirtió con `scripts/optimize_storage_images.py`,
-  que reescribe cada objeto en su misma ruta: ninguna URL cambia. `deal-images` sigue en JPEG porque Telegram e
+  las fotos de producto del publicador del blog. Lo ya subido se convirtió con un script de un solo uso (ya borrado; está en el
+  historial de Git), que reescribe cada objeto en su misma ruta: ninguna URL cambia. `deal-images` sigue en JPEG porque Telegram e
   Instagram usan esas fotos.
+- **«Buscar en otras tiendas»** (2026-12-24): los resultados de los catálogos se guardan 15 min en memoria
+  ([ADR-032](ADR-032-buscar-en-otras-tiendas.md)). Falta medir el gasto real antes del 12 de enero de 2027.
 - **Chollorreria**: su ADR-012.
 
 ## Reglas para lo nuevo

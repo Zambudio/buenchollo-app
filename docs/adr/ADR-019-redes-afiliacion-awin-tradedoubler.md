@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptado · 2026-11-08. En producción desde PR #78; pendiente de validación en vivo hasta que alguna tienda apruebe la solicitud (ver `docs/guides/AFFILIATE-ACTIVATION-RUNBOOK.md`).
+Aceptado · 2026-11-08. En producción desde la PR #78. Awin, validado en vivo con Coolmod el 2026-11-21; Tradedoubler, pendiente de que una tienda apruebe la solicitud (ver `docs/guides/AFFILIATE-ACTIVATION-RUNBOOK.md`).
 
 ## Contexto
 

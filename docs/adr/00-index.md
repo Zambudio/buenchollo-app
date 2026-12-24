@@ -1,7 +1,7 @@
 # 📋 Architecture Decision Records (ADRs)
 
-> **TL;DR** · Diecinueve decisiones arquitectónicas firmadas, datadas y
-> justificadas con contexto + alternativas evaluadas + consecuencias.
+> **TL;DR** · Las decisiones de arquitectura del proyecto, con fecha,
+> contexto, alternativas y consecuencias. Esta es la única lista de ADR.
 > Si quieres entender **por qué** se tomó una decisión técnica del
 > proyecto, está aquí.
 
@@ -88,7 +88,7 @@
 </tr>
 <tr>
   <td><a href="ADR-013-motor-ia-unificado-omniroute-modelos-gratuitos.md">013</a></td>
-  <td>🤖 Motor de IA unificado con OmniRoute, fallback de modelos gratuitos y base para Chatbot</td>
+  <td>🤖 Motor de IA unificado con OmniRoute, fallback de modelos gratuitos y OpenAI como último recurso</td>
   <td>✅ Aceptado</td>
   <td>2026-08-12</td>
 </tr>
@@ -125,7 +125,7 @@
 <tr>
   <td><a href="ADR-019-redes-afiliacion-awin-tradedoubler.md">019</a></td>
   <td>🔗 Redes de afiliación (Awin y Tradedoubler) en el editor de chollos</td>
-  <td>✅ Aceptado · pendiente de validación en vivo</td>
+  <td>✅ Aceptado · Awin validado con Coolmod; falta Tradedoubler</td>
   <td>2026-11-08</td>
 </tr>
 <tr>
@@ -173,7 +173,7 @@
 <tr>
   <td><a href="ADR-027-publicador-automatico-blog.md">027</a></td>
   <td>📝 Publicador automático del blog desde Google Drive</td>
-  <td>📝 Propuesta</td>
+  <td>✅ Aceptado</td>
   <td>2026-12-07</td>
 </tr>
 <tr>
@@ -202,7 +202,7 @@
 </tr>
 <tr>
   <td><a href="ADR-032-buscar-en-otras-tiendas.md">032</a></td>
-  <td>🛒 Buscar en otras tiendas (Amazon y Coolmod)</td>
+  <td>🛒 Buscar en otras tiendas (Amazon y tiendas de Awin)</td>
   <td>✅ Aceptado</td>
   <td>2026-12-23</td>
 </tr>
@@ -218,7 +218,7 @@
 
 | Bloque | ADRs |
 |---|---|
-| 📐 **Arquitectura de Software** | [001](ADR-001-monolito-modular-fastapi.md) · [002](ADR-002-migracion-baas-a-api-gateway.md) · [004](ADR-004-persistencia-sqlalchemy-pgbouncer.md) · [007](ADR-007-di-fastapi-depends.md) · [011](ADR-011-blog-tiptap-editor.md) · [012](ADR-012-motor-tareas-programadas.md) · [013](ADR-013-motor-ia-unificado-omniroute-modelos-gratuitos.md) · [014](ADR-014-analitica-first-party-atribucion-sesiones.md) · [016](ADR-016-propuestas-comunidad-y-afiliados.md) · [017](ADR-017-catalogo-permanente.md) · [018](ADR-018-tops-comunitarios-productos.md) · [019](ADR-019-redes-afiliacion-awin-tradedoubler.md) · [020](ADR-020-historico-de-precios.md) · [021](ADR-021-tarjeta-oferta-telegram.md) · [022](ADR-022-publicacion-instagram.md) · [023](ADR-023-bus-de-eventos-entre-modulos.md) · [025](ADR-025-publicacion-pagina-facebook.md) · [026](ADR-026-categorias-pasillos.md) · [027](ADR-027-publicador-automatico-blog.md) · [028](ADR-028-presupuesto-transferencia-supabase.md) · [030](ADR-030-buscador-tolerante.md) · [032](ADR-032-buscar-en-otras-tiendas.md) |
+| 📐 **Arquitectura de Software** | [001](ADR-001-monolito-modular-fastapi.md) · [002](ADR-002-migracion-baas-a-api-gateway.md) · [004](ADR-004-persistencia-sqlalchemy-pgbouncer.md) · [007](ADR-007-di-fastapi-depends.md) · [011](ADR-011-blog-tiptap-editor.md) · [012](ADR-012-motor-tareas-programadas.md) · [013](ADR-013-motor-ia-unificado-omniroute-modelos-gratuitos.md) · [014](ADR-014-analitica-first-party-atribucion-sesiones.md) · [016](ADR-016-propuestas-comunidad-y-afiliados.md) · [017](ADR-017-catalogo-permanente.md) · [018](ADR-018-tops-comunitarios-productos.md) · [019](ADR-019-redes-afiliacion-awin-tradedoubler.md) · [020](ADR-020-historico-de-precios.md) · [021](ADR-021-tarjeta-oferta-telegram.md) · [022](ADR-022-publicacion-instagram.md) · [023](ADR-023-bus-de-eventos-entre-modulos.md) · [024](ADR-024-publicacion-canal-whatsapp.md) · [025](ADR-025-publicacion-pagina-facebook.md) · [026](ADR-026-categorias-pasillos.md) · [027](ADR-027-publicador-automatico-blog.md) · [028](ADR-028-presupuesto-transferencia-supabase.md) · [029](ADR-029-publicacion-automatica-chollos.md) · [030](ADR-030-buscador-tolerante.md) · [032](ADR-032-buscar-en-otras-tiendas.md) |
 | 🧪 **Calidad del Software** | [008](ADR-008-estrategia-calidad-testing.md) |
 | 🛡️ **Seguridad** | [003](ADR-003-autenticacion-supabase-jwt.md) · [005](ADR-005-validacion-doble-frontera.md) · [006](ADR-006-rls-service-role.md) · [010](ADR-010-validacion-jwt-local.md) · [015](ADR-015-ingesta-imagenes-backend.md) · [016](ADR-016-propuestas-comunidad-y-afiliados.md) · [031](ADR-031-mensajero-telegram.md) |
 | 🤖 **Desarrollo con IA** | [009](ADR-009-uso-de-ia-en-desarrollo.md) · [013](ADR-013-motor-ia-unificado-omniroute-modelos-gratuitos.md) |

@@ -2,7 +2,7 @@
 
 ## Estado
 
-Aceptado · 2026-11-20 · en `develop`. Sustituye el punto 6 de [ADR-017](ADR-017-catalogo-permanente.md) («Amazon: ningún histórico»).
+Aceptado · 2026-11-20 · en producción. Sustituye el punto 6 de [ADR-017](ADR-017-catalogo-permanente.md) («Amazon: ningún histórico»).
 
 ## Contexto
 

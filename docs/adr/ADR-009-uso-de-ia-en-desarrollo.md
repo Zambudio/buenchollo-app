@@ -91,8 +91,8 @@ ejecuta:
 Tres líneas defensivas:
 
 - **Línea 1 — Tests automatizados**: `npm run quality`
-  (lint + typecheck + 72 Vitest) y `pytest -m "not integration"`
-  (78 unit) en local antes del commit; 4 jobs de CI tras el push.
+  (lint + typecheck + Vitest) y `pytest -m "not integration"` en
+  local antes del commit; la CI tras el push.
 - **Línea 2 — Revisión humana**: Pedro lee cada commit antes de
   pushear, verifica que entiende lo que hace y rechaza
   sobreingeniería.

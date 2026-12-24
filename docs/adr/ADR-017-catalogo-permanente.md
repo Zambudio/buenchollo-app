@@ -52,7 +52,8 @@ permanente y multitienda, con la sección de chollos y Telegram como capa rápid
 5. **Única eliminación automática:** un listing con disponibilidad confirmada como
    `unavailable`/`not_found` durante `purge_after_days` (30). Si al producto le quedan otras
    tiendas solo se quita esa; si no, se eliminan producto y deals. Un fallo de Amazon nunca
-   cuenta como «no disponible».
+   cuenta como «no disponible». *Aclarado el 2026-12-24:* el plazo empieza de nuevo cuando el chollo vuelve a
+   ofrecerse. Antes contaba desde la vez anterior que se agotó y una ficha recién republicada se podía borrar.
 6. **Amazon:** solo se guarda el precio vigente, sobrescrito en cada revisión; ningún
    histórico. *Sustituido el 2026-11-20 por [ADR-020](ADR-020-historico-de-precios.md):
    ahora hay histórico propio en `price_history`.* La ficha solo presenta un precio como actual si tiene ≤ 24 h. Peticiones
