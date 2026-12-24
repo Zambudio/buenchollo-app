@@ -2,7 +2,7 @@
 
 > **TL;DR** · `git pull` → tocar código (con IA si conviene) →
 > `npm run quality` → `git commit` (Husky ejecuta lint+tsc) →
-> `git push` (Husky ejecuta vitest) → CI valida 5 jobs →
+> `git push` (Husky ejecuta vitest) → CI en verde →
 > merge cuando todo verde.
 
 ---
@@ -31,14 +31,16 @@
                           └── (aborta si falla)
         │
         ▼
-6. ⚙️  CI verifica       ┌── backend (pytest)
+6. ⚙️  CI verifica       ┌── backend (ruff + pytest)
                           ├── backend-integration (PostgreSQL 16)
+                          ├── backend-image (imagen Docker de la API)
+                          ├── whatsapp-gateway (tests + imagen)
                           ├── frontend (typecheck + lint + Vitest cov)
-                          ├── e2e (Playwright)
+                          ├── e2e (Playwright, también sobre la compilación)
                           └── security-audit (pip-audit + npm audit + gitleaks)
         │
         ▼
-7. ✅  Mergear cuando los 5 jobs estén verdes
+7. ✅  Mergear cuando todos los jobs estén verdes
 ```
 
 ---
@@ -62,7 +64,7 @@ npm run typecheck
 
 ```sh
 cd buenchollo-web
-npm run test:run    # 72 tests Vitest unit + integration
+npm run test:run    # Vitest
 ```
 
 > 🚨 Si falla, el push se aborta.
@@ -114,32 +116,33 @@ Estilo **Conventional Commits**:
 
 ## 🌿 Ramas
 
-Desde que la web es **pública** (`tudominio.com`, frontend en Cloudflare
-Workers), `main` siempre está desplegado. Para no romper producción, el
-desarrollo pasa por feature branches con preview:
+`main` es producción (`buenchollotech.com`) y `develop`, integración y pruebas:
 
 ```
-main  ← rama estable. Cada push despliega a tudominio.com (Cloudflare Workers).
-       │
-feat/lo-que-sea
-       │  push  →  Workers Builds construye una VERSIÓN PREVIEW automática:
-       │           https://<hash>-buenchollotech.<cuenta>.workers.dev
-       │           (web pública aislada, NO toca producción)
-       ▼
-   PR feat/… → main  →  revisar  →  merge  →  deploy a producción
+develop  ← trabajo diario, directo o desde una rama corta (feat/…, fix/…)
+   │  push  →  CI  +  preview de Workers Builds (*.workers.dev, no toca producción)
+   ▼
+validar la preview
+   │
+   ▼
+PR develop → main  →  CI en verde  →  merge  →  la web se despliega sola
 ```
+
+Los cambios de dependencias o de framework se prueban siempre en `develop`, con la
+CI en verde, antes de llegar a `main`.
 
 ### 🧪 Dónde se prueba cada cosa
 
 | Entorno | URL | Para qué |
 |---|---|---|
 | 🖥️ Local | `localhost:8080` + API `localhost:8000` | Día a día, hot reload, no toca prod |
-| 🔍 Preview | `*.workers.dev` (por rama) | Validar una rama como web pública real |
-| 🌐 Producción | `tudominio.com` | Solo tras merge a `main` |
+| 🔍 Preview | `*.workers.dev` (push a `develop`) | Validar la web antes de producción |
+| 🌐 Producción | `buenchollotech.com` | Solo tras merge a `main` |
 
 > 🔴 **Regla de oro con web pública**: nunca commits directos a `main`.
-> Siempre rama → preview → PR → merge. El backend del NAS se actualiza
-> aparte (`git pull` + `docker-compose up -d`) y solo si la rama tocó la API.
+> Siempre `develop` → preview → PR → merge a `main`. El backend del NAS se actualiza
+> aparte, y solo si el cambio toca la API: el NAS no tiene git, así que se
+> sigue [`08-deployment.md`](08-deployment.md).
 
 ---
 
@@ -221,20 +224,21 @@ Manual rápido para tirar de un sprint:
 ```bash
 # 🐍 Backend
 cd buenchollo-api
-pytest -q -m "not integration"   # 87 tests, ~1s
-pip-audit -r requirements.txt    # 0 CVEs
+ruff check app scripts alembic
+pytest -q -m "not integration"
+pip-audit -r requirements.txt
 
 # ⚛️ Frontend
 cd ../buenchollo-web
-npm run quality                  # lint + typecheck + 72 vitest
-npm run test:e2e                 # 8 playwright (levanta dev server)
-npm audit --omit=dev --audit-level=high   # 0 high+
+npm run quality                  # lint + typecheck + Vitest
+npm run test:e2e                 # Playwright (levanta dev server)
+npm run audit:prod               # npm audit con las excepciones aceptadas
 
 # 📚 Documentos
 # Verificar enlaces relativos en docs/ funcionan
 ```
 
-> ✅ Si los 5 están en verde y el `git log --oneline -5` tiene mensajes
+> ✅ Si todo está en verde y el `git log --oneline -5` tiene mensajes
 > limpios → **push y verificar CI**.
 
 ---

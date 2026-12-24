@@ -23,7 +23,8 @@ Navegador ── HTTPS ──> Cloudflare Worker (frontend SSR)
 ```
 
 Contenedores del stack: `buenchollo-api`, `buenchollo-scheduler`, `cloudflared`, `buenchollo-rembg` (quitafondos
-del publicador del blog), `buenchollo-whatsapp` y `db-backup`. El NAS no
+del publicador del blog), `buenchollo-whatsapp` y `buenchollo-db-backup`. Aparte, con su propio compose, va
+`buenchollo-mensajero`, que publica el canal principal de Telegram ([`MENSAJERO-SERVICIO.md`](../guides/MENSAJERO-SERVICIO.md)). El NAS no
 sirve el frontend ni abre puertos en el router.
 
 ---
@@ -35,7 +36,9 @@ sirve el frontend ni abre puertos en el router.
 - Imagen base `python:3.11-slim`, dependencias de `requirements.txt` (sin las de desarrollo), usuario no root y `HEALTHCHECK` sobre `/health`.
 - `docker-compose.yml` monta el código (`.:/app`) y arranca la API con
   `alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000`: cada reinicio aplica las migraciones pendientes sin SSH adicional.
-- `buenchollo-scheduler` usa el mismo código y `.env` con `python -m app.run_scheduler`. La API lleva `SCHEDULER_ENABLED=false` para que los jobs (revisión de precios, publicaciones programadas, resumen de alertas) no se dupliquen entre sus dos workers.
+- `buenchollo-scheduler` usa el mismo código y `.env` con `python -m app.run_scheduler`. La API lleva `SCHEDULER_ENABLED=false` para que los jobs (revisión de precios, publicaciones programadas, resumen de alertas) no se dupliquen entre sus dos workers. Los trabajos se montan en `app/scheduler.py`.
+- **Trabajos que empiezan tarde**: tienen 5 min de margen (una hora el resumen del domingo). Viven en memoria: lo que toque con el contenedor parado no se recupera (TD-72). Las programaciones y las colas de redes sí siguen, porque están en la base de datos.
+- **Parar el scheduler** puede tardar hasta 2 min (`stop_grace_period: 120s`): espera a los trabajos en curso para no dejar un envío a medias. Se aplica al recrear el contenedor (`up -d`), no con `restart`.
 - El contexto de build excluye `.env`, entornos virtuales y cachés.
 - **Logs**: todos los servicios usan `logging: driver json-file` con rotación (3 × 10 MB, ancla `x-logging` del compose), no el driver «db» por defecto de Synology Container Manager. El 2026-12-10 ese driver dejó de leer la salida, el scheduler se quedó colgado escribiendo un log y no salió ninguna publicación programada durante horas. Se leen con `docker logs <contenedor>`; el visor de Container Manager ya no los muestra. Además, la aplicación escribe los logs desde una cola acotada en un hilo aparte (`app/core/logging.py`), también los de `uvicorn` y `uvicorn.access`: si la salida se bloquea se pierden líneas, pero no se para nada. Las INFO/DEBUG se descartan primero (el 10 % de la cola queda reservado a WARNING o más grave) y, cuando vuelve a haber hueco, sale un `warning` «N líneas de log descartadas» (como mucho uno por minuto). `apscheduler` va en `WARNING`. El scheduler inicializa Sentry como la API (si `SENTRY_DSN` está puesto), así que sus errores llegan aunque la salida de logs esté bloqueada.
 - **Aviso de programaciones atrasadas**: la API (no el scheduler, que es lo que se vigila) revisa cada 5 min las programaciones en «programado» con más de 15 min de retraso y avisa una vez por programación a un chat **privado** de Telegram (`TELEGRAM_OPS_CHAT_ID`), nunca al grupo de administración. Con la variable vacía, o si no es un id positivo o coincide con `TELEGRAM_MAIN_CHANNEL_ID`/`TELEGRAM_ADMIN_CHANNEL_ID`, no se envía nada: el aviso queda como `warning` en el log de la API, que además avisa del motivo al arrancar. Si llega ese aviso, revisa `buenchollo-scheduler` ([`09-troubleshooting.md`](09-troubleshooting.md#-el-scheduler-no-publica-las-programaciones)).
@@ -53,7 +56,7 @@ El `.env` del NAS es independiente del local y nunca se versiona (lista completa
 | `APP_ENV` | `production` (con `local` la API acepta CORS desde `localhost` y no envía HSTS) |
 | `LOG_LEVEL` | `INFO` |
 | `CORS_ORIGINS` | `https://buenchollotech.com,https://www.buenchollotech.com` |
-| `SENTRY_DSN` / `SENTRY_ENVIRONMENT` | DSN real / `production` |
+| `SENTRY_DSN` / `SENTRY_ENVIRONMENT` | DSN del proyecto (vacío = Sentry desactivado) / `production` |
 | `AMAZON_AFFILIATE_TAG` | Con valor. Solo un valor explícitamente vacío aborta el arranque en producción |
 | `TELEGRAM_ENABLED` | `true` (en local y en las pruebas es `false`) |
 | `TELEGRAM_OPS_CHAT_ID` | Chat privado del dueño con el bot, para avisos de operación (ver abajo). Vacío → solo log |
@@ -109,8 +112,10 @@ El NAS ve el share de red en tiempo real y los contenedores montan esa carpeta, 
    `pg_dump -Fc` con cliente PostgreSQL 17 y comprobación con `pg_restore -l`. Guarda el volcado en `<RUTA_BACKUPS>` y verifica que existe. El `.env` guarda `DATABASE_URL` entre comillas y `--env-file` las conserva: quítalas antes de validar el esquema de la URL. Ejecuta los scripts remotos desde Bash con heredoc; canalizarlos desde PowerShell añade BOM y CRLF.
 3. **Actualizar el share a `main`**: para el entorno local si está arrancado sobre el share y haz `git pull --ff-only` en `main`.
 4. **Aplicar el cambio** por SSH ([`NAS-SSH.md`](../guides/NAS-SSH.md) §1.1):
+   - Antes de reiniciar el scheduler, mira en `/admin/automatico` y en el calendario que no haya una publicación a punto de salir: la publicación automática saca una cada 15-60 min.
    - Sin dependencias nuevas: `docker restart buenchollo-api buenchollo-scheduler`. Si ha cambiado el `.env`, no basta: hay que recrearlos con `--force-recreate`.
    - Con cambios en `requirements.txt` o `Dockerfile`: `docker-compose build && docker-compose up -d`. Un reinicio simple no basta: la imagen antigua no tendría las dependencias nuevas y la API no arrancaría.
+   - Con cambios en `whatsapp-gateway/`: `docker-compose -p buenchollo-api build buenchollo-whatsapp` y `docker-compose -p buenchollo-api up -d buenchollo-whatsapp`; la sesión vinculada se conserva ([`WHATSAPP.md`](../guides/WHATSAPP.md#cortes-cada-50-minutos)).
    - `buenchollo-rembg`: tras recrearlo, descarga los dos modelos antes de la siguiente pasada del publicador con
      `docker exec buenchollo-rembg rembg d isnet-general-use u2net` ([`BLOG-AUTOPUBLICADOR.md`](../guides/BLOG-AUTOPUBLICADOR.md#despliegue)).
    - Con cambios en `docker-compose.yml` (p. ej. el driver de logs): `docker-compose -p buenchollo-api up -d` recrea solo los servicios cuya configuración cambió. Un `docker restart` no aplica cambios del compose. Para comprobar el driver: `docker inspect -f '{{.HostConfig.LogConfig.Type}}' buenchollo-scheduler` → `json-file`.
@@ -149,7 +154,7 @@ El guion manual completo antes de un release es [`SMOKE-TEST.md`](../guides/SMOK
 - **API sin migraciones nuevas**: volver el share al commit anterior de `main` (`git checkout <commit>` desde la máquina de trabajo, no en el NAS) y `docker restart buenchollo-api buenchollo-scheduler`; si cambiaron dependencias, `docker-compose build && docker-compose up -d`. **Si se vuelve a antes de la PR #187, recrea también
   `buenchollo-rembg` con el compose anterior**, a la vez que el scheduler o antes: un `restart` no basta. El scheduler antiguo no se
   entiende con el servidor nuevo del quitafondos y dejaría hasta 3 borradores por hora. Después, corregir en `develop` y volver a `main` con el arreglo.
-- **API con migraciones nuevas**: el arranque ejecuta `alembic upgrade head`, así que el código desplegado debe seguir conteniendo los ficheros de las revisiones aplicadas. Antes de volver al commit anterior, ejecuta `alembic downgrade <revisión anterior>` con el código nuevo todavía en el share. Revisa el `downgrade()` de cada migración: varias eliminan tablas con datos (propuestas, publicaciones de Telegram, votos de producto, catálogo) y esos datos se pierden; el `pg_dump` previo es la red de seguridad. Alternativa sin downgrade: revertir solo el código de la funcionalidad y conservar los ficheros de migración.
+- **API con migraciones nuevas**: el arranque ejecuta `alembic upgrade head`, así que el código desplegado debe seguir conteniendo los ficheros de las revisiones aplicadas. Antes de volver al commit anterior, ejecuta `alembic downgrade <revisión anterior>` con el código nuevo todavía en el share, y solo si esa migración es la última: un `downgrade` deshace también **todas las posteriores**, aunque sean de otra funcionalidad. Revisa el `downgrade()` de cada migración: varias eliminan tablas con datos (propuestas, publicaciones de Telegram, votos de producto, catálogo) y esos datos se pierden; el `pg_dump` previo es la red de seguridad. Lo preferible es no hacer downgrade: revertir solo el código de la funcionalidad y conservar los ficheros de migración.
 
 ---
 

@@ -29,20 +29,3 @@ no lo pide.
 `FeaturedCarousel.tsx`, sobre `components/ui/carousel.tsx` (Embla, ya en el proyecto). Pasa solo cada 7 s; se detiene con el ratón encima,
 con el foco del teclado, al arrastrar, con su botón de pausa y con «reducir movimiento». Los artículos ocultos van con `inert`. Solo la
 primera portada está en el HTML, con prioridad; la siguiente se pide al acabar de cargar la página, y el resto según avanza o al usarlo.
-
-## Limpieza de los destacados antiguos (una vez)
-
-Hecha el 2026-12-23; resultado en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md).
-
-`scripts/blog_featured.py` deja marcados solo WiFi Mesh 7, destructoras de papel y altavoces Bluetooth, y desmarca los demás, también
-borradores y programados. No cambia `updated_at`. Ejecutarlo **después** de desplegar la API y reiniciar el scheduler: con el código
-anterior, el publicador seguiría marcando artículos nuevos.
-
-```bash
-D="sudo -n /volume1/@appstore/ContainerManager/usr/bin/docker exec buenchollo-api python scripts/blog_featured.py"
-$D                                                          # simulación: solo lee
-$D --apply --backup backups/blog-destacados-<fecha>.json    # guarda la copia y aplica
-$D --undo --backup backups/blog-destacados-<fecha>.json     # deshacer
-```
-
-La copia nunca se sobrescribe. Si falta uno de los tres artículos, no cambia nada. Deshacer respeta lo que se haya cambiado a mano después.

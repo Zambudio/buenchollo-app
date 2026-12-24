@@ -23,11 +23,11 @@ todos los correos capturados en local.
 | API | **Local** (`uvicorn` en `:8000`, recarga al editar `app/`) | Mismo código que la rama activa. |
 | Web | **Local** (Vite dev en `:8080`) | Llama a la API local. |
 | Correo | **Local** (capturador en `:1025` SMTP / `:8025` web) | Nada sale a Internet. |
-| Scheduler | **Apagado** | Su limpieza usa la API REST de Supabase = **producción**. Nunca encenderlo en local. |
+| Scheduler | **Apagado** | Dos de sus trabajos (caducar chollos y activar los programados) usan la API REST de Supabase, o sea que cambiarían chollos en **producción** (TD-37). Nunca encenderlo en local. |
 | Telegram | **Apagado** (tokens vacíos) | Aprobar con "publicar en Telegram" no publica nada. |
 | Login (Supabase Auth) | ⚠️ **Real** | Mismas cuentas que en producción. |
 | Imágenes (Supabase Storage) | ⚠️ **Real** | Las que subas van al bucket real `deal-images`. |
-| Amazon Creators API | ⚠️ **Real** (solo lecturas) | El autorrelleno de Amazon funciona de verdad. |
+| Amazon Creators API | ⚠️ **Real** (solo lecturas) | El autorrelleno de Amazon funciona de verdad. «Buscar en otras tiendas» también: gasta la misma cuota de la cuenta, y su turno entre llamadas se guarda en la base local, así que no se coordina con producción. Úsalo con moderación. |
 
 **Cuidado con lo real**
 
@@ -208,8 +208,8 @@ no se modifica.
   & "$env:LOCALAPPDATA\BuenCholloLocal\api-venv\Scripts\python.exe" -m pytest -m integration
   ```
   Recréala antes de cada pasada: los tests dejan datos. La variable exportada manda sobre
-  `buenchollo-api/.env` (`conftest.py` con `override=False` desde 2026-11-06; antes, con un
-  `.env` real presente, estos tests acababan contra la base de **producción**).
+  `buenchollo-api/.env`. Si `DATABASE_URL` no apunta a `localhost`, los tests de integración se
+  saltan solos (`conftest.py`), así que no pueden tocar producción.
 - **Revisión diaria de precios (catálogo permanente, ADR-017).** Con el scheduler apagado,
   se lanza a mano desde *Admin → Tareas programadas → Ejecutar ahora*: consulta Amazon de
   verdad (~1 s por cada 10 productos) y escribe solo en la base local. Telegram está

@@ -143,6 +143,8 @@ nas "$D exec buenchollo-api python scripts/manuals_to_main.py --undo /tmp/manual
    sesión, y `docker volume rm buenchollo-mensajero-sesion`.
 3. **Volver a la API anterior**. Antes de cambiar el código hay que deshacer la migración; si no, la API antigua no arranca porque no la conoce:
    `docker exec buenchollo-api alembic downgrade 20261223150000`.
+   Solo mientras `20261223180000` sea la última migración (`alembic heads`): si hay otras posteriores, se desharían también. En ese caso,
+   conserva los ficheros de `alembic/versions` y quita solo el código.
 
 ## Si se cierra la sesión
 

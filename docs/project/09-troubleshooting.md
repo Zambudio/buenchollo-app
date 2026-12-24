@@ -140,7 +140,7 @@ Síntoma: las programaciones siguen en «programado» pasada su hora, sin error,
 
 ### 🔄 Puerto 8080 ocupado → salta a 8081
 
-> ✅ Comportamiento normal de vinxi/Vite. El frontend funciona igual.
+> ✅ Comportamiento normal de Vite. El frontend funciona igual.
 > Si los E2E fallan por URL fija, ajustar `playwright.config.ts →
 > webServer.url`.
 
@@ -149,7 +149,7 @@ Síntoma: las programaciones siguen en «programado» pasada su hora, sin error,
 Borrar caches:
 
 ```bash
-rm -rf node_modules dist .vinxi .output .tanstack
+rm -rf node_modules dist .tanstack .wrangler
 npm install
 npm run dev
 ```
@@ -205,8 +205,8 @@ CORS_ORIGINS=https://buenchollotech.com,https://www.buenchollotech.com
 ```
 
 > ⚠️ Reiniciar el backend tras editar `.env`. Recuerda que **nunca**
-> debe quedarse `*` en producción (el backend loguea WARNING si lo
-> detecta con `APP_ENV=production`).
+> debe quedarse `*` en producción: con `APP_ENV=production` la API no
+> arranca y el log lo dice.
 
 ---
 
@@ -214,7 +214,7 @@ CORS_ORIGINS=https://buenchollotech.com,https://www.buenchollotech.com
 
 ### ⏱️ "Autocompletar desde Amazon" falla con `signal timed out`
 
-> 💡 `/products/preview-from-url` encadena Amazon PA-API + Supabase + 2
+> 💡 `/products/preview-from-url` encadena la Creators API de Amazon + Supabase + 2
 > llamadas a OmniRoute (copywriting y categorización, en paralelo desde
 > `ProductAIEnricher`). Con modelos gratuitos/locales puede rondar los 15-20s
 > incluso paralelizado. Esa ruta ya usa un timeout propio de 45s en
@@ -234,12 +234,12 @@ CORS_ORIGINS=https://buenchollotech.com,https://www.buenchollotech.com
 ### ❓ ¿Las llamadas de IA van a OmniRoute o a OpenAI?
 
 > 💡 No te fíes solo del `.env` — verifícalo en los logs del backend
-> (`logger: "httpx"`, línea `HTTP Request: POST <url>/chat/completions`). El
-> fallback a `api.openai.com` (`config.py → effective_ai_base_url`) solo se
-> activa si `AI_BASE_URL` está **vacío**; si OmniRoute está caído pero
-> `AI_BASE_URL` sigue relleno, los reintentos de `AI_FALLBACK_MODELS` siguen
-> yendo todos a OmniRoute (mismo `base_url` cacheado en el cliente) y fallan
-> igual — no hay failover automático de proveedor en caliente.
+> (`logger: "httpx"`, línea `HTTP Request: POST <url>/chat/completions`).
+> Primero se prueban los modelos gratuitos en `AI_BASE_URL` (OmniRoute), con
+> 3,5 s como mucho cada uno; si fallan y hay `OPENAI_API_KEY`, el último
+> intento va a `api.openai.com` con `OPENAI_MODEL`. Si en el panel se elige
+> «OpenAI», va solo a OpenAI; con «OmniRoute», nunca. El publicador del blog
+> y la publicación automática usan siempre OpenAI.
 
 ---
 
@@ -266,7 +266,7 @@ vi.mock("@/hooks/useAuth", () => ({ useAuth: mocks.useAuth }));
 ### 🎭 Playwright falla con `Timed out waiting for webServer`
 
 > 💡 Verificar que el puerto del `playwright.config.ts → PORT`
-> coincide con el que vinxi usa al arrancar (normalmente 8080).
+> coincide con el que Vite usa al arrancar (normalmente 8080).
 
 ### 📉 Coverage threshold falla en `src/lib/**`
 
@@ -396,8 +396,8 @@ git log --oneline -10
 # CI en GitHub
 # https://github.com/Zambudio/buenchollo-app/actions
 
-# Última versión estable
-git checkout v1.0.0
+# Última versión estable (la que está en producción)
+git checkout main
 ```
 
 > 📧 Si el problema persiste, abrir un issue privado o escribir a

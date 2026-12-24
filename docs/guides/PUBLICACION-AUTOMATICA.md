@@ -36,7 +36,8 @@ y las 23:59.
 Procedimiento general: [`08-deployment.md`](../project/08-deployment.md). Lo particular de este cambio:
 
 1. **CI en verde** y merge `develop` → `main`.
-2. **Elegir el momento**: sin publicaciones programadas en los próximos 15 min, fuera de los minutos 38-59 (publicador del
+2. **Elegir el momento**: sin publicaciones programadas en los próximos 15 min ni una automática a punto de salir (en marcha, sale
+   una cada 15-60 min; se ve en `/admin/automatico`), fuera de los minutos 38-59 (publicador del
    blog) y lejos de las 21:00.
 3. **Copia de la base de datos**: `$DOCKER exec buenchollo-db-backup sh /db_backup.sh now`
    ([`BACKUP-RESTORE.md`](BACKUP-RESTORE.md)).
@@ -171,18 +172,16 @@ El porcentaje va siempre solo, igual que en lo manual («-43%»): no lleva «sob
      enviará. Las automáticas pendientes se cancelan: `status = 'cancelado_stock'`. Después,
      borrar desde el panel los chollos nuevos que crearon, que se quedan como «programado».
    - Instagram puede tardar más de 15 min si no contesta. Vale la misma regla.
-3. Elegir una:
-   - **Conservar la migración** (recomendado): revertir en `main` el código **menos**
-     `alembic/versions/20261222120000_deal_autopilot.py`, actualizar el share y reiniciar API y scheduler. El código
-     anterior ignora las columnas nuevas.
-   - **Deshacerla también**: con el código nuevo aún en el share, parar el scheduler, ejecutar
-     `$DOCKER exec buenchollo-api alembic downgrade 20261210120000`, volver el share al commit anterior y reiniciar los
-     dos. Se pierden la cola, el historial de precios y la lista de marcas; los chollos publicados se conservan.
+3. Quitar el código **sin deshacer la migración**: revertir en `main` lo de esta función, conservando todos los ficheros de
+   `alembic/versions`, actualizar el share y reiniciar API y scheduler. El código anterior ignora las columnas nuevas.
+
+   **No ejecutar `alembic downgrade` hasta antes de esta migración**: hay otras posteriores, y se borrarían también sus tablas y datos
+   (búsquedas sin resultado, «Buscar en otras tiendas» y el registro del mensajero).
 4. Comprobar `/health/ready` y la siguiente publicación manual.
 
 ### Reinstalar después de volver atrás
 
-Si se conservó la migración, **antes de poner otra vez el código nuevo y con el scheduler parado**:
+**Antes de poner otra vez el código nuevo y con el scheduler parado**:
 
 ```sql
 update scheduled_deals set origin = 'manual', claimed_at = null where status = 'programado';

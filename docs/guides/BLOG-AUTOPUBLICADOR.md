@@ -18,10 +18,16 @@ Job `blog_autopublisher` del contenedor `buenchollo-scheduler`, cada hora en el 
    domingo). Se recalcula cada día con lo que haya.
 4. Si hoy toca, toma la carpeta **más antigua**. Crea el post en borrador y, si está completo, lo **programa para
    hoy a las 21:00** con la programación nativa del blog. Si se queda en borrador, prueba con la siguiente (máximo 3
-   por pasada).
+   por pasada). Si una carpeta falla por algo suyo, sigue en la cola y se prueba la siguiente.
 
 Cada carpeta procesada queda en la tabla `blog_drive_imports`, con su post y su estado. Una carpeta nunca se publica dos
-veces, aunque no se haya podido mover. Un post en borrador o con error avisa al canal Admin de Telegram con lo que falta.
+veces, aunque no se haya podido mover. Un post en borrador, una carpeta con error o una
+duplicada avisan al canal Admin de Telegram con el motivo. **Duplicada**: ya existe un artículo con ese slug. No se importa ni se mueve sola a
+«Publicados». Si es un artículo nuevo, cámbiale el slug y súbelo en otra carpeta; si no, muévela tú.
+
+Mientras se importa, la carpeta queda reservada (`in_progress`). La reserva se renueva cada 5 minutos y caduca a los 30 sin señal, así que si el
+scheduler se reinicia a media importación, una pasada posterior la recupera. No lo reinicies entre las 20:40 y el final de esa pasada: ya no hay
+otra a tiempo para ese día.
 
 ### Cómo se monta un artículo
 
@@ -80,6 +86,8 @@ veces, aunque no se haya podido mover. Un post en borrador o con error avisa al 
     foto, que sustituye al del Markdown. La imagen se pide a 1536 × 1024 con dos portadas publicadas como
     referencia de estilo (`app/assets/images/blog_cover_refs/`, endpoint de edición) y se recorta a 16:9.
     **Coste**: unos 0,02-0,03 USD por portada en calidad `medium`, solo en los artículos sin foto.
+  - Una portada que no se puede abrir (dañada, o un HEIC con nombre `.jpg`) se descarta y se anota. Si no queda ninguna buena, la
+    carpeta pasa a `error` con aviso: corrige el archivo en Drive y devuélvela a la cola con `requeue`.
   - Si OpenAI rechaza esa portada concreta, el artículo se queda **en borrador** sin portada y llega el aviso al canal Admin con el
     motivo (paso que falló, tipo de error y mensaje recortado; nunca la traza ni la clave).
   - Ese borrador **no se reintenta solo**: la carpeta queda registrada (`needs_review`) y las pasadas siguientes la
@@ -121,7 +129,7 @@ tarjeta (QNAP TS-233, Deco BE65 y proyector Thunrlge; ninguna salía bien antes)
 Validado después, sin reajustar nada, con otras 40 fotos de productos de la cola: 27 con el recorte normal, 8 rehechas y 5 en
 tarjeta. Ninguna pierde producto que hoy se vea; una sale algo peor (Fanttik E1 Max) y otra sigue sin su conector (RØDE Wireless Micro).
 
-### Si la IA o el quitafondos se caen
+### Si se cae la IA, el quitafondos, Amazon, Drive o Storage
 
 El **quitafondos** se trata igual que la IA: si no responde, tarda demasiado, se queda sin memoria o devuelve algo que no es una máscara,
 la pasada se para, la carpeta sigue en la cola y llega un solo aviso («parado porque el quitafondos no funciona», con la carpeta, la foto y el
@@ -135,7 +143,7 @@ foto en Amazon, en blanco) sigue dejando solo ese artículo en borrador.
 - **Caída general** (modelo retirado, clave, cuota, OpenAI caído tras 2 reintentos, parámetros que el modelo no admite):
   la pasada se para, la carpeta **sigue en la cola** y no se crea ningún borrador. Llega **un** aviso al canal Admin con el
   motivo real (`gpt-5-nano: HTTP 404 model_not_found …`) y, si sigue caída, un recordatorio cada 24 h. La hora del último
-  aviso, y si es de la IA o del quitafondos, se guarda en `blog_drive_imports` (fila `aviso-ia-caida`, estado `error`; no es una carpeta: ni `status`, ni los
+  aviso, y de qué servicio es, se guarda en `blog_drive_imports` (fila `aviso-ia-caida`, estado `error`; no es una carpeta: ni `status`, ni los
   pendientes, ni `requeue` la tienen en cuenta), así que reiniciar el
   scheduler o lanzar `run-job` a la vez no lo repite; se borra cuando un artículo se monta bien. El job lo
   reintenta cada hora y sigue solo cuando la IA vuelve. Código: `infrastructure/openai_chat.py` y `AIUnavailableError`.
@@ -145,6 +153,15 @@ Modelo retirado: mira el sustituto y el precio en la [lista de OpenAI](https://d
 cambia `BLOG_AUTOPUBLISH_AI_MODEL` y `BLOG_AUTOPUBLISH_WRITER_MODEL` (o `BLOG_AUTOPUBLISH_COVER_MODEL`) en el `.env` del
 NAS y recrea el scheduler (`up -d --no-deps --force-recreate buenchollo-scheduler`; un `restart` no relee el `.env`).
 El modelo tiene que admitir `reasoning_effort` y, para elegir portada, imágenes.
+
+**Amazon, Google Drive y Supabase Storage** se tratan igual (`CatalogUnavailableError`, `SourceUnavailableError`,
+`StorageUnavailableError`): un corte de red, un 429, un 5xx o una credencial rechazada paran la pasada sin crear borradores, con un aviso y un
+recordatorio cada 24 h. A Amazon se le hace una búsqueda de prueba antes de gastar IA. «Google Drive no funciona: HTTP 400 invalid_grant»
+significa que hay que volver a autorizar Drive ([`BLOG-DRIVE-OAUTH.md`](BLOG-DRIVE-OAUTH.md)). Una búsqueda sin resultados no es una caída: ese
+producto pasa a buscar sustituto.
+
+**Un fallo de una carpeta que no es de ningún servicio** no la descarta ni para la cola: se prueba la siguiente y llega un aviso al día con las
+carpetas y el tipo de error.
 
 ## Configuración
 

@@ -96,9 +96,10 @@ correr con esquema obsoleto.
 
 7. **Commit** del modelo + la migración juntos.
 
-8. En **producción** (NAS): tras `git pull` ejecutar
-   `docker exec -it buenchollo-api alembic upgrade head` antes de reiniciar
-   el servicio.
+8. En **producción** (NAS): hacer antes una copia de la base, dejar el share en
+   `main` y reiniciar `buenchollo-api`, que aplica la migración al arrancar. El
+   NAS no tiene git. Pasos completos:
+   [`08-deployment.md`](../project/08-deployment.md#-desplegar-la-api-en-el-nas).
 
 ---
 
@@ -118,16 +119,11 @@ correr con esquema obsoleto.
   (ejemplo: `20261122120000`, que vacía el aviso de afiliación genérico; un
   `downgrade` que rellenase todos los vacíos metería el aviso donde nunca
   estuvo).
-- **Cabeza actual**: `alembic heads` en `buenchollo-api/` (a 2026-12-13,
-  `20261210120000`, en `main` y aplicada en producción el 2026-12-10: columna
-  `scheduled_deals.overdue_notified_at` del vigilante de programaciones
-  atrasadas, #175). La cadena es lineal: cada migración nueva revisa la cabeza
-  anterior. Las últimas, de la más nueva a la más antigua: `20261210120000` →
-  `20261207120000` (`blog_drive_imports`, ADR-027) → `20261206120000`
-  (`product_top_votes` fuera, portada e intro de categorías, ADR-026) →
-  `20261203120000` (`deals.parked_reason`) → `20261127120000` (`facebook_posts`)
-  → `20261126120000` (`whatsapp_posts`) → `20261124150000`
-  (`deals.first_published_at`) → `20261124130000` (Instagram).
+- **Cabeza actual**: la que diga `alembic heads` en `buenchollo-api/`. La cadena
+  es lineal: cada migración nueva revisa la cabeza anterior.
+- **Un `downgrade` deshace también todas las migraciones posteriores**, aunque
+  sean de otra funcionalidad. Para quitar algo antiguo, retira su código y
+  conserva los ficheros de `alembic/versions`.
 - **Tablas legacy sin modelo** (`user_roles`, `import_logs`) viven en el
   set `_LEGACY_TABLES_NOT_MODELED` de `alembic/env.py`. Si en el futuro se
   modelan en SQLAlchemy, eliminar la entrada y declararlas en `base.py`.
