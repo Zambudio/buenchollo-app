@@ -26,7 +26,7 @@ semanal tiene su propio collage (`weekly_collage.py`).
 
 En los chollos automáticos la foto va debajo de la insignia, para que no la tape, y el precio anterior puede ser «PVP RECOMENDADO»
 ([`PUBLICACION-AUTOMATICA.md`](PUBLICACION-AUTOMATICA.md)). Son `clear_badge` y `recommended` de `DealCardData`; lo manual no los usa.
-La insignia es la misma en todos: solo el porcentaje.
+La insignia y la etiqueta del ahorro son las mismas en todos: solo el porcentaje y «Ahorras X €», también con PVP recomendado.
 
 ## Cuándo sale la foto original
 
