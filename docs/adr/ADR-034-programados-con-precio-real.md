@@ -32,6 +32,9 @@ Tres decisiones del dueño del 2026-12-24:
 | Algo que puede ser falso y no se puede corregir: «por menos de 70 €», «mínimo histórico» | Se quita esa frase y se queda el resto |
 | El título, si no se puede corregir | No sale: queda en error y lo dice |
 
+El importe de otra cosa se queda («envío gratis a partir de 70 €») y el de otro día se quita («ayer estaba a 70 €»). Si con la frase se va el
+enlace, vuelve debajo del título. La ficha se comprueba siempre antes de enviar, aunque el precio no cambie: la revisión diaria puede haberle puesto otro.
+
 Lo que se quita se ve en el panel, en la programación, y queda en el registro. El texto completo sigue guardado: el de Telegram en `deals.telegram_text`
 y el de la web en `scheduled_deals.description_web`. Si el precio ha bajado, «mínimo histórico» sigue siendo verdad y se queda.
 En Telegram la búsqueda de frases dudosas es amplia; en la web, más estrecha, porque quitar de más estropea una ficha larga.
@@ -48,8 +51,8 @@ En Telegram la búsqueda de frases dudosas es amplia; en la web, más estrecha, 
 ### 3. WhatsApp
 
 Mismo criterio que Instagram y Facebook: «Publicar otra vez» sí repite un chollo antes de 24 h, y lo que lleva más de 24 h en la cola se descarta.
-A diferencia de ellas, WhatsApp no manda aviso a Admin por ese descarte: el dueño no quiere más mensajes. Queda en `last_error`, que enseña
-`GET /v1/whatsapp/status`, y en el registro.
+A diferencia de ellas, WhatsApp no manda aviso a Admin por ese descarte: el dueño no quiere más mensajes. Queda en el registro y en la lista
+`errors` de `GET /v1/whatsapp/status`.
 
 ## Consecuencias
 

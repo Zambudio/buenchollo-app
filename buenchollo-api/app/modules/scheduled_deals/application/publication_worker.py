@@ -158,6 +158,8 @@ class ScheduledPublicationWorker:
         self._claimed_at: datetime | None = None
         self._maybe_sent = False
         self._in_doubt = False
+        # Título, texto, precio y descuento con los que se programó la que está en curso.
+        self._start: tuple | None = None
 
     async def process_due(self, now: datetime | None = None) -> int:
         """Una transacción por programación (como en scheduled_tasks, finding 8):
@@ -172,6 +174,7 @@ class ScheduledPublicationWorker:
         processed = 0
         for scheduled_id in pending_ids:
             self._sent_text, self._claimed_at, self._maybe_sent, self._in_doubt = None, None, False, False
+            self._start = None
             try:
                 scheduled = await self.repo.lock_pending(scheduled_id)
                 if scheduled is not None:
@@ -255,6 +258,9 @@ class ScheduledPublicationWorker:
             # Se vuelve a mirar en el siguiente paso.
             logger.info("Programación %s: el mismo chollo se está publicando ahora", scheduled.id)
             scheduled.claimed_at = None
+            if self._start is not None:  # el límite de subida se mide siempre contra el precio de partida
+                scheduled.title, scheduled.telegram_text, scheduled.offer_price, scheduled.discount_percentage = self._start
+                scheduled.cancellation_reason = None
             await self.repo.update(scheduled)
         elif isinstance(reason, TelegramUnresolvedDoubt):
             # El aviso ya está pedido, y decide el dueño.
@@ -503,20 +509,23 @@ class ScheduledPublicationWorker:
     def _update_price(self, scheduled: ScheduledDeal, price: Decimal) -> None:
         """El precio de ahora y los textos con él (ADR-034). El de la ficha se cambia al publicarla."""
         old = self._quote_of(scheduled)
-        if price == old.price:
-            return
-        new = Quote(price, old.previous, self._discount(price, old.previous))
-        title = title_text(scheduled.title, old, new)
-        text, removed = telegram_text(scheduled.telegram_text, old, new)
-        if not text or (scheduled.affiliate_url in scheduled.telegram_text and scheduled.affiliate_url not in text):
-            text = self.generator.generate_text(
+        self._start = (scheduled.title, scheduled.telegram_text, scheduled.offer_price, scheduled.discount_percentage)
+        # La ficha puede tener ya otro precio, de la revisión diaria: se mira aunque este no cambie.
+        # Aquí, porque después de enviar ya no se puede echar atrás.
+        new = old if price == old.price else Quote(price, old.previous, self._discount(price, old.previous))
+        self._web_title(scheduled.deal, new)
+        _, removed_from_web = self._web_texts(scheduled.deal, new)
+        removed: list[str] = []
+        if price != old.price:
+            title = title_text(scheduled.title, old, new)
+            text, removed = telegram_text(scheduled.telegram_text, old, new)
+            text = self._with_link(scheduled, text) or self.generator.generate_text(
                 title=title, current_price=float(price), previous_price=float(old.previous) if old.previous else None,
                 discount_pct=new.discount, affiliate_url=scheduled.affiliate_url, recommended=_recommended(scheduled),
             )
-        _, _, removed_from_web = self._web_texts(scheduled.deal, new)
-        scheduled.title, scheduled.telegram_text = title, text
-        scheduled.offer_price, scheduled.discount_percentage = price, new.discount
-        logger.info("Programación %s: el precio pasa de %s a %s EUR", scheduled.id, old.price, price)
+            scheduled.title, scheduled.telegram_text = title, text
+            scheduled.offer_price, scheduled.discount_percentage = price, new.discount
+            logger.info("Programación %s: el precio pasa de %s a %s EUR", scheduled.id, old.price, price)
         if removed := list(dict.fromkeys([*removed, *removed_from_web])):
             note = REMOVED + "; ".join(f"«{sentence}»" for sentence in removed)
             logger.warning("Programación %s. %s", scheduled.id, note)
@@ -530,33 +539,63 @@ class ScheduledPublicationWorker:
         )
 
     @staticmethod
-    def _web_texts(deal, new: Quote) -> tuple[str, dict[str, str], list[str]]:
-        """Título, resumen y descripción de la ficha con el precio nuevo, y lo que se quita."""
-        old = Quote(Decimal(str(deal.current_price)), new.previous, deal.discount_percentage)
+    def _with_link(scheduled: ScheduledDeal, text: str) -> str:
+        """Si el enlace iba en una frase que se ha quitado, vuelve debajo del título."""
+        before = scheduled.telegram_text
+        lost = scheduled.affiliate_url in before and scheduled.affiliate_url not in text
+        if not text or not (lost or ("http" in before and "http" not in text)):
+            return text
+        first, _, rest = text.partition("\n")
+        link = f"🛒 {scheduled.affiliate_url}"
+        blocks = [first, link, rest.strip("\n")] if first.startswith("🍄") else [link, text]
+        return "\n\n".join(block for block in blocks if block)
+
+    def _old_quotes(self, deal, new: Quote) -> list[Quote]:
+        """Los precios que pueden citar los textos de la ficha: el de partida y el que tiene ahora."""
+        quotes = [Quote(Decimal(str(deal.current_price)), new.previous, deal.discount_percentage)]
+        if self._start is not None:
+            quotes.insert(0, Quote(Decimal(str(self._start[2])), new.previous, self._start[3]))
+        return [quote for quote in quotes if quote.price != new.price]
+
+    def _web_title(self, deal, new: Quote) -> str:
+        title = deal.title
+        for old in self._old_quotes(deal, new):
+            title = title_text(title, old, new)
+        return title
+
+    def _web_texts(self, deal, new: Quote) -> tuple[dict[str, str], list[str]]:
+        """Resumen y descripción de la ficha con el precio nuevo, y lo que se quita."""
         texts = {name: getattr(deal, name) for name in ("short_description", "description") if getattr(deal, name)}
-        if old.price == new.price:
-            return deal.title, texts, []
-        updated = {name: web_text(text, old, new) for name, text in texts.items()}
-        return (
-            title_text(deal.title, old, new), {name: text for name, (text, _) in updated.items()},
-            [sentence for _, removed in updated.values() for sentence in removed],
-        )
+        removed = []
+        for old in self._old_quotes(deal, new):
+            for name, text in texts.items():
+                texts[name], dropped = web_text(text, old, new)
+                removed += dropped
+        return texts, removed
 
     def _update_deal(self, scheduled: ScheduledDeal, at: datetime, product: ProductPreview | None = None) -> None:
         """La ficha, con el precio al que ha salido. Con la web pendiente sigue sin publicarse."""
         deal = scheduled.deal
         if scheduled.asin:
             new = self._quote_of(scheduled)
-            deal.title, texts, _ = self._web_texts(deal, new)
+            try:
+                deal.title = self._web_title(deal, new)
+            except PriceInTitle:
+                # Ya ha salido, y se comprobó antes: la ficha ha cambiado mientras se enviaba.
+                logger.error("Programación %s: revisa el título de su ficha, habla de otro precio", scheduled.id)
+            texts, _ = self._web_texts(deal, new)
             for name, text in texts.items():
                 setattr(deal, name, text)
             deal.current_price, deal.discount_percentage = new.price, new.discount
             deal.savings_amount = self._savings(new.price, new.previous)
+            if new.previous:
+                deal.previous_price = new.previous
         if product is not None and product.shipping_type:
             deal.shipping_info = product.shipping_type
         if scheduled.web_ready:
             deal.status = "active"
             deal.published_at = at
+            deal.offer_price = deal.current_price  # con el que la compara la revisión diaria
 
     async def _reject_expired(self, scheduled: ScheduledDeal, now: datetime) -> bool:
         """Al programarla era anterior a la caducidad, pero ha salido con retraso o la han

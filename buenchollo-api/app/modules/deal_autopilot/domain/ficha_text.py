@@ -58,7 +58,7 @@ def quotes_offer(text: str, *, prices: Iterable[Decimal], coupon: str | None) ->
     # También redondeados: «se queda en 70» por 69,99.
     known = {value for price in prices for value in (price, math.floor(price), math.ceil(price))}
     return any(
-        _value(found.group()) in known and _LEADS.search(text[:found.start()]) and not _unit_after(text[found.end():])
+        _value(found.group()) in known and _LEADS.search(text[:found.start()]) and not unit_after(text[found.end():])
         for found in _NUMBER.finditer(text)
     )
 
@@ -75,6 +75,6 @@ def _value(number: str) -> Decimal:
     return Decimal(number.replace(",", "."))
 
 
-def _unit_after(rest: str) -> bool:
+def unit_after(rest: str) -> bool:
     word = re.match(r"\s+%|\s+([^\W\d]+)", rest)
     return bool(word) and word.group(1) not in _NOT_A_UNIT

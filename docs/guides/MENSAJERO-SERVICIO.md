@@ -99,9 +99,9 @@ para revisar algo antes: sale por el bot, sin iconos animados. Al editar o mover
 
 - El texto escrito a mano sale tal cual, con sus emojis y en negrita. Los signos de formato (`**`) se ven como texto.
 - **Con foto caben 1024 caracteres.** El panel no deja pasar más, porque el bot no podría hacer de respaldo.
-- **Si el precio cambia** antes de la hora, el texto se conserva solo si no habla de precios. Con un «€», un «%», palabras como «ahorro», «descuento» o
-  «precio», o una cifra igual al precio, al ahorro o al porcentaje de antes, se rehace entero y se pierde lo escrito a mano. Una cifra en letra y sin
-  «euros» («se queda en setenta»), o una escrita en el título, no se detecta.
+- **Si el precio cambia** antes de la hora, el texto se conserva y se ponen al día las cifras claras. Las frases que podrían ser falsas se quitan y se ven en
+  la programación. Si el título habla de la oferta y no se puede corregir, no sale: queda en error ([ADR-034](../adr/ADR-034-programados-con-precio-real.md)).
+  Una cifra en letra y sin «euros» («se queda en setenta») no se detecta.
 
 ### Descuento mínimo: 10 %
 

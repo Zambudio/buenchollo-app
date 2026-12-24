@@ -475,7 +475,13 @@ export function ScheduledDealsCalendar({
             </div>
 
             {selected.cancellation_reason && (
-              <p className="mb-4 border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-800 dark:text-red-300">
+              <p
+                className={`mb-4 border p-3 text-xs break-words ${
+                  selected.status === "publicado"
+                    ? "border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                    : "border-red-500/40 bg-red-500/10 text-red-800 dark:text-red-300"
+                }`}
+              >
                 {selected.cancellation_reason}
               </p>
             )}

@@ -4,12 +4,13 @@ Lo que cita la oferta con claridad («70 €», «Ahorras 30 €», «-30 %») s
 podría ser falso y no se sabe corregir («por menos de 70 €», «mínimo histórico») se quita, solo
 esa frase, y se devuelve para enseñarlo en el panel."""
 
+import math
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 
-from app.modules.deal_autopilot.domain.ficha_text import CLAIM, plain, quotes_offer
+from app.modules.deal_autopilot.domain.ficha_text import CLAIM, plain, quotes_offer, unit_after
 from app.modules.telegram.application.post_generator import strip_price_lines
 from app.modules.telegram.application.reprice import may_quote_old_price
 
@@ -34,17 +35,27 @@ class Quote:
 
 _NUMBER = r"\d{1,3}(?:[.\s]\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?"
 _AMOUNT = re.compile(
-    rf"(?<![\w.,'’*-])(?P<sign>-\s?)?(?P<number>{_NUMBER})(?P<gap>\s*)(?P<unit>€|euros?\b|eur\b|%|por\s*ciento\b)", re.I
+    rf"(?<![\w.,'’*–−-])(?P<sign>[–−-]\s?)?(?P<number>{_NUMBER})(?P<gap>\s*)(?P<unit>€|euros?\b|eur\b|%|por\s*ciento\b)", re.I
 )
 _FILLER = r"(?:(?:de|del|un|una|unos|en|a|los|por)\s+){0,2}$"
-_SAVING_BEFORE = re.compile(r"\b(?:ahorr\w*|descuentos?|rebaj\w*|dto\.?|baja\w*)\s+(?:(?:de|del|un|en)\s+){0,2}$", re.I)
-_SAVING_AFTER = re.compile(r"\s*(?:de\s+)?(?:menos|descuento|ahorro|rebaja|dto)\b", re.I)
+_SAVING_BEFORE = re.compile(r"\b(?:ahorr\w*|descuentos?|rebaj\w*|dto\.?|baja\w*)\W{1,3}(?:(?:de|del|un|en)\s+){0,2}$", re.I)
+_SAVING_AFTER = re.compile(r"\s*(?:de\s+)?(?:menos|descuento|ahorro|rebaja|dto|off)\b", re.I)
+# Con un ahorro igual al precio, «te ahorras nada menos que 50 €» no se sabe cuál de los dos cita.
+_ABOUT_SAVING = re.compile(r"\b(?:ahorr|descuent|dto|rebaj|quit|menos)", re.I)
 _PRICE_BEFORE = re.compile(
     r"\b(?:precio(?:\s+\w+){0,2}?|cuesta\w*|vale\w*)\W{1,3}(?:(?:de|en|por|a|solo|sólo|ahora)\s+){0,3}$", re.I
 )
 # «Por menos de 70 €», «casi un 30 %»: con otra cifra puede dejar de ser verdad.
 _VAGUE_BEFORE = re.compile(
-    rf"\b(?:menos|m[aá]s|debajo|encima|casi|hasta|desde|bajo|cerca|inferior|superior|sobre|unos|env[ií]os?)\s+{_FILLER}", re.I
+    rf"\b(?:menos|m[aá]s|debajo|encima|casi|hasta|desde|bajo|cerca|inferior\w*|superior\w*|mayor\w*|sobre|unos"
+    rf"|partir|ronda\w*|alrededor|aprox\w*|env[ií]os?|lleg\w*|devoluci[oó]n|reembolso|regalo)\W{{1,3}}{_FILLER}", re.I
+)
+# El precio de otro día o de otro producto.
+_PAST_BEFORE = re.compile(r"\b(?:ayer|antes|costaba\w*|cost[oó]|estaba\w*|estuvo|anterior\w*|val[ií]an?)\b[^€]*$", re.I)
+_NOT_PRICE_AFTER = re.compile(r"\s*(?:de|en)\s+(?:reembolso|devoluci[oó]n|regalo|saldo|cashback)\b|\s*aparte\b", re.I)
+# «Envío gratis a partir de 70 €» sigue siendo verdad con otro precio.
+_THRESHOLD_BEFORE = re.compile(
+    r"\b(?:env[ií]os?|pedidos|compras)\b[^.;€]*\b(?:partir\s+de|desde|superior\w*\s+a|mayor\w*\s+(?:de|a|que)|m[aá]s\s+de)\s+$", re.I
 )
 # El importe depende de algo más que el precio.
 _CONDITION = re.compile(r"cup[oó]n|c[oó]digo|\bal\s+mes\b|/\s*mes|mensual|a\s+plazos|cuotas?\b|financ|cada\s+un[oa]|unidad", re.I)
@@ -60,9 +71,17 @@ _INNOCENT = re.compile(
     r"|minutos?|dias?|meses|anos?|pulgadas|pcs|piezas|unidades|bits?|mp|mpx|dpi|ppp|fps|rpm|nits|lm|lumenes|bares|pa)\b"
 )
 _WORDED = re.compile(r"\b(?!cien\b)[^\W\d]+\s+(?:euros|por\s*ciento)\b")
+_SLANG = re.compile(r"\d\s*(?:eurazos|pavos)\b")
+_LOWEST = re.compile(r"\bminimo\s+de\s+siempre|\bprecio\s+historico|\bmas\s+bajo\s+(?:del\s+ano|de\s+siempre)")
 _COUPON = re.compile(r"\bcupon(?:es)?\b|\bcodigos?\b")
-_SENTENCE = re.compile(r"(?<=[.!?…])(\s+)")
-_BULLET = re.compile(r"\s*(?:✏️?\s*|[-*•]\s+)?")
+_SENTENCE = re.compile(r"(?<=[.!?…])([*_»\")]*\s+)")
+_BULLET = re.compile(r"\s*(?:✏️?\s*|[-*•]\s+|\d+[.)]\s+)?")
+# En un título, un precio sin símbolo: «a solo 70», «Oferta: 49,99».
+_BARE_PRICE = re.compile(
+    rf"(?P<lead>\b(?:(?<!\d\s)a|por|sol[oa]|sólo|oferta|chollo|precio|ahora|en)\W{{1,3}})(?P<number>{_NUMBER})"
+    r"(?=\s*(?:$|[!,;:)\]|–]|\.(?!\d)|-\s))", re.I
+)
+_BARE_NUMBER = re.compile(rf"(?<![\w.,-])(?:{_NUMBER})(?![\w%]|[.,]\d)")
 
 Doubt = Callable[[str, Quote], bool]
 
@@ -79,8 +98,11 @@ def web_text(text: str, old: Quote, new: Quote) -> tuple[str, list[str]]:
 
 def title_text(title: str, old: Quote, new: Quote) -> str:
     """Un título no se recorta: si no se puede corregir, el chollo no sale."""
+    title = _BARE_PRICE.sub(
+        lambda bare: bare["lead"] + _money(new.price) if _value(bare["number"]) == old.price else bare[0], title,
+    )
     shown, probe = _put_up_to_date(title, old, new)
-    if _quotes(probe, old):
+    if _quotes(probe, old) or _bare_figure(probe, old):
         raise PriceInTitle()
     return shown
 
@@ -106,7 +128,9 @@ def _update(text: str, old: Quote, new: Quote, doubt: Doubt) -> tuple[str, list[
         removed += dropped
         if not dropped:
             lines.append(line[:start] + kept)
-        elif kept.strip():
+        elif kept.strip("*_ "):
+            if kept.count("**") % 2:  # la negrita se cerraba en lo que se ha quitado
+                kept = kept.replace("**", "")
             lines.append(line[:start] + kept.rstrip())
     updated = "\n".join(lines)
     return (re.sub(r"\n{3,}", "\n\n", updated) if removed else updated), removed
@@ -131,12 +155,16 @@ def _put_up_to_date(text: str, old: Quote, new: Quote) -> tuple[str, str]:
                 fresh = found["number"] if value != old.discount or _OF_ANOTHER.match(after) else None
             else:
                 fresh = None if vague else _swap(value, old.discount, new.discount, str(new.discount))
-        elif vague:
+        elif _THRESHOLD_BEFORE.search(before):
+            fresh = found["number"]
+        elif vague or _NOT_PRICE_AFTER.match(after):
             fresh = None
+        elif old.price and value == old.previous:
+            fresh = found["number"]
         elif about_saving:
             fresh = new.savings and _swap(value, old.savings, new.savings, _money(new.savings))
-        elif value == old.previous:
-            fresh = found["number"]
+        elif _PAST_BEFORE.search(before) or (value == old.savings and _ABOUT_SAVING.search(text)):
+            fresh = None
         else:
             fresh = _swap(value, old.price, new.price, _money(new.price))
         if not fresh:
@@ -148,7 +176,7 @@ def _put_up_to_date(text: str, old: Quote, new: Quote) -> tuple[str, str]:
         probed = done + (saving_after.end() if saving_after else 0)
     probe = _INNOCENT.sub(" ", plain(_URL.sub(" ", probe + text[probed:])))
     if new.price < old.price:
-        probe = CLAIM.sub(" ", probe)  # más barato aún: sigue siendo verdad
+        probe = _LOWEST.sub(" ", CLAIM.sub(" ", probe))  # más barato aún: sigue siendo verdad
     return shown + text[done:], probe
 
 
@@ -163,7 +191,23 @@ def _may_quote(probe: str, old: Quote) -> bool:
 
 def _quotes(probe: str, old: Quote) -> bool:
     prices = (old.price,) if old.price else ()
-    return bool(_WORDED.search(probe)) or quotes_offer(_COUPON.sub(" ", probe), prices=prices, coupon=None)
+    if any(pattern.search(probe) for pattern in (_WORDED, _SLANG, _LOWEST)):
+        return True
+    return quotes_offer(_COUPON.sub(" ", probe), prices=prices, coupon=None)
+
+
+def _bare_figure(probe: str, old: Quote) -> bool:
+    """¿Queda en el título el precio, el ahorro o el porcentaje de antes sin su símbolo?"""
+    if old.discount and re.search(rf"(?<![\d.,]){old.discount}\s*%\s*(?:$|[!.,;:)\]|-])", probe):
+        return True
+    for found in _BARE_NUMBER.finditer(probe):
+        amounts = [old.price]
+        if _SAVING_BEFORE.search(probe[:found.start()]):
+            amounts += [old.savings or 0, Decimal(old.discount or 0)]
+        rounded = {n for amount in amounts if amount for n in (amount, math.floor(amount), math.ceil(amount))}
+        if _value(found.group()) in rounded and not unit_after(probe[found.end():]):
+            return True
+    return False
 
 
 def _value(number: str) -> Decimal:

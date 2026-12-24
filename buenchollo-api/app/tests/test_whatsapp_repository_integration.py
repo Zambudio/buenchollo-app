@@ -120,3 +120,18 @@ async def test_se_descarta_lo_de_mas_de_24_horas_salvo_lo_que_se_estaba_enviando
     await session.refresh(old)
     assert (old.status, old.last_error) == ("error", REASON)
     assert await repo.discard_older(limit, REASON) == []
+
+
+async def test_lo_descartado_se_ve_aunque_haya_muchas_mas_recientes(session):
+    """`/whatsapp/status` lo enseña aparte, con el fallo que ya tuviera."""
+    repo = WhatsAppRepository(session)
+    now = datetime.now(timezone.utc)
+    old = WhatsAppPost(text="VIEJA", created_at=now - timedelta(hours=25), last_error="Subida fallida")
+    for post in (old, *(WhatsAppPost(text=uuid.uuid4().hex, created_at=now) for _ in range(11))):
+        await repo.add_post(post)
+    await repo.discard_older(now - timedelta(hours=24), REASON)
+
+    assert old.id not in [post.id for post in await repo.recent()]
+    await session.refresh(old)
+    assert old.id in [post.id for post in await repo.recent(status="error")]
+    assert old.last_error == f"{REASON}: Subida fallida"

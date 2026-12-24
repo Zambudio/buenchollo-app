@@ -167,6 +167,55 @@ async def test_un_reintento_no_vuelve_a_tocar_lo_ya_puesto_al_dia(cards):
     assert scheduled.deal.short_description == "Ahorras 24 €"
 
 
+@pytest.mark.asyncio
+async def test_si_la_ficha_tiene_otro_precio_su_titulo_se_mira_antes_de_enviar(cards, announced):
+    """El precio programado no cambia, pero la revisión diaria había bajado el de la ficha."""
+    scheduled = saved()
+    scheduled.deal.title, scheduled.deal.current_price = "Zumbador, mínimo histórico", Decimal("60")
+    worker, bot = worker_for(scheduled, amazon(70.0), CardBot())
+    await worker.process_due(HOUR)
+    assert scheduled.status == ScheduledDealStatus.ERROR and "título" in scheduled.cancellation_reason
+    assert announced == bot.cards == bot.posts == []
+
+
+@pytest.mark.asyncio
+async def test_si_la_ficha_ya_tenia_el_precio_nuevo_sus_textos_tambien_se_ponen_al_dia(cards):
+    scheduled = saved()
+    scheduled.deal.current_price, scheduled.deal.previous_price = Decimal("76"), Decimal("90")
+    worker, _ = worker_for(scheduled, amazon(76.0), CardBot())
+    await worker.process_due(HOUR)
+    deal = scheduled.deal
+    assert deal.short_description == "Ahorras 24 €" and "Se queda en 76 €." in deal.description
+    assert (deal.previous_price, deal.offer_price) == (Decimal("100"), Decimal("76.00"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("link", ["https://amzn.to/abc", "https://www.amazon.es/dp/B0D9WH9WLD"])
+async def test_si_se_quita_la_frase_del_enlace_el_enlace_vuelve(link, cards):
+    text = f"🍄 Zumbador\n\n👉 Por menos de 70 € en {link}\n\n✏️Va de lujo.\n\n#Hogar"
+    scheduled = saved(text=text, affiliate_url="https://www.amazon.es/dp/B0D9WH9WLD")
+    worker, _ = worker_for(scheduled, amazon(76.0), CardBot())
+    await worker.process_due(HOUR)
+    assert scheduled.telegram_text == "🍄 Zumbador\n\n🛒 https://www.amazon.es/dp/B0D9WH9WLD\n\n✏️Va de lujo.\n\n#Hogar"
+
+
+@pytest.mark.asyncio
+async def test_si_el_chollo_se_esta_publicando_el_limite_sigue_contando_desde_el_principio(cards):
+    async def busy(*args):
+        raise publication_worker.TelegramPublicationInProgress()
+
+    scheduled = saved()
+    worker, _ = worker_for(scheduled, amazon(76.0), CardBot())
+    worker._deliver = busy
+    await worker.process_due(HOUR)
+    assert scheduled.status == ScheduledDealStatus.SCHEDULED
+    assert (scheduled.offer_price, scheduled.telegram_text) == (Decimal("70"), TEXT)
+
+    worker, _ = worker_for(scheduled, amazon(83.0), CardBot())
+    await worker.process_due(HOUR + timedelta(minutes=5))
+    assert scheduled.status == ScheduledDealStatus.CANCELLED_PRICE
+
+
 async def _none():
     return None
 
