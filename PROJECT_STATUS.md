@@ -88,6 +88,12 @@ Sin migraciones ni variables nuevas obligatorias.
 - **TD-70 cerrada**: el turno de llamadas a Amazon es común a todos los procesos desde la #208 ([ADR-032](docs/adr/ADR-032-buscar-en-otras-tiendas.md)).
 - **TD-38 (a) cerrada**: el aviso de hidratación del menú lateral se resolvió con la #214.
 
+## 2026-12-24 · La tarjeta vuelve a decir «Ahorras X €» también con PVP recomendado (sin desplegar)
+
+- Lo pidió el dueño: «X € menos que el PVP» era tan largo que la etiqueta encogía y apenas se veía el ahorro. Ahora es idéntica a la de las manuales.
+- Es solo la imagen. Siguen igual «PVP RECOMENDADO» sobre el precio tachado, el descarte de inflados y el texto de Telegram con precio, que conserva
+  «X € menos que el PVP». Sin migración ni ajustes.
+
 ## 2026-12-23 · Los chollos manuales necesitan un 10 % de descuento (#232, desplegado el 24 a las 0:31)
 
 - **Problema**: el POCO F9 Pro de las 21:00 salió con «-0 %» y «Ahorras 0,09 €» (619,90 € frente a 619,99 €). El dueño pidió rechazar todo lo que no
