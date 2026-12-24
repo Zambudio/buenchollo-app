@@ -63,9 +63,10 @@ const UPLOAD_TIMEOUT_MS = 60_000;
 async function fetchWithAuth<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const url = `${API_URL}${endpoint}`;
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  // En el servidor no hay sesión, y crear ahí el cliente de Supabase dejaría
+  // su temporizador de renovación en marcha.
+  const session =
+    typeof window === "undefined" ? null : (await supabase.auth.getSession()).data.session;
 
   // Con FormData el navegador fija multipart/form-data con su boundary;
   // forzar application/json rompería la subida.
