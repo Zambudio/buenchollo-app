@@ -12,8 +12,10 @@
 - **Reglas**: mínimo del 10 % y sin precio mínimo para estos; el resto conserva el 20 % o 15 % y los 12 €. 10 días sin repetir, contados desde que salió.
 - **Tras la revisión independiente** (mismo día): lo que publica el dueño cierra el de la cola; un descarte pasajero vuelve al vencer su plazo; entran también los
   «Programar de nuevo» que no salieron y los que volvieron antes de los 10 días; lo caducado con el automático parado no reaparece.
+- **Tras la segunda revisión**: solo vuelve lo que ha bajado desde la última publicación, suya o de una variante; lo que quita el dueño no vuelve en 7 días
+  aunque viniera de una cancelada; se deja de insistir a los 14 días; los textos de la ficha solo se cambian si citan la oferta.
 - **Panel**: la cola dice de dónde viene cada uno y cuándo se publicó por última vez.
-- **Migración** `20261224120000`: cuatro columnas en `autopilot_candidates`. Para volver atrás hay que deshacerla antes
+- **Migración** `20261224120000`: cinco columnas en `autopilot_candidates`. Para volver atrás hay que deshacerla antes
   ([guía](docs/guides/PUBLICACION-AUTOMATICA.md#volver-atrás)).
 
 ## 2026-12-24 · Revisión general (sin desplegar)

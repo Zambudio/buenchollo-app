@@ -3,6 +3,7 @@ from decimal import Decimal
 import pytest
 
 from app.modules.catalog.domain.offer_rules import (
+    notified_after,
     Observation,
     OfferState,
     RulesConfig,
@@ -184,6 +185,17 @@ def test_activo_que_baja_de_precio_se_avisa():
 
 def test_bajada_no_aplica_si_la_oferta_debe_terminar():
     assert decide(_state(offer="100"), _obs("90", in_stock=False), CFG) == ("end", "out_of_stock")
+
+
+@pytest.mark.parametrize("notified,price,expected", [
+    ("60", "70", "70"),    # volver a 60 será otra bajada
+    ("60", "61", "60"),    # son unos céntimos
+    ("60", "55", "60"),    # más barato: ya la mide contra el aviso
+    (None, "70", None),
+])
+def test_el_ultimo_aviso_acompana_al_precio_cuando_sube(notified, price, expected):
+    after = notified_after(notified and Decimal(notified), Decimal(price), RulesConfig())
+    assert after == (expected and Decimal(expected))
 
 
 def test_rules_config_from_price_drop():

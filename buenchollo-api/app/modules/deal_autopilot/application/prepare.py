@@ -42,7 +42,6 @@ from app.modules.deal_autopilot.domain.rhythm import (
 )
 from app.modules.deal_autopilot.domain.rules import (
     INFLATED,
-    MAX_RISE,
     NOT_NEW,
     OWNER_REMOVED,
     REPEATED,
@@ -77,6 +76,7 @@ CHECKED_AT_ONCE = 5
 READY_BEFORE = timedelta(seconds=20)
 DISCARDED_FOR = timedelta(hours=12)
 BAD_COPY, EXISTING_DRAFT, FAILED, GONE = "textos_no_validos", "borrador_existente", "error", "no_disponible"
+NOT_SENT = (ScheduledDealStatus.ERROR, ScheduledDealStatus.CANCELLED_PRICE, ScheduledDealStatus.CANCELLED_STOCK)
 STORE_NAME = "Amazon"
 NOTHING_GOOD, NOT_YET = "sin chollos que cumplan los filtros", "todavía no toca"
 
@@ -93,6 +93,7 @@ class Prepared:
     kind: Kind
     reference: str  # qué es el precio anterior (deals/domain/price_reference.py)
     ficha: Ficha | None = None  # la que ya tiene, si es uno que vuelve
+    returned: dict | None = None  # lo que necesita su política al publicar, si es uno que vuelve
 
 
 def telegram_text(offer: Offer, copy: dict, generator: TelegramPostGenerator) -> str:
@@ -253,9 +254,9 @@ class PrepareDeal:
             if status == ScheduledDealStatus.PUBLISHED:
                 values = {"status": PUBLISHED}
                 await self.repo.clear_failure(sent=True)
-            elif status == ScheduledDealStatus.ERROR:
+            elif status in NOT_SENT:  # también si el dueño la hizo suya y no salió
                 values = {"status": DISCARDED, "discard_reason": FAILED}
-            else:  # borrada, cancelada o hecha suya por el dueño
+            else:  # borrada, cancelada a mano o hecha suya por el dueño
                 values = {"status": DISCARDED, "discard_reason": OWNER_REMOVED}
             await self.repo.update_candidate(candidate_id, not_before=now + self.repeat, **values)
         await self.repo.commit()
@@ -320,8 +321,9 @@ class PrepareDeal:
                 await self.repo.update_candidate(item.id, copy=copy)
                 await self.repo.commit()  # si no da tiempo ahora, ya estará hecho
             await self.repo.commit()
-            copy = {**copy, "title": title}
+            copy, returned = {**copy, "title": title}, None
             if ficha:
+                returned = {"max_price": item.max_price, "short": copy["short"], "long": copy["long"]}
                 web = web_fields(ficha, short=copy["short"], long=copy["long"])
                 copy |= {"short": web["short_description"], "long": web["description"],
                          "category_id": ficha.category_id, "subcategory_id": ficha.subcategory_id}
@@ -330,7 +332,9 @@ class PrepareDeal:
             kind = Kind(candidate.brand, product_types(slug, candidate.target))
             if self._similar_to_near(kind):
                 continue
-            prepared = Prepared(candidate, offer, copy, kind, reference_type(offer, seen.get(item.asin)), ficha)
+            prepared = Prepared(
+                candidate, offer, copy, kind, reference_type(offer, seen.get(item.asin)), ficha, returned
+            )
             # Con esa categoría repite tipo con lo de al lado y puede haber otro que no.
             # Si al final no lo hay, sale este: no se pierde el hueco.
             if repeats_type(kind, near) > repeats_type(item.kind, near) and any(
@@ -351,7 +355,7 @@ class PrepareDeal:
             problems.append(SELLER_CHANGED)
         if returned and not is_new(offer):
             problems.append(NOT_NEW)
-        if returned and offer.price and offer.price > item.price * MAX_RISE:
+        if returned and offer.price and offer.price > item.max_price:
             problems.append(PRICE_UP)
         return problems
 
@@ -414,7 +418,7 @@ class PrepareDeal:
                     "seller_id": offer.seller_id,
                     "show_keepa_chart": ficha.show_keepa_chart if ficha else True,
                     "deal_id": candidate.deal_id if ficha else await self.repo.reusable_deal_id(offer.asin),
-                    "returned": ficha is not None,
+                    "returned": prepared.returned,
                 },
                 author_id(self.settings),
                 origin=ORIGIN_AUTO,

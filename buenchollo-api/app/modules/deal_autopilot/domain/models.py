@@ -99,10 +99,12 @@ class AutopilotCandidate(Base):
     copy: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     scheduled_deal_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
     origin: Mapped[str] = mapped_column(String(12), nullable=False, default=FROM_SEARCH, server_default=FROM_SEARCH)
-    # Solo los que vuelven: su ficha, cuándo entraron en la cola y cuándo se publicaron.
+    # Solo los que vuelven: su ficha, cuándo entraron en la cola, cuándo se publicaron y
+    # hasta qué precio pueden salir.
     deal_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
     proposed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    max_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     test_message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

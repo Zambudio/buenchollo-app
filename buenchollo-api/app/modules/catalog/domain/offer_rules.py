@@ -140,7 +140,18 @@ def _dropped(state: OfferState, obs: Observation, cfg: RulesConfig) -> bool:
     reference = state.offer_price
     if state.notified_price is not None:
         reference = min(reference, state.notified_price)
-    return obs.price <= reference * (Decimal("1") - Decimal(cfg.price_drop_percent) / Decimal("100"))
+    return is_drop(reference, obs.price, cfg)
+
+
+def is_drop(before: Decimal, price: Decimal, cfg: RulesConfig) -> bool:
+    """¿Ha bajado lo bastante para volver a proponerlo?"""
+    return price <= before * (Decimal("1") - Decimal(cfg.price_drop_percent) / Decimal("100"))
+
+
+def notified_after(notified: Decimal | None, price: Decimal, cfg: RulesConfig) -> Decimal | None:
+    """El precio del último aviso, después de ver `price`. Si ha subido tanto que volver a
+    aquel sería otra bajada, la siguiente se mide desde aquí: el aviso pudo no salir."""
+    return price if notified is not None and is_drop(price, notified, cfg) else notified
 
 
 def _is_deal_again(state: OfferState, obs: Observation, cfg: RulesConfig) -> bool:

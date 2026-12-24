@@ -4,21 +4,24 @@
 import logging
 import re
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from app.core.config import Settings
-from app.modules.deal_autopilot.domain.identity import title_keys
+from app.modules.catalog.domain.offer_rules import is_drop
+from app.modules.deal_autopilot.domain.ficha_text import quotes_offer
+from app.modules.deal_autopilot.domain.identity import ProductIndex, ProductRef, title_keys
 from app.modules.deal_autopilot.domain.models import MODE_OFF, RETURNED, UNSENT
 from app.modules.deal_autopilot.domain.returns import (
     RETURN_TARGET,
     Ficha,
+    highest_price,
     return_rules,
     return_score,
     return_window,
 )
 from app.modules.deal_autopilot.domain.rhythm import MADRID
 from app.modules.deal_autopilot.domain.rules import Offer, Rules, offer_problems
-from app.modules.deal_autopilot.infrastructure.repository import AutopilotRepository
-from app.modules.telegram.application.reprice import may_quote_old_price
+from app.modules.deal_autopilot.infrastructure.repository import AutopilotRepository, SentDeal
 
 logger = logging.getLogger(__name__)
 
@@ -26,14 +29,13 @@ logger = logging.getLogger(__name__)
 ONE_MORE_NIGHT = timedelta(days=2)
 
 _ASIN = re.compile(r"^[A-Z0-9]{10}$")
-_COUPON = re.compile(r"cup[oó]n|c[oó]digo promo", re.I)
 
 
 def web_fields(ficha: Ficha, *, short: str, long: str) -> dict:
     """La ficha tal como la tiene el dueño. `short` y `long`, recién escritos, solo donde
-    no hay nada suyo o donde puede hablar de un precio o un cupón que ya no valen."""
+    no hay nada suyo o donde cita un precio, un descuento o un cupón que ya no valen."""
     def text(own: str | None, new: str) -> str:
-        return new if not own or _outdated(ficha, own) else own
+        return new if not own or quotes_offer(own, prices=ficha.prices, coupon=ficha.coupon_code) else own
 
     kept = {
         "title": ficha.title, "brand": ficha.brand, "image_url": ficha.image_url, "images": list(ficha.images),
@@ -50,19 +52,13 @@ def web_fields(ficha: Ficha, *, short: str, long: str) -> dict:
     }
 
 
-def _outdated(ficha: Ficha, text: str) -> bool:
-    code = (ficha.coupon_code or "").strip().lower()
-    return bool(_COUPON.search(text)) or bool(code and code in text.lower()) or may_quote_old_price(
-        text, old_price=ficha.offer_price or 0, previous_price=ficha.previous_price,
-        old_discount=ficha.discount_percentage,
-    )
-
-
 class ReturnedDeals:
     def __init__(self, repo: AutopilotRepository, settings: Settings):
         self.repo = repo
         self.rules = return_rules(Rules.from_settings(settings))
-        self.window = return_window(timedelta(days=settings.autopilot_repeat_days))
+        self.repeat = timedelta(days=settings.autopilot_repeat_days)
+        self.window = return_window(self.repeat)
+        self._sent: list[SentDeal] | None = None
 
     async def propose(self, deal, now: datetime) -> bool:
         """True si ha entrado en la cola. Un fallo con uno no afecta a los demás."""
@@ -83,9 +79,11 @@ class ReturnedDeals:
         past = await self.repo.past_of(deal.id)
         if past.pending:
             return "ya está programado"
-        if not past.cancelled and await self.repo.removed_by_owner(asin, now):
+        # Solo lo trae antes otra programación suya que tampoco salió, posterior a quitarlo.
+        removed_until = await self.repo.removed_until(asin, now)
+        if removed_until and not (past.cancelled_at and past.cancelled_at > removed_until - self.repeat):
             return "lo quitó el dueño de la cola"
-        origin = UNSENT if past.cancelled and past.published_at is None else RETURNED
+        origin = UNSENT if past.cancelled_at and past.published_at is None else RETURNED
         published_at = past.published_at or (deal.created_at if origin == RETURNED else None)
         # Los avisos antiguos a Admin los reenviaba el dueño a mano: cuentan como publicados.
         last = max((at for at in (published_at, past.noticed_at) if at is not None), default=None)
@@ -100,6 +98,11 @@ class ReturnedDeals:
         seen = await self.repo.seen_prices([asin], today)
         if problems := offer_problems(offer, self.rules, None, now, seen.get(asin)):
             return problems[0]
+        sent = await self._last_sent(past.ref)
+        if sent and past.came_back_at and past.came_back_at > sent.at:
+            sent = None  # desde entonces ha vuelto: no hace falta que esté más barato
+        if sent and not is_drop(sent.price, deal.current_price, await self.repo.review_config()):
+            return "no ha bajado desde que se publicó"
         entered = await self.repo.upsert_return({
             "asin": asin,
             "title": deal.title[:200],
@@ -117,11 +120,18 @@ class ReturnedDeals:
             "origin": origin,
             "deal_id": deal.id,
             "last_published_at": published_at,
+            "max_price": highest_price(Decimal(str(deal.current_price)), sent.price if sent else None),
         }, now)
         if not entered:
             return "ya reservado para salir"
         await self.repo.look_again()
         return None
+
+    async def _last_sent(self, ref: ProductRef) -> SentDeal | None:
+        """La última publicación del producto o de una variante, por cualquier vía."""
+        if self._sent is None:  # una vez por revisión (ADR-028)
+            self._sent = await self.repo.sent_deals()
+        return max((sent for sent in self._sent if ref in ProductIndex([sent.ref])), key=lambda s: s.at, default=None)
 
     async def pending(self, now: datetime) -> list[str]:
         """Los que siguen en oferta y aún no se han podido proponer: no habían cumplido el
@@ -130,7 +140,7 @@ class ReturnedDeals:
 
     async def keep_alive(self, now: datetime) -> None:
         """Cierra los que ya han salido por otra vía. Los demás, si siguen en oferta tras la
-        revisión, aguantan otro día en la cola; con el automático parado, no."""
+        revisión, aguantan otro día en la cola (14 como mucho); con el automático parado, no."""
         await self.repo.close_published_returns(now)
         state = await self.repo.state()
         if state is None or state.mode == MODE_OFF:

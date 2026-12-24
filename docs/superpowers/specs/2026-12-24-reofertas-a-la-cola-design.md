@@ -34,15 +34,15 @@ Ninguno contradice el encargo.
 3. **Cola** (`autopilot_candidates`): la misma tabla, el mismo ritmo y la misma elección. Los que vuelven llevan `origin`, su `deal_id`, cuándo entraron y
    cuándo se publicaron por última vez.
 4. **Orden**: el dueño ya los eligió una vez, así que suman puntos para quedar en la parte alta, sin saltarse la variedad. Mientras la revisión
-   confirme que siguen en oferta, se renuevan cada noche, como los demás cuando la búsqueda los vuelve a ver. Con el automático apagado no se renuevan.
+   confirme que siguen en oferta, se renuevan cada noche (14 días como mucho), como los demás cuando la búsqueda los vuelve a ver. Con el automático apagado no se renuevan.
    Cuándo se cierran, vuelven o caducan: tabla de la [ADR-033](../../adr/ADR-033-reofertas-a-la-cola-automatica.md).
 5. **Preparación** (`prepare.py`): otra consulta a Amazon, con mínimo del 10 % (el que se enseña, como en lo manual), máximo del 50 %, inflados fuera, sin
-   precio mínimo, nuevo y a no más de un 10 % por encima del precio con el que entró. Texto de Telegram nuevo, con las mismas comprobaciones que los
+   precio mínimo, nuevo y a no más de un 10 % por encima del precio con el que entró, siempre por debajo del de la última publicación. Texto de Telegram nuevo, con las mismas comprobaciones que los
    demás: el antiguo puede hablar de fechas, cupones o precios pasados. Título, descripción, fotos y categoría, los de la ficha.
 6. **Publicación** (`policy.py` y el worker de siempre): última consulta a Amazon con esas mismas reglas.
 7. **Panel**: de dónde viene cada candidato y cuándo se publicó por última vez.
 
-**Migración** `20261224120000`: cuatro columnas en `autopilot_candidates` (`origin`, `deal_id`, `proposed_at`, `last_published_at`), nulas o con valor por
+**Migración** `20261224120000`: cinco columnas en `autopilot_candidates` (`origin`, `deal_id`, `proposed_at`, `last_published_at`, `max_price`), nulas o con valor por
 defecto.
 
 ## 4. Programado que no sale por no llegar al 10 %

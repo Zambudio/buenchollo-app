@@ -96,19 +96,26 @@ fallo siguen igual.
 
 - **Reglas**: las de los demás automáticos, incluido el máximo del 50 %, los inflados y los casi iguales. Cambian cuatro cosas: el descuento mínimo es
   el 10 %, no hay precio mínimo, no se mira la marca ni el tipo de producto, y suman puntos para salir de los primeros.
-- **Justo antes de salir** se consulta Amazon dos veces, al preparar y al publicar. Si no hay stock, no cumple o ha subido más de un 10 % desde que entró, no sale.
+- **Justo antes de salir** se consulta Amazon dos veces, al preparar y al publicar. Si no hay stock, no cumple, ha subido más de un 10 % desde que entró
+  o ha recuperado el precio de la última vez, no sale.
+- **Más barato que la última vez**: se compara con lo último publicado del producto o de una variante, a mano o no, y tiene que bajar lo que pide la revisión de
+  precios (5 % si no se ha cambiado). No hace falta si desde entonces dejó de estar en oferta y ha vuelto, o si se canceló una programación del dueño.
 - **Plazo**: 10 días sin publicarse, él o una variante, en cualquier canal; si `AUTOPILOT_REPEAT_DAYS` es mayor, manda ese. El que vuelve antes entra al
   cumplirlo, si sigue en oferta. La búsqueda conserva sus 7 días: con un 20 % o 15 % puede sacar antes el mismo producto.
 - **Si el dueño lo tiene programado**, no entra. Si lo programa cuando ya estaba en cola, sale solo lo del dueño y el de la cola se cierra: hace falta otra bajada.
 - **Si se descarta por algo pasajero** (sin stock, precio, vendedor, textos o un fallo de Telegram), la revisión lo devuelve a la cola cuando vence su plazo,
-  de 12 horas o 7 días, si sigue en oferta. No se reintenta en cada turno. Lo que el dueño quita de la cola no vuelve en 7 días.
+  de 12 horas o 7 días, si sigue en oferta. No se reintenta en cada turno. **A los 14 días de proponerse deja de
+  intentarse**, y antes si ya no llega al 10 %: hace falta una bajada nueva.
+- **Lo que el dueño quita de la cola** no vuelve en 7 días, salvo que después programe él otra y no salga por precio o stock.
 - **Entrega dudosa en Telegram**: una de los últimos 10 días del mismo producto lo frena. Una anterior, no.
 - **La ficha es la misma**: conserva URL, votos, comentarios, título, textos y fotos, también lo que se corrija con la automática ya reservada. La revisión pone
-  al día el precio, el descuento y la fecha de madrugada, y se repasan al salir. El cupón se borra, y una descripción que hable de precios, descuentos o
-  cupones se cambia por una nueva. El texto de Telegram lo escribe la IA de nuevo.
+  al día el precio, el descuento y la fecha de madrugada, y se repasan al salir. El cupón se borra, y un texto que cite un importe, un descuento, un
+  cupón, un «mínimo histórico» o uno de sus precios se cambia por uno nuevo; «relación calidad-precio» o «100 % algodón», no. El texto de Telegram lo escribe la IA de nuevo.
 - **Fecha de fin**: la de Amazon sale en Telegram, pero no se guarda en la ficha. La que puso el dueño se conserva.
-- **Caducan** al día siguiente, como los demás. En marcha o en prueba, la revisión los renueva cada noche si siguen en oferta. Con el automático
+- **Caducan** al día siguiente, como los demás. En marcha o en prueba, la revisión los renueva cada noche, hasta 14 días, si siguen en oferta. Con el automático
   apagado no, no se avisa a nadie y al encenderlo no reaparecen: hace falta una bajada nueva.
+- **Modo prueba**: enviar la muestra a Admin no lo saca de la cola. Con el mismo precio se repite a los 10 días o, si ya se ha puesto en marcha, sale en el
+  canal. Los de la búsqueda hacen lo mismo a los 7.
 - **Los que publicó el sistema** no entran por aquí: vuelven por la búsqueda, con su mínimo del 20 % o 15 %.
 
 Para ver los que esperan:

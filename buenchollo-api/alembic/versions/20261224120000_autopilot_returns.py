@@ -24,6 +24,7 @@ def upgrade() -> None:
     op.add_column(TABLE, sa.Column("deal_id", sa.Uuid(), nullable=True))
     op.add_column(TABLE, sa.Column("proposed_at", sa.DateTime(timezone=True), nullable=True))
     op.add_column(TABLE, sa.Column("last_published_at", sa.DateTime(timezone=True), nullable=True))
+    op.add_column(TABLE, sa.Column("max_price", sa.Numeric(10, 2), nullable=True))
     op.create_check_constraint(
         "ck_autopilot_candidates_origin", TABLE, "origin IN ('search', 'returned', 'unsent')"
     )
@@ -34,5 +35,5 @@ def downgrade() -> None:
     # El código anterior no sabría qué hacer con los que vuelven.
     op.execute(f"DELETE FROM {TABLE} WHERE origin <> 'search' AND status <> 'reserved'")
     op.drop_constraint("ck_autopilot_candidates_origin", TABLE, type_="check")
-    for column in ("last_published_at", "proposed_at", "deal_id", "origin"):
+    for column in ("max_price", "last_published_at", "proposed_at", "deal_id", "origin"):
         op.drop_column(TABLE, column)

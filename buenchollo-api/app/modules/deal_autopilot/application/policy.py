@@ -110,7 +110,10 @@ class AutopilotPolicy:
             return problems[0]
         if seller_changed((scheduled.auto_data or {}).get("seller_id"), product.seller_id):
             return SELLER_CHANGED
-        if float(product.current_price) > float(scheduled.offer_price) * MAX_RISE:
+        highest = float(scheduled.offer_price) * MAX_RISE
+        if is_returned(scheduled):
+            highest = min(highest, scheduled.auto_data["returned"]["max_price"])
+        if float(product.current_price) > highest:
             return PRICE_UP
         # La tarjeta enseña el precio anterior guardado: tiene que seguir siendo el de Amazon.
         if abs(float(product.original_price) - float(scheduled.regular_price or 0)) > 0.01:
@@ -166,11 +169,12 @@ class AutopilotPolicy:
 
     async def publishing(self, scheduled: ScheduledDeal) -> None:
         """Ha salido: ahora sí se actualiza la ficha que reaprovecha. En uno que vuelve,
-        con lo que el dueño haya corregido desde que se programó."""
+        con lo que el dueño haya corregido desde que se programó; si lo corregido cita la
+        oferta, con el texto nuevo y no con el que él quiso cambiar."""
         latest = {"current_price": float(scheduled.offer_price), "discount_percentage": scheduled.discount_percentage}
         if is_returned(scheduled) and (ficha := await self.repo.ficha(scheduled.deal_id)):
-            data = scheduled.auto_data["deal"]
-            latest |= web_fields(ficha, short=data["short_description"], long=data["description"])
+            written = scheduled.auto_data["returned"]
+            latest |= web_fields(ficha, short=written["short"], long=written["long"])
         await apply_auto_data(self.deal_service, scheduled, **latest)
 
     async def released(self, scheduled: ScheduledDeal, reason: str, now: datetime) -> None:
