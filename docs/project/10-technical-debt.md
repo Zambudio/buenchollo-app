@@ -280,7 +280,8 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
   humo de rembg. (d) `TelegramPanel.test.tsx` espera 700 ms reales, y
   `useAuth.test.tsx` da 50 ms fijos a cada paso y puede fallar con el PC cargado: usar `waitFor`. (e) Acciones de GitHub y Node 20 sin soporte; `pytest-asyncio` y `pip-audit`
   sin fijar. (f) `uptime.yml` pide cada 15 min y GitHub lo ejecuta cada 3-10 h. (g) `test_scheduled_tasks_api.py` necesita un perfil que crea
-  `test_blog_api.py`: que cree el suyo.
+  `test_blog_api.py`: que cree el suyo. (h) La CI no pone `SCHEDULER_ENABLED=false`, y el 2026-12-24 una de integración falló en `main` a
+  las :50:00: la publicación programada real cogió su fila y pidió el precio a Amazon sin credenciales. Falta confirmar qué prueba deja encendido el planificador y apagarlo.
 - **TD-111 — Subir Baileys a 7.0.2 o posterior.** En `develop` y probado contra WhatsApp; al hacerlo, quitar el acuse propio
   (`whatsapp-gateway/src/status.js`) y ver si sobra el envío propio de imágenes. Guía: [`WHATSAPP.md`](../guides/WHATSAPP.md#cortes-cada-50-minutos).
 - **TD-112 — Archivos por quitar o mover.** `buenchollo-api/data/categories.json` lo escribe la aplicación en marcha y está versionado: pasarlo a la
