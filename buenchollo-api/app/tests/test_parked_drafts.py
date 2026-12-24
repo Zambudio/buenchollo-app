@@ -60,3 +60,11 @@ def test_aparcado_por_stock_se_activa_si_vuelve_dentro_de_la_tolerancia():
 def test_por_debajo_del_descuento_minimo_queda_sin_oferta():
     result = decide_parked("out_of_stock", Decimal("95"), Decimal("100"), _obs("95", discount=5, reference="100"), CFG)
     assert result == ("no_offer", "out_of_stock")
+
+
+def test_aparcado_por_descuento_bajo_vuelve_solo_si_llega_al_minimo():
+    """Nunca pasa por la web como «Sin oferta»: espera en borrador (ADR-033)."""
+    assert is_eligible(_draft(parked_reason="low_discount"))
+    for price, expected in (("95", ("none", None)), ("120", ("none", None)), ("90", ("activate", "deal_again"))):
+        obs = _obs(price, discount=5, reference="100")
+        assert decide_parked("low_discount", Decimal("92"), Decimal("100"), obs, CFG) == expected

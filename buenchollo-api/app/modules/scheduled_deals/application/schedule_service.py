@@ -169,6 +169,8 @@ class ScheduleService:
             # Sin saber qué es el precio anterior, recomendado: nunca se afirma de más.
             reference = data.get("price_reference_type") or AMAZON_LIST_PRICE
             auto_data = {"seller_id": data.get("seller_id"), "reference_type": reference}
+            if data.get("returned"):
+                auto_data["returned"] = data["returned"]  # lo lee su política al publicar
             deal_data["price_reference_type"] = reference
         if auto and reused is not None:
             # La ficha no se toca hasta que salga: los datos esperan aquí.

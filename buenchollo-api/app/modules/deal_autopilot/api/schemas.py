@@ -25,6 +25,8 @@ class QueueItem(BaseModel):
     previous_price: float
     discount_pct: int
     score: float
+    origin: Literal["search", "returned", "unsent"]
+    last_published_at: datetime | None
 
 
 class FilterCount(BaseModel):

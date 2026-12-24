@@ -57,7 +57,7 @@ app/
     │   ├── infrastructure/# repositorios, adapters externos
     │   └── api/           # router FastAPI, schemas Pydantic
     ├── products/          # preview Amazon (DIP con Protocols e integración ProductAIEnricher)
-    ├── catalog/           # catálogo permanente: products + product_listings, reglas de oferta, aviso de reactivación (ADR-017), histórico de precios (ADR-020)
+    ├── catalog/           # catálogo permanente: products + product_listings, reglas de oferta, qué hacer con lo que vuelve (ADR-017, ADR-033), histórico de precios (ADR-020)
     ├── submissions/       # propuestas de chollos de usuarios: check-link, imágenes (Pillow→WebP), moderación admin
     ├── affiliates/        # canonicalización/reescritores de URL + Awin/Tradedoubler: registro de programas, feeds, importación al editor y reglas de publicación (ADR-019)
     ├── telegram/          # publicación al canal, formato emoji premium, hashtags IA; canal principal con el mensajero o el bot (ADR-031)
@@ -70,7 +70,7 @@ app/
     ├── comments/          # comentarios de chollos
     ├── blog/ · blog_comments/  # CMS del blog (ADR-011) y sus comentarios
     ├── blog_autopublish/  # publicador automático del blog desde Drive: Amazon, quitafondos rembg, portada IA (ADR-027)
-    ├── deal_autopilot/    # publicación automática de chollos de Amazon: apagado, prueba o en marcha desde /admin/automatico (ADR-029)
+    ├── deal_autopilot/    # publicación automática de chollos de Amazon: apagado, prueba o en marcha desde /admin/automatico (ADR-029); también los del dueño que vuelven a estar en oferta (ADR-033)
     ├── store_search/      # «Buscar en otras tiendas»: Amazon y catálogo de Awin a petición, con tope y caché (ADR-032)
     ├── analytics/         # analítica first-party (ADR-014) y búsquedas sin resultado (ADR-030)
     ├── scheduled_deals/   # publicaciones programadas (web + Telegram)

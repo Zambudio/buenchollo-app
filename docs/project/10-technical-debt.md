@@ -231,6 +231,13 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
     Amazon. Arreglo: usar siempre `shown_discount` y redondear igual en la web.
   - Un automático cuyo descuento cae justo en ,5 al recalcularlo puede enseñar un punto más que antes.
   - Si se cancela el relanzamiento de un chollo ya publicado, su ficha sigue activa en la web, aunque no llegue al 10 %.
+- **TD-120 — Una variante de otro precio puede dejar fuera un chollo que vuelve** (PR #238). La bajada se mide también contra la última variante publicada, y en
+  tamaños o capacidades el precio normal es otro: si sale la de 65" a 880 € y luego la de 55" a 500 €, la de 65" no entra al bajar a 700 €. Entra cuando deja de
+  estar en oferta y vuelve. De 663 fichas del dueño ya enviadas, 3 cumplen la condición previa; de las 19 bajadas de 7 semanas, ninguna se perdió. Encaja con «mejor
+  perder una publicación que repetirla». Decide el dueño si se separan por tamaño (`_last_sent`, `deal_autopilot/application/returns.py`).
+- **TD-121 — `sent_deals()` crece con el catálogo.** La revisión diaria lee la última publicación de todas las fichas: 864 filas y 150 KB el 2026-12-24, unos 8 MB al mes.
+  Bastaría con pedir solo los productos que se van a proponer. No hace falta mientras siga por debajo del 1 % de los 5 GB
+  ([ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md)).
 - **TD-97 — La imagen base del mensajero está fijada por huella** y no recibe parches sola. Revisarla al actualizar Telethon.
 
 ## 🟢 Baja — quitafondos del blog (2026-12-23)
@@ -274,8 +281,8 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
 - **TD-109 — Entrada y bienvenida en la web.** (a) Un admin que entra por `/login?redirect=/admin` acaba en la portada, porque `/admin` se
   monta antes de que responda `/auth/me`: `admin.tsx` debe esperarla. (b) `registro.tsx` repite la petición de bienvenida que ya hace
   `AuthProvider`, y la marca de «enviada» de la API no es atómica: dos peticiones a la vez pueden enviar dos correos.
-- **TD-110 — Pruebas y CI.** (a) Marcar como obligatorios en `main` los checks de la pasarela de WhatsApp y del mensajero (ajuste del dueño en
-  GitHub). (b) La mitad del tiempo de las unitarias es codificar WebP en las pruebas del publicador del blog: usar fotos pequeñas o dobles.
+- **TD-110 — Pruebas y CI.** (a) Marcar como obligatorio el check del mensajero en `main` y `develop` (ajuste del dueño en GitHub); el de la
+  pasarela de WhatsApp ya lo es. (b) La mitad del tiempo de las unitarias es codificar WebP en las pruebas del publicador del blog: usar fotos pequeñas o dobles.
   (c) Faltan pruebas del latido, de los límites diarios de `store_search`, del montaje de `deal_autopilot/factory.py` y de `server.js`, y un
   humo de rembg. (d) `TelegramPanel.test.tsx` espera 700 ms reales, y
   `useAuth.test.tsx` da 50 ms fijos a cada paso y puede fallar con el PC cargado: usar `waitFor`. (e) Acciones de GitHub y Node 20 sin soporte; `pytest-asyncio` y `pip-audit`
@@ -373,8 +380,8 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
   El panel solo reconoce el producto por `external_id`; las propuestas sí buscan también
   por URL canónica y reactivan el existente. Unificar la búsqueda en `DealService`.
 - **TD-44 — Menores de la revisión final del catálogo permanente.** (1) Un producto que
-  entra y sale de stock a diario se reactiva cada día y sube a «Últimos» (el aviso a Admin
-  sí está limitado a 1 cada 7 días). (2) Sin credenciales de Amazon todos los lotes fallan
+  entra y sale de stock a diario se reactiva cada día y sube a «Últimos» (para
+  volver a publicarlo sí hacen falta 10 días). (2) Sin credenciales de Amazon todos los lotes fallan
   y aun así el run queda `completed`: registrar cuántos lotes fallaron o marcarlo fallido.
   (3) Revivir un chollo caducado como `scheduled` oculta su ficha indexada hasta la hora
   programada. (4) Sin savepoint por listing: un error de BD en uno revierte la revisión

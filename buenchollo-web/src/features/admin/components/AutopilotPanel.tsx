@@ -48,6 +48,12 @@ const FILTER_LABELS: Record<string, string> = {
   repetido: "Ya publicado o programado",
 };
 
+/** Chollos del dueño que vuelven a la cola; los de la búsqueda no llevan etiqueta. */
+const RETURN_LABELS: Record<string, string> = {
+  returned: "Vuelve a bajar",
+  unsent: "Programado que no salió",
+};
+
 const moment = (value: string | null) => (value ? formatDateTime(value) : "nunca");
 
 const sectionCls = "bg-surface-800 border border-surface-700 p-4 sm:p-5";
@@ -202,14 +208,22 @@ function Queue({ data }: { readonly data: AutopilotStatus }) {
         <ul className="mt-3 divide-y divide-surface-700">
           {data.queue.map((item) => (
             <li key={item.asin} className="py-2 sm:flex sm:items-baseline sm:gap-4">
-              <a
-                href={`https://www.amazon.es/dp/${item.asin}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block min-w-0 flex-1 break-words text-sm hover:text-cyan-glow"
-              >
-                {item.title}
-              </a>
+              <div className="min-w-0 flex-1">
+                <a
+                  href={`https://www.amazon.es/dp/${item.asin}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block break-words text-sm hover:text-cyan-glow"
+                >
+                  {item.title}
+                </a>
+                {RETURN_LABELS[item.origin] && (
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    <span className="text-cyan-glow">{RETURN_LABELS[item.origin]}</span> · Última
+                    publicación: {moment(item.last_published_at)}
+                  </p>
+                )}
+              </div>
               <span className="whitespace-nowrap font-mono text-xs">
                 {formatPrice(item.price)}{" "}
                 <s className="text-muted-foreground">{formatPrice(item.previous_price)}</s> −
@@ -232,7 +246,8 @@ function Filters({ data }: { readonly data: AutopilotStatus }) {
         En los últimos {data.filter_days} días ha visto {seen} productos y han pasado {passed}.
         Descuento admitido: del {data.min_discount} % ({data.min_discount_expensive} % desde{" "}
         {data.expensive_from} €) al {data.max_discount} %; precio mínimo,{" "}
-        {formatPrice(data.min_price)}.
+        {formatPrice(data.min_price)}. A los tuyos que vuelven a estar en oferta les basta con el 10
+        %, sin precio mínimo ni filtro de marcas.
         {data.similar_hours > 0 &&
           ` Como mucho uno de la misma marca y tipo de producto cada ${data.similar_hours} horas, contando los tuyos.`}
       </p>

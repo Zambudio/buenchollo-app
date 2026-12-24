@@ -215,7 +215,7 @@ no se modifica.
   verdad (~1 s por cada 10 productos) y escribe solo en la base local. Telegram está
   apagado con `TELEGRAM_ENABLED=false` (desde 2026-11-06; antes los `TELEGRAM_*=''` no
   servían: PowerShell borra las variables vacías y la API leía el token real del `.env`),
-  así que el aviso al canal Admin solo queda en el log de la API. Para ver la ficha de un chollo sin oferta basta con que la revisión termine alguno, o
+  así que nada llega a los canales. Lo que vuelve a estar en oferta entra en la cola de *Admin → Automático*. Para ver la ficha de un chollo sin oferta basta con que la revisión termine alguno, o
   forzarlo en la base local:
   `UPDATE deals SET status='expired', offer_end_reason='price_increase', last_price_check_at=now() WHERE slug='…';`
 

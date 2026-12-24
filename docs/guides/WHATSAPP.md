@@ -20,7 +20,7 @@ Admin. Si no, sigue llegando como antes, para no perder ninguna publicación. El
 | Chollo desde el panel o programado (canal en `WHATSAPP_CHANNELS`) | Automático | No |
 | Chollo en un canal fuera de `WHATSAPP_CHANNELS` | No | Sí |
 | Resumen del domingo (sale en el Admin) | Automático si `admin` cuenta: collage y texto completo, sin repetir el mismo texto en 24 h | Solo si `admin` no cuenta |
-| Republicación por bajada de precio | No (pide revisión antes de reenviar) | No, con `WHATSAPP_ENABLED` |
+| Chollo que vuelve a estar en oferta (sale por la [cola automática](PUBLICACION-AUTOMATICA.md#chollos-que-vuelven)) | Automático | No |
 
 WhatsApp no tiene API oficial para Canales. La pasarela se vincula a la cuenta que administra el Canal como un
 **dispositivo vinculado** más (lo mismo que WhatsApp Web) con [Baileys](https://github.com/WhiskeySockets/Baileys),

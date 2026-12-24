@@ -4,6 +4,20 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-24 · Los chollos que vuelven, a la cola automática (sin desplegar)
+
+- **Problema**: la revisión de madrugada mandaba a Admin los chollos que volvían a estar en oferta, y el dueño los reenviaba a mano.
+- **Ahora** entran en la cola automática, igual que los programados que no salieron por precio, stock o descuento. Se comprueban otra vez en Amazon y salen en el
+  canal principal, la web y las redes. Se actualiza la ficha que ya tenían ([ADR-033](docs/adr/ADR-033-reofertas-a-la-cola-automatica.md)).
+- **Reglas**: mínimo del 10 % y sin precio mínimo para estos; el resto conserva el 20 % o 15 % y los 12 €. 10 días sin repetir, contados desde que salió.
+- **Tras la revisión independiente** (mismo día): lo que publica el dueño cierra el de la cola; un descarte pasajero vuelve al vencer su plazo; entran también los
+  «Programar de nuevo» que no salieron y los que volvieron antes de los 10 días; lo caducado con el automático parado no reaparece.
+- **Tras la segunda revisión**: solo vuelve lo que ha bajado desde la última publicación, suya o de una variante; lo que quita el dueño no vuelve en 7 días
+  aunque viniera de una cancelada; se deja de insistir a los 14 días; los textos de la ficha solo se cambian si citan la oferta.
+- **Panel**: la cola dice de dónde viene cada uno y cuándo se publicó por última vez.
+- **Migración** `20261224120000`: cinco columnas en `autopilot_candidates`. Para volver atrás hay que deshacerla antes
+  ([guía](docs/guides/PUBLICACION-AUTOMATICA.md#volver-atrás)).
+
 ## 2026-12-24 · Revisión general (#236, desplegada a las 9:31)
 
 Repaso de todo el proyecto, sobre `204fdfb`. Lo que queda por hacer está en TD-107 a TD-119 y, lo que decide el dueño, en

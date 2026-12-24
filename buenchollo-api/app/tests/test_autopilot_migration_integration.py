@@ -1,4 +1,4 @@
-"""Migración `20261222120000` contra PostgreSQL real: se revierte y se vuelve a
+"""Migraciones del publicador automático contra PostgreSQL real: se revierten y se vuelven a
 aplicar con datos, dentro de una transacción que al final se deshace.
 
 El esquema de CI lo crea el ORM, así que tras `downgrade` + `upgrade` debe
@@ -30,21 +30,24 @@ pytestmark = [
                        reason="solo contra una BD desechable"),
 ]
 
-_FILE = Path(__file__).resolve().parents[2] / "alembic" / "versions" / "20261222120000_deal_autopilot.py"
+_VERSIONS = Path(__file__).resolve().parents[2] / "alembic" / "versions"
+_RETURNS = "20261224120000_autopilot_returns.py"
+_FILES = ("20261222120000_deal_autopilot.py", _RETURNS)
 _NEW_TABLES = {"autopilot_state", "autopilot_candidates", "autopilot_products"}
 _TOUCHED = _NEW_TABLES | {"scheduled_deals", "facebook_posts", "instagram_posts", "whatsapp_posts"}
 
 
-def _migration():
-    spec = importlib.util.spec_from_file_location("deal_autopilot_migration", _FILE)
+def _migration(name: str):
+    spec = importlib.util.spec_from_file_location("autopilot_migration", _VERSIONS / name)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-def _apply(sync_conn, step: str) -> None:
+def _apply(sync_conn, step: str, files: tuple[str, ...] = _FILES) -> None:
     with Operations.context(MigrationContext.configure(sync_conn)):
-        getattr(_migration(), step)()
+        for name in files if step == "upgrade" else reversed(files):
+            getattr(_migration(name), step)()
 
 
 def _columns(sync_conn) -> dict[str, dict[str, bool]]:
@@ -108,6 +111,25 @@ async def test_se_revierte_y_se_vuelve_a_aplicar_conservando_lo_programado(conn)
     assert (await conn.execute(
         text("SELECT count(*) FROM scheduled_deals WHERE id = :id"), {"id": schedule_id}
     )).scalar_one() == 1
+
+
+async def test_los_que_vuelven_no_le_llegan_al_codigo_anterior(conn):
+    """Lo que ya estaba en cola conserva sus datos y cuenta como de la búsqueda."""
+    async def add(asin, **extra):
+        await conn.execute(insert(Base.metadata.tables["autopilot_candidates"]).values(
+            asin=asin, title="x", raw_title="x", target="tv", family="tv", price=70, previous_price=100, discount_pct=30,
+            score=1, **extra,
+        ))
+    await add("B0BUSCADO1")
+    await add("B0VUELVE01", origin="returned")
+    await conn.run_sync(_apply, "downgrade", (_RETURNS,))
+    left = await conn.execute(text("SELECT asin FROM autopilot_candidates WHERE asin LIKE 'B0%1'"))
+    assert left.scalars().all() == ["B0BUSCADO1"]
+    await conn.run_sync(_apply, "upgrade", (_RETURNS,))
+    row = await conn.execute(text(
+        "SELECT origin, deal_id, proposed_at, last_published_at FROM autopilot_candidates WHERE asin = 'B0BUSCADO1'"
+    ))
+    assert tuple(row.one()) == ("search", None, None, None)
 
 
 async def test_recien_migrada_queda_apagada(conn):

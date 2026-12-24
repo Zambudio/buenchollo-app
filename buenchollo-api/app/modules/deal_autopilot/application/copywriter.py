@@ -99,12 +99,15 @@ class CopyWriter:
         self.tagger = tagger
         self.hashtags = list(hashtags)
 
-    async def write(self, offer: Offer, title: str, target: Target, nodes: Sequence[CategoryNode]) -> dict | None:
-        """Textos listos para publicar, o None si no han salido bien.
+    async def write(
+        self, offer: Offer, title: str, target: Target | None, nodes: Sequence[CategoryNode]
+    ) -> dict | None:
+        """Textos listos para publicar, o None si no han salido bien. Sin `target` (un
+        chollo que vuelve) no se elige categoría: ya tiene la suya.
         Lanza `AIUnavailable` si la IA no responde."""
         source = f"{offer.raw_title}\n" + "\n".join(offer.features)
         product = SimpleNamespace(title=offer.raw_title, description=source[:MAX_SOURCE])
-        nodes = [n for n in nodes if _plain(n.name) != "varios" or n.slug == target.subcategory]
+        nodes = [n for n in nodes if _plain(n.name) != "varios" or (target and n.slug == target.subcategory)]
         prompt = categories_for_prompt(nodes)
         for attempt in range(TRIES):
             data = await asyncio.to_thread(self.enricher.enrich_product, product, prompt, "openai")
@@ -113,7 +116,7 @@ class CopyWriter:
             copy = self._checked(data, source, offer.asin)
             if copy is None:
                 continue
-            category_id, subcategory_id = pick_category(data, nodes, target)
+            category_id, subcategory_id = pick_category(data, nodes, target) if target else (None, None)
             tags = await self.tagger.suggest_categories(offer.raw_title, copy["short"], self.hashtags)
             return {**copy, "title": title, "category_id": category_id, "subcategory_id": subcategory_id,
                     "tags": tags[:2]}

@@ -1,7 +1,7 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-from sqlalchemy import case, delete, exists, func, select, update
+from sqlalchemy import and_, case, delete, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -15,6 +15,7 @@ from app.modules.catalog.domain.models import (
     ProductListing,
 )
 from app.modules.catalog.domain.price_history import (
+    SOURCE_PRICE_CHECK,
     SOURCE_DEAL,
     AllTimeSummary,
     PriceObservation,
@@ -219,6 +220,14 @@ class CatalogRepository:
             return
         stmt = pg_insert(PriceHistory).values(list(rows.values()))
         excluded = stmt.excluded
+        # La hora a la que la revisión reactivó una ficha es la que la distingue de una
+        # publicación: otra lectura el mismo día no la borra.
+        reactivation = and_(
+            PriceHistory.source == SOURCE_PRICE_CHECK,
+            select(Deal.id).where(
+                Deal.listing_id == PriceHistory.listing_id, Deal.published_at == PriceHistory.observed_at
+            ).correlate(PriceHistory).exists(),
+        )
         stmt = stmt.on_conflict_do_update(
             constraint="uq_price_history_listing_day",
             set_={
@@ -229,8 +238,8 @@ class CatalogRepository:
                 ),
                 "reference_price": func.coalesce(excluded.reference_price, PriceHistory.reference_price),
                 "in_stock": func.coalesce(excluded.in_stock, PriceHistory.in_stock),
-                "source": excluded.source,
-                "observed_at": excluded.observed_at,
+                "source": case((reactivation, PriceHistory.source), else_=excluded.source),
+                "observed_at": case((reactivation, PriceHistory.observed_at), else_=excluded.observed_at),
             },
         )
         await self.session.execute(stmt)

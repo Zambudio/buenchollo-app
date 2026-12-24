@@ -83,8 +83,8 @@ def offer(n: int, *, title: str | None = None, parent: str | None = None, price=
     return Offer(
         asin=asin, raw_title=title or f"Sony Modelo{n} Pro, producto {n}", brand=brand, parent_asin=parent, price=price,
         previous_price=previous, image_url="https://m.media-amazon.com/x.jpg", images=("https://m.media-amazon.com/x.jpg",),
-        in_stock=True, condition="New", sold_by_amazon=True, affiliate_url=affiliate_link(asin, "nuestro-21"),
-        **{"seller_id": AMAZON_ES_MERCHANT_ID, **changes},
+        sold_by_amazon=True, affiliate_url=affiliate_link(asin, "nuestro-21"),
+        **{"seller_id": AMAZON_ES_MERCHANT_ID, "in_stock": True, "condition": "New", **changes},
     )
 
 
@@ -133,9 +133,9 @@ class Writer:
         self.calls += 1
         if self.error:
             raise self.error
-        node = next(n for n in nodes if n.slug == target.subcategory)
+        node = next(n for n in nodes if n.slug == target.subcategory) if target else None
         return {"title": title, "telegram": "Suena de maravilla en casa.", "short": "Sonido claro", "long": "• Bueno",
-                "category_id": node.parent_id, "subcategory_id": node.id, "tags": ["#Audio"]}
+                "category_id": node and node.parent_id, "subcategory_id": node and node.id, "tags": ["#Audio"]}
 
 
 class Bot:
@@ -175,6 +175,7 @@ class World:
         self.engine = engine
         self.amazon, self.writer, self.bot = Amazon(), Writer(), Bot()
         self.published, self.alerts = [], []
+        self.main_channel = None  # solo lo ponen las pruebas del mensajero
         self.now = next_day_at(10, 1)
         self.settings = Settings(
             telegram_enabled=True, telegram_bot_token="t", telegram_main_channel_id=MAIN, telegram_admin_channel_id=ADMIN, amazon_affiliate_tag="nuestro-21",
@@ -222,6 +223,7 @@ class World:
             publications=PublicationRecorder(TelegramPublicationRepository(session), DealRepository(session),
                                              self.settings, "scheduled"),
             auto_policy=AutopilotPolicy(AutopilotRepository(session), repo, self.deals(session), self.settings),
+            main_channel=self.main_channel,
         )
 
     async def publish(self, at: datetime | None = None):

@@ -19,6 +19,9 @@ class DealRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
 
+    def savepoint(self):
+        return self.session.begin_nested()
+
     @staticmethod
     def _base_deal_query():
         """Select(Deal) con las relaciones que casi todo endpoint necesita precargadas

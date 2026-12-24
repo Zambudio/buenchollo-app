@@ -16,7 +16,8 @@ del 2026-12-23 conservó iconos, formato y enlaces, sin remitente. El dueño qui
   Si a los 10 minutos no se ha visto, queda «sin confirmar»: marca en el panel y un aviso privado, y decide el dueño.
 - **Durante esos 10 minutos ese producto no sale por ninguna vía**, ni confirmando. Después hay un solo estado final, guardado en la base de datos.
 - **Una programada o manual del dueño solo cuenta como publicada si consta que salió** ella, o el mismo producto en los últimos 10 minutos. Si la frena
-  una duda sin revisar, queda en error y avisada. Una automática salta ese producto y sigue con otro.
+  una duda sin revisar, queda en error y avisada. Una automática salta ese producto y sigue con otro. A los chollos que vuelven solo los
+  frena una duda de los últimos 10 días ([ADR-033](ADR-033-reofertas-a-la-cola-automatica.md)).
 - Encargos en `telegram_relays`, con índice único por canal y chollo mientras están abiertos, y un registro propio en el servicio.
 - La sesión vive en un volumen de Docker propio. La imagen y el compose llegan desde git por SSH, no desde la carpeta compartida.
 - Interruptor `TELEGRAM_RELAY_ENABLED`, apagado por defecto. Parar el contenedor equivale a apagarlo.

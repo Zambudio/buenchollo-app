@@ -1,13 +1,13 @@
 """Borradores aparcados por el sistema (dominio puro, sin I/O).
 
 Cuando el worker de programaciones cancela una publicación por subida de precio
-o falta de stock/oferta, el chollo vuelve a borrador con `parked_reason`. La
+falta de stock/oferta o descuento por debajo del mínimo, el chollo vuelve a borrador con `parked_reason`. La
 revisión diaria los sigue consultando y, cuando el producto vuelve a estar
 disponible, publica la ficha:
 
 - si cumple las reglas de oferta (las mismas que reactivan un `expired` con ese
-  motivo, `offer_rules`) → «Activo», y el canal Admin recibe el aviso con el
-  anuncio para revisarlo (nunca se publica solo en el canal oficial);
+  motivo, `offer_rules`) → «Activo», y se propone para la cola automática
+  (ADR-033), que lo publica si sigue siendo buena oferta;
 - si no → «Sin oferta» (`expired`): ficha visible y encontrable, fuera de los
   listados de ofertas, y desde ahí la revisión diaria la reactiva como a
   cualquier otra.
@@ -28,7 +28,10 @@ from app.modules.catalog.domain.offer_rules import (
     is_deal_again,
 )
 
-PARKED_REASONS = frozenset({"price_increase", "out_of_stock"})
+# No llegaba al mínimo para publicarse a mano: espera en borrador hasta que llegue,
+# sin pasar por la web como «Sin oferta».
+LOW_DISCOUNT = "low_discount"
+PARKED_REASONS = frozenset({"price_increase", "out_of_stock", LOW_DISCOUNT})
 
 ParkedDecision = Literal["activate", "no_offer", "none"]
 
@@ -62,7 +65,7 @@ def decide_parked(
     """Qué hacer con un borrador aparcado según lo que informa la tienda.
 
     Devuelve ("activate", "deal_again"), ("no_offer", motivo) o ("none", None)
-    si el producto sigue sin stock, sin precio o retirado."""
+    si el producto sigue sin stock, sin precio, retirado o sin llegar al mínimo."""
     if not (obs.found and obs.in_stock) or obs.price is None:
         return ("none", None)
     parked = OfferState(
@@ -71,6 +74,8 @@ def decide_parked(
     )
     if is_deal_again(parked, obs, cfg):
         return ("activate", "deal_again")
+    if parked_reason == LOW_DISCOUNT:
+        return ("none", None)
     as_active = OfferState(
         status="active", offer_end_reason=None, offer_price=offer_price, previous_price=previous_price,
     )

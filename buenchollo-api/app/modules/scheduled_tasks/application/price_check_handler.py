@@ -34,6 +34,7 @@ from app.modules.catalog.domain.offer_rules import (
     OfferState,
     availability_of,
     decide,
+    notified_after,
     rules_config_from,
 )
 from app.modules.deals.domain.price_reference import OWN_PRICE_HISTORY, amazon_reference, is_automatic_reference
@@ -180,6 +181,7 @@ class PriceCheckHandler:
             if outcome is None:
                 continue
             self._write_observation(check, outcome, now)
+            self._follow_price(check, config)
             if not outcome.purge and (entry := self._history_entry(check, now)) is not None:
                 history.append(entry)
             if outcome.purge:
@@ -299,6 +301,13 @@ class PriceCheckHandler:
             deal.discount_percentage = obs.discount_percentage
         previous = _money(deal.previous_price)
         deal.savings_amount = previous - obs.price if previous is not None and previous > obs.price else None
+
+    @staticmethod
+    def _follow_price(check: ListingCheck, config: dict) -> None:
+        obs, deal = check.observation, check.deal
+        notified = _money(getattr(deal, "admin_notified_price", None))
+        if notified is not None and obs.price is not None and obs.in_stock:
+            deal.admin_notified_price = notified_after(notified, obs.price, rules_config_from(config))
 
     @staticmethod
     def _update_reference_type(deal, obs: Observation) -> None:

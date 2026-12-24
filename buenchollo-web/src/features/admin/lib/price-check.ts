@@ -13,6 +13,7 @@ export const REASON_LABEL: Record<string, string> = {
   price_increase: "Subió de precio",
   no_longer_deal: "Ya no es oferta",
   out_of_stock: "Sin stock",
+  low_discount: "No llegaba al 10 % de descuento",
   not_found: "Ya no está en la tienda",
   expired_date: "Caducada por fecha",
   manual: "Terminada a mano",

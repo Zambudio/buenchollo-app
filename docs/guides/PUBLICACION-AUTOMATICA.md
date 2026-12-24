@@ -35,7 +35,8 @@ y las 23:59.
 
 Procedimiento general: [`08-deployment.md`](../project/08-deployment.md). Lo particular de este cambio:
 
-1. **CI en verde** y merge `develop` → `main`.
+1. **CI en verde** y merge `develop` → `main`, por PR. Las dos ramas están protegidas, también para administradores: exigen siete comprobaciones en verde. Si
+   falla una prueba inestable, se repite el trabajo; la protección no se quita ni se rodea. La documentación posterior va igual.
 2. **Elegir el momento**: sin publicaciones programadas en los próximos 15 min ni una automática a punto de salir (en marcha, sale
    una cada 15-60 min; se ve en `/admin/automatico`), fuera de los minutos 38-59 (publicador del
    blog) y lejos de las 21:00.
@@ -49,6 +50,9 @@ Procedimiento general: [`08-deployment.md`](../project/08-deployment.md). Lo par
    $DOCKER exec buenchollo-api alembic current   # la última de alembic/versions (head)
    $DOCKER restart buenchollo-scheduler
    ```
+   **Entre los dos reinicios, no pulsar «Ejecutar ahora» en la revisión de precios** (panel de tareas programadas). La API nueva podría meter en la cola un
+   chollo que vuelve, y el scheduler anterior no sabe tratarlo: fallaría en todos los turnos y no publicaría nada automático hasta reiniciarlo.
+
    La migración espera como mucho 3 s a que se liberen las tablas. Si algo las tiene ocupadas, falla sin cambiar nada
    (`lock timeout` en el log) y el contenedor se reinicia y lo repite solo. Si se repite más de un minuto, buscar qué las
    ocupa (una copia de la BD en curso o una transacción abierta en el editor SQL) y cerrarlo.
@@ -78,6 +82,48 @@ Y aparte, los errores de cada red, los 429 de Amazon y la transferencia de Supab
 
 Pulsar **Apagado**. Lo que estaba reservado y sin enviar no sale. Lo que ya entró en las colas de WhatsApp, Facebook e
 Instagram sí termina de salir.
+
+## Chollos que vuelven
+
+La revisión diaria de precios, de madrugada, mete en la cola dos tipos de chollo del dueño ([ADR-033](../adr/ADR-033-reofertas-a-la-cola-automatica.md)):
+
+| En el panel | Qué es |
+|---|---|
+| **Vuelve a bajar** | Se publicó hace 10 días o más y vuelve a estar en oferta, o baja más |
+| **Programado que no salió** | Se canceló por precio, por stock o por no llegar al 10 %, y ya cumple |
+
+El panel dice también cuándo se publicó por última vez. Ya no llega nada de esto al canal Admin, salvo las muestras del modo prueba. Los avisos de
+fallo siguen igual.
+
+- **Reglas**: las de los demás automáticos, incluido el máximo del 50 %, los inflados y los casi iguales. Cambian cuatro cosas: el descuento mínimo es
+  el 10 %, no hay precio mínimo, no se mira la marca ni el tipo de producto, y suman puntos para salir de los primeros.
+- **Justo antes de salir** se consulta Amazon dos veces, al preparar y al publicar. Si no hay stock, no cumple, ha subido más de un 10 % desde que entró
+  o ha recuperado el precio de la última vez, no sale.
+- **Más barato que la última vez**: se compara con lo último publicado de esa ficha y del producto o una variante, a mano o no, y tiene que bajar lo que pide la revisión de
+  precios (5 % si no se ha cambiado). No hace falta si desde entonces dejó de estar en oferta y ha vuelto, o si se canceló una programación del dueño.
+- **Plazo**: 10 días sin publicarse, él o una variante, en cualquier canal; si `AUTOPILOT_REPEAT_DAYS` es mayor, manda ese. El que vuelve antes entra al
+  cumplirlo, si sigue en oferta. La búsqueda conserva sus 7 días: con un 20 % o 15 % puede sacar antes el mismo producto.
+- **Si el dueño lo tiene programado**, no entra. Si lo programa cuando ya estaba en cola, sale solo lo del dueño y el de la cola se cierra: hace falta otra bajada.
+- **Si se descarta por algo pasajero** (sin stock, precio, vendedor, textos o un fallo de Telegram), la revisión lo devuelve a la cola cuando vence su plazo,
+  de 12 horas o 7 días, si sigue en oferta. No se reintenta en cada turno. **A los 14 días de proponerse deja de
+  intentarse**, y antes si ya no llega al 10 %: hace falta una bajada nueva.
+- **Lo que el dueño quita de la cola** no vuelve en 7 días, salvo que después programe él otra y no salga por precio o stock.
+- **Entrega dudosa en Telegram**: una de los últimos 10 días del mismo producto lo frena. Una anterior, no.
+- **La ficha es la misma**: conserva URL, votos, comentarios, título, textos y fotos, también lo que se corrija con la automática ya reservada. La revisión pone
+  al día el precio, el descuento y la fecha de madrugada, y se repasan al salir. El cupón se borra, y un texto que cite un importe, un descuento, un
+  cupón, un «mínimo histórico» o uno de sus precios se cambia por uno nuevo; «relación calidad-precio» o «100 % algodón», no. El texto de Telegram lo escribe la IA de nuevo.
+- **Fecha de fin**: la de Amazon sale en Telegram, pero no se guarda en la ficha. La que puso el dueño se conserva.
+- **Caducan** al día siguiente, como los demás. En marcha o en prueba, la revisión los renueva cada noche, hasta 14 días, si siguen en oferta. Con el automático
+  apagado no, no se avisa a nadie y al encenderlo no reaparecen: hace falta una bajada nueva.
+- **Modo prueba**: enviar la muestra a Admin no lo saca de la cola. Con el mismo precio se repite a los 10 días o, si ya se ha puesto en marcha, sale en el
+  canal. Los de la búsqueda hacen lo mismo a los 7.
+- **Los que publicó el sistema** no entran por aquí: vuelven por la búsqueda, con su mínimo del 20 % o 15 %.
+
+Para ver los que esperan:
+
+```sql
+select origin, title, discount_pct, last_published_at, last_seen_at from autopilot_candidates where origin <> 'search' and status = 'ready';
+```
 
 ## Casi iguales
 
@@ -172,6 +218,9 @@ El porcentaje va siempre solo, igual que en lo manual («-43%»): no lleva «sob
      enviará. Las automáticas pendientes se cancelan: `status = 'cancelado_stock'`. Después,
      borrar desde el panel los chollos nuevos que crearon, que se quedan como «programado».
    - Instagram puede tardar más de 15 min si no contesta. Vale la misma regla.
+   Para volver a un código anterior a la ADR-033, además, con el automático apagado y el código nuevo todavía puesto: `alembic downgrade 20261223180000`. Quita
+   de la cola los que vuelven, que ese código no sabe publicar. Sin esto, la API anterior no arranca, porque no conoce la migración. Solo vale mientras
+   `20261224120000` sea la última (`alembic heads`).
 3. Lo normal es **dejarlo apagado y no quitar el código**: en «Apagado» ni busca, ni programa, ni publica.
 
    No se puede quitar la carpeta `deal_autopilot` tal cual, porque otras partes la usan: `store_search` (reglas de títulos, accesorios y enlaces, y el
