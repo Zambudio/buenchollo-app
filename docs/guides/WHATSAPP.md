@@ -89,8 +89,8 @@ Baileys 7.0.0-rc14 no acusa los nodos `<status>` (historias de contactos) y What
 `whatsapp-gateway/src/status.js` manda ese acuse; hay que quitarlo al subir a Baileys 7.0.1 o posterior (TD-111). En el mismo cambio, `libsignal`
 6.0.1 deja de escribir datos de la sesión en el registro.
 
-Para desplegarlo hay que **reconstruir la imagen** de `buenchollo-whatsapp`; la sesión vinculada está en el volumen y no se pierde. Está bien si
-pasan más de 60 min sin un corte 500 y 24 h sin `class="status"` en el registro. Pueden seguir saliendo 503 y 428 sueltos.
+Cualquier cambio en `whatsapp-gateway/` obliga a **reconstruir la imagen** de `buenchollo-whatsapp`; la sesión vinculada está en el volumen y no se pierde. Está bien
+si pasan más de 60 min sin un corte 500 y 24 h sin `class="status"` en el registro. Pueden seguir saliendo 503 y 428 sueltos.
 
 ### Secretos
 
