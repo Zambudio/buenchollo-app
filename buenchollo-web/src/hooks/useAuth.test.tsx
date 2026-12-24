@@ -428,6 +428,18 @@ describe("cambio de cuenta", () => {
     expect(auth.isAdmin).toBe(false);
   });
 
+  it("al entrar otra cuenta se vacía lo que una respuesta tardía guardó tras salir", async () => {
+    storeSession("u1");
+    mount();
+    await ready();
+    await settle();
+    await act(() => auth.signOut());
+    queryClient.setQueryData(["notifications", "list"], "avisos de u1");
+    await signIn("u2");
+    await waitFor(() => expect(auth.me?.user_id).toBe("u2"));
+    expect(queryClient.getQueryData(["notifications", "list"])).toBeUndefined();
+  });
+
   it("cambio directo de cuenta: descarta la respuesta tardía de la anterior", async () => {
     storeSession("u1");
     let respondOld!: (response: Response) => void;

@@ -47,6 +47,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isAdmin = me?.is_admin ?? false;
 
   const currentUser = useRef<User | null>(null);
+  const cachedUserId = useRef<string | null>(null);
   const loadingUserId = useRef<string | null>(null);
   const welcomedUserId = useRef<string | null>(null);
   const lastRequest = useRef(0);
@@ -106,8 +107,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const previousId = currentUser.current?.id;
       if (previousId !== nextUser?.id) {
         // Las claves de la caché no llevan el usuario: sin esto, la siguiente
-        // cuenta vería los datos de la anterior.
-        if (previousId) queryClient.clear();
+        // cuenta vería los datos de la anterior. También al entrar otra: una
+        // respuesta tardía pudo volver a guardarlos después de salir.
+        const cachedId = cachedUserId.current;
+        if (previousId || (cachedId && nextUser && cachedId !== nextUser.id)) queryClient.clear();
+        if (nextUser) cachedUserId.current = nextUser.id;
         setMe(null);
       }
       currentUser.current = nextUser;
