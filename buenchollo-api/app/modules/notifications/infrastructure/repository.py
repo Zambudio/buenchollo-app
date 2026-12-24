@@ -23,23 +23,26 @@ class NotificationRepository:
         )
         return result.scalar_one()
 
-    async def exists_for_alert_deal(self, alert_id: str, deal_id: str) -> bool:
+    async def notified_alert_ids(self, deal_id: str) -> set[str]:
+        """Alertas que ya avisaron de este chollo."""
         result = await self.db.execute(
-            select(Notification.id)
-            .where(
+            select(Notification.alert_id).where(
                 Notification.type == "alert_match",
-                Notification.alert_id == alert_id,
                 Notification.deal_id == deal_id,
+                Notification.alert_id.is_not(None),
             )
-            .limit(1)
         )
-        return result.scalar() is not None
+        return set(result.scalars())
 
     async def create(self, data: dict) -> Notification:
         notification = Notification(**data)
         self.db.add(notification)
         await self.db.flush()
         return notification
+
+    async def create_many(self, rows: list[dict]) -> None:
+        self.db.add_all([Notification(**row) for row in rows])
+        await self.db.flush()
 
     async def mark_unread_as_read(self, user_id: str) -> int:
         result = await self.db.execute(

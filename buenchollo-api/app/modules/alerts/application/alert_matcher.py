@@ -16,12 +16,15 @@ class AlertMatcher:
             return 0
 
         matches = await self.alerts.get_matching_for_deal(deal)
-        created = 0
+        if not matches:
+            return 0
+        notified = await self.notifications.notified_alert_ids(deal.id)
+        pending = [alert for alert in matches if alert.id not in notified]
+        if not pending:
+            return 0
 
-        for alert in matches:
-            if await self.notifications.exists_for_alert_deal(alert.id, deal.id):
-                continue
-            await self.notifications.create(
+        await self.notifications.create_many(
+            [
                 {
                     "user_id": alert.user_id,
                     "type": "alert_match",
@@ -31,10 +34,9 @@ class AlertMatcher:
                     "deal_id": deal.id,
                     "alert_id": alert.id,
                 }
-            )
-            await self.alerts.mark_triggered(alert)
-            created += 1
-
-        if created:
-            logger.info("Alertas: %d notificacion(es) creadas para deal_id=%s", created, deal.id)
-        return created
+                for alert in pending
+            ]
+        )
+        await self.alerts.mark_triggered(pending)
+        logger.info("Alertas: %d notificacion(es) creadas para deal_id=%s", len(pending), deal.id)
+        return len(pending)

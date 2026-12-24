@@ -130,7 +130,7 @@ async def test_get_checkable_incluye_el_borrador_aparcado_por_el_sistema(session
 async def test_get_checkable_prefiere_la_oferta_publica_al_borrador_aparcado(session):
     repo = CatalogRepository(session)
     public = await _add_linked(session, repo, _deal("B0REPOA016", status="expired"))
-    parked = _deal("B0REPOA016", status="draft")
+    parked = _deal("b0repoa016", status="draft")
     parked.parked_reason = "out_of_stock"
     await _add_linked(session, repo, parked)
 

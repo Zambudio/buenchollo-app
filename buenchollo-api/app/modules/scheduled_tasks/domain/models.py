@@ -6,6 +6,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     JSON,
     Numeric,
@@ -47,6 +48,7 @@ class ScheduledTask(Base):
 
 class ScheduledTaskRun(Base):
     __tablename__ = "scheduled_task_runs"
+    __table_args__ = (Index("ix_scheduled_task_runs_task_id_started_at", "task_id", "started_at"),)
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))
     task_id: Mapped[str] = mapped_column(
@@ -70,6 +72,7 @@ class ScheduledTaskRun(Base):
 
 class ScheduledTaskRunItem(Base):
     __tablename__ = "scheduled_task_run_items"
+    __table_args__ = (Index("ix_scheduled_task_run_items_run_id", "run_id"),)
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))
     run_id: Mapped[str] = mapped_column(
