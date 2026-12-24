@@ -120,7 +120,7 @@ La autoridad es la CI (`.github/workflows/ci.yml`): pruebas unitarias y de integ
 
 El registro canónico es [`10-technical-debt.md`](10-technical-debt.md). Lo más relevante hoy:
 
-1. Rotar y verificar el token de Cloudflare Tunnel (TD-21) y, tras desplegar la revisión general, regenerar las claves de la TD-114. Las decisiones que esperan al dueño están [en un solo sitio](10-technical-debt.md#decisiones-pendientes-del-dueño).
+1. Rotar y verificar el token de Cloudflare Tunnel (TD-21) y regenerar las claves de la TD-114, que ya se puede. Las decisiones que esperan al dueño están [en un solo sitio](10-technical-debt.md#decisiones-pendientes-del-dueño).
 2. El NAS ejecuta la copia de trabajo del share: mantenerla siempre en `main` (TD-31).
 3. Operación: configurar `TELEGRAM_OPS_CHAT_ID` en el `.env` del NAS, vigilar la transferencia de Supabase antes del 2027-01-12 (TD-74), copias de la BD fuera del NAS (TD-52) y latido del scheduler (TD-60, TD-72).
 4. Redes de afiliación: Awin ya validado en vivo con Coolmod; falta Tradedoubler para cerrar TD-46. Siguen TD-47 a TD-49 (deeplink de Tradedoubler, programar chollos de redes, purga del catálogo de feeds).
