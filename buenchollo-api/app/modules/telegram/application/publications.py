@@ -89,10 +89,10 @@ async def repeated_on_purpose(session, repo, *, deal_id: str, channel_id: str, n
     try:
         async with session.begin_nested():
             last = await repo.latest_in_channel(deal_id, channel_id)
+        return last is not None and bool(last.telegram_message_id) and last.sent_at <= now - MAYBE_A_RETRY
     except Exception:
         logger.warning("No se pudo mirar si el chollo ya había salido en el canal", exc_info=True)
         return False
-    return last is not None and bool(last.telegram_message_id) and last.sent_at <= now - MAYBE_A_RETRY
 
 
 class PublicationRecorder:

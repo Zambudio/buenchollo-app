@@ -325,6 +325,6 @@ async def test_link_new_deal_reinicia_el_plazo_de_borrado_del_listing_reutilizad
     listing = await session.get(ProductListing, first.listing_id)
     listing.unavailable_since = datetime.now(timezone.utc) - timedelta(days=29)
 
-    await _add_linked(session, repo, _deal("B0REPOA031"))
+    await _add_linked(session, repo, _deal("b0repoa031"))
 
     assert listing.unavailable_since is None

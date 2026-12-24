@@ -4,6 +4,7 @@ Hasta ahora el panel generaba y enviaba la publicación sin guardarla. Ahora
 queda registrada con su texto, imagen, canal y precios del chollo, para poder
 reenviarla corregida cuando el chollo vuelve a estar en oferta.
 """
+from datetime import datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -11,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from app.core.config import Settings
-from app.modules.telegram.application.publications import channel_kind, record_publication
+from app.modules.telegram.application.publications import channel_kind, record_publication, repeated_on_purpose
 from app.modules.telegram.infrastructure.telegram_bot import TelegramBot
 
 SETTINGS = Settings(telegram_enabled=True, telegram_main_channel_id="-100main", telegram_admin_channel_id="-100admin")
@@ -215,3 +216,12 @@ def test_al_listar_se_ofrece_el_texto_con_el_precio_actual_del_chollo():
     assert "💶 Precio: 79,00 € (antes 150,00 €)" in repriced[0]
     assert repriced[1] is None
     assert with_current_price(pubs, None, datetime(2026, 11, 6, tzinfo=timezone.utc)) == [None, None]
+
+
+@pytest.mark.asyncio
+async def test_si_no_se_puede_mirar_si_ya_salio_se_publica_igual():
+    repo = MagicMock()
+    repo.latest_in_channel = AsyncMock(side_effect=RuntimeError("BD caída"))
+    assert await repeated_on_purpose(
+        MagicMock(), repo, deal_id="d1", channel_id="-100main", now=datetime.now(timezone.utc)
+    ) is False
