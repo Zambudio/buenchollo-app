@@ -51,9 +51,19 @@ def _words(monkeypatch, data):
 
 def test_tarjeta_recomendado(monkeypatch):
     words = _words(monkeypatch, card_data(75, 100, "Amazon", 25, recommended=True, clear_badge=True))
-    assert {"-25%", "PVP RECOMENDADO", "25 € menos que el PVP"} <= set(words)
-    assert not any("sobre" in w for w in words)
-    assert "ANTES" not in words and not any("Ahorras" in w for w in words)
+    assert {"-25%", "PVP RECOMENDADO", "Ahorras 25 €"} <= set(words)
+    assert not any("sobre" in w or "menos que" in w for w in words)
+    assert "ANTES" not in words
+
+
+@pytest.mark.parametrize("current,previous", [(75, 100), (1299, 1399), (1064.44, 2299), (87654.33, 99999.99)])
+def test_la_etiqueta_del_ahorro_es_identica_a_la_manual(current, previous):
+    """Mismo texto, tamaño y sitio: píxel a píxel, con importes cortos y largos."""
+    def savings(recommended):
+        data = card_data(current, previous, "Amazon", 25, recommended=recommended)
+        product = Image.new("RGBA", (400, 400), (255, 255, 255, 255))
+        return deal_card._compose(data, product, 25, previous - current).crop((760, 480, 1200, 800)).tobytes()
+    assert savings(True) == savings(False)
 
 
 @pytest.mark.parametrize("reference", [None, "rrp", "manual_verified", "amazon_was_price", "own_price_history"])

@@ -110,7 +110,7 @@ Amazon da un precio de referencia y dice de qué tipo es. Casi siempre es `LIST_
 |---|---|
 | `WAS_PRICE` (Amazon dice haberlo cobrado) | «ANTES» y «Ahorras X €» |
 | `LIST_PRICE`, pero nuestro historial ha visto ese precio o uno mayor | «ANTES» y «Ahorras X €» |
-| `LIST_PRICE` sin nada que lo respalde, o tipo desconocido | «PVP RECOMENDADO» y «X € menos que el PVP» |
+| `LIST_PRICE` sin nada que lo respalde, o tipo desconocido | «PVP RECOMENDADO» y, en la imagen, «Ahorras X €»; en el texto con precio, «X € menos que el PVP» |
 
 El porcentaje va siempre solo, igual que en lo manual («-43%»): no lleva «sobre PVP» en ningún sitio.
 
