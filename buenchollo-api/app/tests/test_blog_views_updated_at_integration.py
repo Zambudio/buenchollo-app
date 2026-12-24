@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import delete
+from sqlalchemy import delete, event
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 import app.modules.users.domain.models  # noqa: F401
@@ -82,6 +82,22 @@ async def test_visits_add_to_the_counter_and_keep_the_edit_date(session, post):
 
     assert post.view_count == 2
     assert post.updated_at == EDITED
+
+
+async def test_a_visit_does_not_download_the_article(session, post):
+    statements = []
+    engine = session.get_bind()
+    event.listen(engine, "before_cursor_execute", lambda _c, _cur, sql, *_: statements.append(sql))
+    await AnalyticsRepository(session).record_page_view(
+        PageViewEvent(
+            visitor_hash="c" * 64, session_hash="c" * 64, path=f"/blog/{post.slug}", source="direct",
+            source_detail="direct", medium="none", campaign=None, referrer_host=None,
+        )
+    )
+    await session.commit()
+
+    assert any("blog_posts" in sql for sql in statements)
+    assert not any("blog_posts.content" in sql for sql in statements)
 
 
 async def test_a_real_edit_changes_the_date(session, post):

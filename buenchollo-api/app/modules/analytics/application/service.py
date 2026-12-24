@@ -47,8 +47,6 @@ class TrackPageViewResult:
 class AnalyticsRepositoryPort(Protocol):
     async def record_page_view(self, event: PageViewEvent) -> int | None: ...
 
-    async def delete_expired(self, retention_months: int) -> None: ...
-
     async def get_overview(self, days: int) -> dict: ...
 
 
@@ -62,13 +60,11 @@ class AnalyticsService:
         repository: AnalyticsRepositoryPort,
         *,
         hash_secret: str,
-        retention_months: int,
     ) -> None:
         if not hash_secret:
             raise ValueError("ANALYTICS_HASH_SECRET debe estar configurado")
         self.repository = repository
         self.hash_secret = hash_secret
-        self.retention_months = retention_months
 
     async def track_page_view(self, command: TrackPageViewCommand) -> TrackPageViewResult:
         if not command.user_agent or _BOT_PATTERN.search(command.user_agent):
@@ -88,5 +84,4 @@ class AnalyticsService:
         return TrackPageViewResult(accepted=True, blog_view_count=blog_view_count)
 
     async def get_overview(self, days: int) -> dict:
-        await self.repository.delete_expired(self.retention_months)
         return await self.repository.get_overview(days)
