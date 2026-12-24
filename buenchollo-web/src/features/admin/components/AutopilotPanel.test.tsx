@@ -40,6 +40,8 @@ const base: AutopilotStatus = {
       previous_price: 149,
       discount_pct: 34,
       score: 50,
+      origin: "search",
+      last_published_at: null,
     },
   ],
   published_today: 3,
@@ -84,6 +86,31 @@ describe("AutopilotPanel", () => {
     expect(screen.getByRole("link", { name: "LG UltraGear 27GS60F" })).toBeInTheDocument();
     expect(screen.getByRole("row", { name: "Marca no admitida 90 40" })).toBeInTheDocument();
     expect(screen.getByText(/misma marca y tipo de producto cada 24 horas/)).toBeInTheDocument();
+  });
+
+  it("dice de dónde viene cada chollo que vuelve y cuándo se publicó", async () => {
+    const item = base.queue[0];
+    mocks.status.mockResolvedValue({
+      ...base,
+      queue: [
+        item,
+        {
+          ...item,
+          asin: "B0VUELVE01",
+          origin: "returned",
+          last_published_at: "2026-12-10T09:05:00Z",
+        },
+        { ...item, asin: "B0NOSALIO1", origin: "unsent" },
+        // La web se despliega antes que la API: sin estos datos no se dice nada.
+        { ...item, asin: "B0ANTIGUO1", origin: undefined, last_published_at: undefined },
+      ],
+    });
+    renderWithProviders(<AutopilotPanel />);
+    const rows = (await screen.findAllByRole("listitem")).map((row) => row.textContent);
+    expect(rows[0]).not.toMatch(/publicación|programado/i);
+    expect(rows[1]).toContain("Vuelve a bajar · Última publicación: 10/12/26, 10:05");
+    expect(rows[2]).toContain("Programado que no salió · Última publicación: nunca");
+    expect(rows[3]).toBe(rows[0]);
   });
 
   it("pasa a prueba sin preguntar", async () => {

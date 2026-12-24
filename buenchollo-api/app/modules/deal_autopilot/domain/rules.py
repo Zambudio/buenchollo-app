@@ -34,6 +34,11 @@ FOREIGN_TITLE = "titulo_en_otro_idioma"
 ENDS_SOON = "termina_pronto"
 SELLER_CHANGED = "cambio_de_vendedor"
 REPEATED = "repetido"  # ya programado o publicado hace poco
+OWNER_REMOVED = "retirado_a_mano"
+ENDED = "ficha_sin_oferta"  # el dueño ha terminado la ficha del que vuelve
+
+# Cuánto puede subir desde que se eligió.
+MAX_RISE = 1.10
 
 
 @dataclass(frozen=True)
@@ -149,6 +154,10 @@ _FOREIGN = re.compile(
 )
 
 
+def is_new(offer: Offer) -> bool:
+    return not offer.condition or offer.condition.lower() in ("new", "nuevo")
+
+
 def is_foreign(raw_title: str) -> bool:
     plain = "".join(c for c in unicodedata.normalize("NFKD", raw_title.lower()) if not unicodedata.combining(c))
     return bool(_FOREIGN.search(plain))
@@ -226,7 +235,7 @@ def problems_of(
     problems = offer_problems(offer, rules, stats, now, seen)
     if not offer.image_url:
         problems.append(NO_IMAGE)
-    if offer.condition and offer.condition.lower() not in ("new", "nuevo"):
+    if not is_new(offer):
         problems.append(NOT_NEW)
     if not offer.sold_by_amazon:
         problems.append(NOT_AMAZON)

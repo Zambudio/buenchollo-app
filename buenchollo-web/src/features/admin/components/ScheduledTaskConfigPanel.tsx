@@ -126,9 +126,9 @@ export function ScheduledTaskConfigPanel({ task }: { readonly task: ScheduledTas
 
       <p className="text-xs text-muted-foreground">
         Actualiza precio y stock de todo el catálogo. Los chollos no se borran: dejan de estar en
-        oferta si suben de precio o se agotan, y se reactivan si vuelven a bajar. Al reactivarse o
-        bajar de precio llega al canal Admin el aviso y la publicación con el precio corregido. Solo
-        se elimina una tienda tras los días sin disponibilidad indicados.
+        oferta si suben de precio o se agotan, y se reactivan si vuelven a bajar. Los que se
+        reactivan o bajan de precio entran en la cola de publicación automática si se publicaron
+        hace 10 días o más. Solo se elimina una tienda tras los días sin disponibilidad indicados.
       </p>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -172,7 +172,7 @@ export function ScheduledTaskConfigPanel({ task }: { readonly task: ScheduledTas
           onCommit={saveConfig("price_tolerance_percent")}
         />
         <NumberField
-          label="Bajada mínima para avisar (%)"
+          label="Bajada mínima para volver a publicar (%)"
           value={task.config.price_drop_percent ?? 5}
           min={1}
           max={90}

@@ -11,6 +11,9 @@ export interface AutopilotQueueItem {
   previous_price: number;
   discount_pct: number;
   score: number;
+  /** De la búsqueda, de un chollo que vuelve a bajar o de uno programado que no salió. */
+  origin: "search" | "returned" | "unsent";
+  last_published_at: string | null;
 }
 
 export interface AutopilotStatus {

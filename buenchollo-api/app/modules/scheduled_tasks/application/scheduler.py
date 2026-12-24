@@ -42,7 +42,7 @@ async def _execute_due_tasks(repo, service, session, now_local: datetime, notifi
     greenlet y reventaría con MissingGreenlet, fuera del try/except de
     aislamiento por tarea.
 
-    Las reactivaciones se avisan (canal Admin + alertas) DESPUÉS del commit
+    Lo que vuelve a estar en oferta se trata (cola automática + alertas) DESPUÉS del commit
     del run: nunca se anuncia una oferta que luego no quedó guardada. Un
     fallo del aviso se registra y no afecta al resto de tareas."""
     executed = 0
@@ -64,17 +64,16 @@ async def _execute_due_tasks(repo, service, session, now_local: datetime, notifi
 
 
 async def notify_reactivations(notifier, run, session) -> None:
-    """Avisa de las reactivaciones de un run YA guardado y guarda el antispam.
+    """Pone en la cola automática lo que vuelve a estar en oferta en un run YA guardado,
+    y renueva lo que ya esperaba en ella (por eso se llama aunque no haya cambios).
     Compartida por el worker y por "Ejecutar ahora" del panel: un fallo se
     registra y nunca afecta a lo ya aplicado."""
     events = notifiable_events(run)
-    if not events:
-        return
     try:
         await notifier.notify(events, datetime.now(timezone.utc))
         await session.commit()
     except Exception:
-        logger.exception("Fallo avisando de %d cambio(s) de oferta", len(events))
+        logger.exception("Fallo poniendo en cola %d cambio(s) de oferta", len(events))
         await session.rollback()
 
 

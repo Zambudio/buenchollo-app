@@ -111,7 +111,8 @@ Un chollo manual por debajo del 10 % no se publica. Cuenta el porcentaje que se 
 - **antes de la hora, con el precio de Amazon**: no sale en Telegram, la web ni las redes. En el calendario queda «Cancelado por precio» con el motivo, sin
   reintentos, llega un aviso al canal Admin y la ficha vuelve a borrador. Si era un chollo ya publicado que se
   volvía a lanzar, su ficha sigue en la web;
-- **en la revisión diaria de precios**: una oferta terminada no vuelve a la web, y un borrador aparcado sale como «Sin oferta».
+- **en la revisión diaria de precios**: una oferta terminada no vuelve a la web, y un borrador aparcado por precio o stock sale como «Sin oferta». El que no salió por
+  no llegar al 10 % sigue en borrador hasta que llegue; entonces entra en la [cola automática](PUBLICACION-AUTOMATICA.md#chollos-que-vuelven).
 
 Los chollos que ya están activos en la web por debajo del 10 % no se retiran, y se pueden seguir editando.
 

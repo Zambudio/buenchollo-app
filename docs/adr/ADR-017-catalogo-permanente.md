@@ -49,6 +49,8 @@ permanente y multitienda, con la sección de chollos y Telegram como capa rápid
    el alta en la web (`created_at`; no
    `published_at`, que la reactivación pone a la fecha actual). El aviso indica esa fecha.
    Las alertas de usuario no dependen de esa antigüedad.
+   *Cambiado el 2026-12-24 ([ADR-033](ADR-033-reofertas-a-la-cola-automatica.md)):* ya no se escribe a Admin. El chollo entra en la
+   cola de publicación automática, con los mismos 10 días. El antispam de 7 días queda solo para las alertas de usuario.
 5. **Única eliminación automática:** un listing con disponibilidad confirmada como
    `unavailable`/`not_found` durante `purge_after_days` (30). Si al producto le quedan otras
    tiendas solo se quita esa; si no, se eliminan producto y deals. Un fallo de Amazon nunca
@@ -83,6 +85,8 @@ permanente y multitienda, con la sección de chollos y Telegram como capa rápid
    `draft_activated` avisa al canal Admin (nunca al oficial) en la misma ejecución de
    madrugada, con su borrador de Telegram con el precio corregido; la regla de 10 días
    solo se aplica si ya tenía una publicación registrada en Telegram.
+   *Cambiado el 2026-12-24 ([ADR-033](ADR-033-reofertas-a-la-cola-automatica.md)):* en vez del aviso, entra en la cola automática. Se
+   añade el motivo `low_discount` (no llegaba al 10 %): se activa si llega; si no, sigue en borrador y nunca pasa a `expired`.
 9. *Ampliado el 2026-12-03:* **las fichas «Sin oferta» se encuentran.** `GET /v1/deals`
    y `/v1/deals/page` aceptan `include_expired` (solo con `search` y sin
    `min_discount`): devuelven también los `expired`, siempre detrás de los activos y con

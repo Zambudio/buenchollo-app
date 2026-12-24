@@ -17,6 +17,10 @@ MODE_OFF, MODE_TEST, MODE_LIVE = "off", "test", "live"
 
 READY, RESERVED, PUBLISHED, DISCARDED = "ready", "reserved", "published", "discarded"
 
+# De dónde viene un candidato: de la búsqueda, de un chollo del dueño que vuelve a
+# bajar o de uno que programó y no llegó a salir (ADR-033).
+FROM_SEARCH, RETURNED, UNSENT = "search", "returned", "unsent"
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -67,6 +71,7 @@ class AutopilotCandidate(Base):
         CheckConstraint(
             "status IN ('ready', 'reserved', 'published', 'discarded')", name="ck_autopilot_candidates_status"
         ),
+        CheckConstraint("origin IN ('search', 'returned', 'unsent')", name="ck_autopilot_candidates_origin"),
         Index("ix_autopilot_candidates_ready", "score", postgresql_where=text("status = 'ready'")),
     )
 
@@ -93,6 +98,13 @@ class AutopilotCandidate(Base):
     # Textos, categoría y hashtags ya preparados por la IA.
     copy: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     scheduled_deal_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
+    origin: Mapped[str] = mapped_column(String(12), nullable=False, default=FROM_SEARCH, server_default=FROM_SEARCH)
+    # Solo los que vuelven: su ficha, cuándo entraron en la cola, cuándo se publicaron y
+    # hasta qué precio pueden salir.
+    deal_id: Mapped[str | None] = mapped_column(Uuid(as_uuid=False), nullable=True)
+    proposed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    max_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     test_message_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

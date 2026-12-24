@@ -113,6 +113,17 @@ async def test_una_programada_frenada_por_una_duda_queda_marcada(env):
     assert (await env.states())["s"] == "no_salio"
 
 
+async def test_una_duda_antigua_no_frena_a_quien_se_repite_a_proposito(env):
+    """Los chollos que vuelven (ADR-033): solo cuentan las dudas dentro de su plazo."""
+    key = await env.open("a")
+    await env.repo.move(key, {"llamando"}, "sin_confirmar")
+    await env.age(60)
+    now = datetime.now(timezone.utc)
+    with pytest.raises(TelegramUnresolvedDoubt):
+        await env.open("b", source="auto", doubts_since=now - timedelta(minutes=90))
+    await env.open("c", source="auto", doubts_since=now - timedelta(minutes=30))
+
+
 async def test_en_cuanto_se_sabe_que_no_salio_se_puede_publicar(env):
     key = await env.open("a")
     await env.repo.move(key, {"llamando"}, "dudoso")

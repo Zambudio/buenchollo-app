@@ -177,7 +177,8 @@ describe("ImageUploader", () => {
     const { last } = setup();
     paste({}, [png()]);
     expect(await screen.findByText("No es una imagen válida")).toBeInTheDocument();
-    expect(last().hasErrors).toBe(true);
+    // `onChange` se emite en un efecto, después de que el error aparezca en pantalla.
+    await waitFor(() => expect(last().hasErrors).toBe(true));
     await userEvent.click(screen.getByRole("button", { name: "Quitar imagen" }));
     expect(last().hasErrors).toBe(false);
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:preview");
