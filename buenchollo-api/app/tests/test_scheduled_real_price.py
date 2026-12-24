@@ -191,12 +191,14 @@ async def test_si_la_ficha_ya_tenia_el_precio_nuevo_sus_textos_tambien_se_ponen_
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("link", ["https://amzn.to/abc", "https://www.amazon.es/dp/B0D9WH9WLD"])
-async def test_si_se_quita_la_frase_del_enlace_el_enlace_vuelve(link, cards):
-    text = f"🍄 Zumbador\n\n👉 Por menos de 70 € en {link}\n\n✏️Va de lujo.\n\n#Hogar"
+@pytest.mark.parametrize("ending", ["#Hogar", "Más en https://buenchollotech.com"])
+async def test_si_se_quita_la_frase_del_enlace_el_enlace_vuelve(link, ending, cards):
+    text = f"🍄 Zumbador\n\n👉 Por menos de 70 € en {link}\n\n✏️Va de lujo.\n\n{ending}"
     scheduled = saved(text=text, affiliate_url="https://www.amazon.es/dp/B0D9WH9WLD")
     worker, _ = worker_for(scheduled, amazon(76.0), CardBot())
     await worker.process_due(HOUR)
-    assert scheduled.telegram_text == "🍄 Zumbador\n\n🛒 https://www.amazon.es/dp/B0D9WH9WLD\n\n✏️Va de lujo.\n\n#Hogar"
+    assert scheduled.telegram_text == (
+        f"🍄 Zumbador\n\n🛒 https://www.amazon.es/dp/B0D9WH9WLD\n\n✏️Va de lujo.\n\n{ending}")
 
 
 @pytest.mark.asyncio

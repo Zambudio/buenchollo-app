@@ -519,7 +519,7 @@ class ScheduledPublicationWorker:
         if price != old.price:
             title = title_text(scheduled.title, old, new)
             text, removed = telegram_text(scheduled.telegram_text, old, new)
-            text = self._with_link(scheduled, text) or self.generator.generate_text(
+            text = self._with_link(scheduled, text, removed) or self.generator.generate_text(
                 title=title, current_price=float(price), previous_price=float(old.previous) if old.previous else None,
                 discount_pct=new.discount, affiliate_url=scheduled.affiliate_url, recommended=_recommended(scheduled),
             )
@@ -539,11 +539,9 @@ class ScheduledPublicationWorker:
         )
 
     @staticmethod
-    def _with_link(scheduled: ScheduledDeal, text: str) -> str:
+    def _with_link(scheduled: ScheduledDeal, text: str, removed: list[str]) -> str:
         """Si el enlace iba en una frase que se ha quitado, vuelve debajo del título."""
-        before = scheduled.telegram_text
-        lost = scheduled.affiliate_url in before and scheduled.affiliate_url not in text
-        if not text or not (lost or ("http" in before and "http" not in text)):
+        if not text or scheduled.affiliate_url in text or not any("http" in sentence for sentence in removed):
             return text
         first, _, rest = text.partition("\n")
         link = f"🛒 {scheduled.affiliate_url}"

@@ -28,6 +28,11 @@ DOWN = Quote(Decimal("64.50"), Decimal("100"), 36)
     ("-30% en Amazon", "-24% en Amazon"),
     ("Rebajado un 30 por ciento", "Rebajado un 24 por ciento"),
     ("Ahorro: 30 €", "Ahorro: 24 €"),
+    ("Echo Dot – 70 €", "Echo Dot – 76 €"),
+    ("Echo Dot - 70 €", "Echo Dot - 76 €"),
+    ("-30 € directos", "-24 € directos"),
+    ("Antes 100 euros, ahora 70 euros", "Antes 100 euros, ahora 76 euros"),
+    ("Corre antes de que vuele, 70 €", "Corre antes de que vuele, 76 €"),
     ("− 30 %", "− 24 %"),
     ("Rebajado de 100 € a 70 €", "Rebajado de 100 € a 76 €"),
     ("30% OFF", "24% OFF"),
@@ -48,7 +53,7 @@ def test_con_miles_y_centimos():
     "Setenta euros", "Precio mínimo histórico", "A mitad de precio", "Más barato que nunca", "Por menos de 70 €",
     "Por 69 €", "Casi un 30 % de descuento", "Con cupón se queda en 65 €", "Un 40 % de descuento", "70 € al mes",
     "Ayer estaba a 70 €", "Ayer a 76 € y hoy a 70 €", "El modelo anterior costaba 70 €", "70 € de reembolso", "Ronda los 70 €",
-    "Alrededor de 70 €", "No llega a 70 €", "Tarjeta regalo de 70 €", "Su precio mínimo de siempre", "Más de 30 € de ahorro", "Ahorra 30 € con el cupón", "Hasta 30 € de ahorro",
+    "Alrededor de 70 €", "No llega a 70 €", "Con envío gratis, desde 70 €", "Envío gratis y desde 70 €", "Con envío incluido desde 70 €", "Tarjeta regalo de 70 €", "Su precio mínimo de siempre", "Más de 30 € de ahorro", "Ahorra 30 € con el cupón", "Hasta 30 € de ahorro",
 ])
 def test_lo_dudoso_se_quita_y_se_devuelve(phrase):
     """Nunca sale un dato que puede ser falso, y el resto de lo escrito se queda."""
@@ -94,8 +99,14 @@ def test_si_el_precio_y_el_ahorro_coinciden_manda_lo_que_dice_la_frase():
 def test_un_ahorro_igual_al_precio_no_se_cambia_por_el_precio(update):
     old, new = Quote(Decimal("50"), Decimal("100"), 50), Quote(Decimal("55"), Decimal("100"), 45)
     assert update("Descuento: 50 €", old, new) == ("Descuento: 45 €", [])
+    assert update("Echo Dot – 50 €", old, new) == ("Echo Dot – 55 €", [])
     for phrase in ("50 € que te ahorras", "Te ahorras nada menos que 50 €"):
         assert update(f"Va de lujo. {phrase}", old, new) == ("Va de lujo.", [phrase])
+
+
+@pytest.mark.parametrize("phrase", ["Altavoz a 70.", "Está a 70 en Amazon.", "Ahorra 30 € (30 %)."])
+def test_en_la_web_tampoco_queda_una_cifra_vieja_suelta(phrase):
+    assert web_text(f"{phrase} Buen sonido.", OLD, UP) == ("Buen sonido.", [phrase])
 
 
 def test_quitar_una_frase_no_rompe_el_formato():
@@ -119,6 +130,14 @@ def test_un_titulo_con_una_cifra_dudosa_no_sale(title):
 @pytest.mark.parametrize("title", ["Sony WH-70 con 30 h", "Auriculares 30 Pro", "Cable de 70 cm", "Batería 30 % más ligera"])
 def test_un_modelo_o_una_medida_en_el_titulo_no_molestan(title):
     assert title_text(title, OLD, UP) == title
+
+
+@pytest.mark.parametrize("title", [
+    "Funda iPhone 15", "Cristal templado Redmi Note 14", "Cable compatible con iPhone 14/15", "Pilas AA, pack de 15", "Escala 1:15",
+])
+def test_un_modelo_parecido_al_precio_no_bloquea_el_titulo(title):
+    old, new = Quote(Decimal("14.99"), Decimal("20"), 25), Quote(Decimal("15.99"), Decimal("20"), 20)
+    assert title_text(title, old, new) == title
 
 
 def test_las_lineas_de_precio_se_quitan_sin_contarlas_como_texto_del_dueno():
