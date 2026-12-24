@@ -61,6 +61,8 @@ A diferencia de ellas, WhatsApp no manda aviso a Admin por ese descarte: el due�
 
 - Una frase inocente puede desaparecer de Telegram si habla de precios o lleva la misma cifra que la oferta. Es preferible a publicar un dato falso.
 - Entre la consulta y el envío pasan unos segundos, y las redes publican después con su propio ritmo: si el precio cambia en ese rato, no se corrige.
+- Un número entero suelto al final del título («Echo Dot 70») no se detecta: no se distingue de un modelo.
+- Si el envío queda en duda, la nota de lo que se quitó solo queda en el registro.
 - Sin migración ni variables nuevas.
 
 ---
