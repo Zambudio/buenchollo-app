@@ -180,6 +180,33 @@ async def test_un_fallo_de_amazon_no_rompe_el_refresco():
     assert result.still_missing == ["b"]
 
 
+@pytest.mark.asyncio
+async def test_refresh_guarda_antes_de_cada_espera_a_amazon():
+    """Con la transacción abierta, las categorías ya cambiadas quedarían bloqueadas
+    (y la conexión ocupada) mientras se buscan las demás."""
+    events: list[str] = []
+
+    class Repo(FakeRepo):
+        async def set_auto_cover(self, category_id, image_url, source):
+            events.append(f"escribe {category_id}")
+            return await super().set_auto_cover(category_id, image_url, source)
+
+    class Finder:
+        def search_image_url(self, keywords):
+            events.append("amazon")
+            return "https://m.media-amazon.com/images/I/x.jpg"
+
+    async def save():
+        events.append("guarda")
+
+    repo = Repo([_state("a"), _state("b"), _state("c")], best={"a": "chollo.jpg"})
+    await CategoryCoverService(repo, Finder(), FakeStore(), pause_seconds=0).refresh(save)
+
+    assert events == [
+        "escribe a", "guarda", "amazon", "escribe b", "guarda", "amazon", "escribe c", "guarda",
+    ]
+
+
 # ── CategoryAdminService ─────────────────────────────────────────────────────
 
 class FakeCategory:

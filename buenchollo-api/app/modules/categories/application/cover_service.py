@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -56,7 +57,9 @@ class CategoryCoverService:
         self._pause = pause_seconds
         self._searches = 0
 
-    async def refresh(self) -> CoverRefreshResult:
+    async def refresh(self, save: Callable[[], Awaitable[None]] | None = None) -> CoverRefreshResult:
+        """`save` (el commit de la sesión) se llama antes de cada espera a Amazon, para
+        no dejar bloqueadas las categorías ya cambiadas ni ocupada la conexión."""
         plan = plan_covers(
             await self._repo.cover_states(),
             await self._repo.best_active_images(),
@@ -66,6 +69,8 @@ class CategoryCoverService:
         for update in plan.updates:
             if await self._repo.set_auto_cover(update.category_id, update.image_url, update.source):
                 from_deals += 1
+        if save is not None:
+            await save()
 
         from_amazon = 0
         still_missing: list[str] = []
@@ -73,6 +78,8 @@ class CategoryCoverService:
             image = await self._find_and_store(category)
             if image and await self._repo.set_auto_cover(category.id, image, "amazon"):
                 from_amazon += 1
+                if save is not None:
+                    await save()
             elif not image:
                 still_missing.append(category.slug)
         if still_missing:

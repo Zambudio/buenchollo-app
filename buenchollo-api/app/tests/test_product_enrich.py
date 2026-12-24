@@ -4,10 +4,11 @@ Mismo copywriting y categorización que el autocompletado de Amazon, pero a
 partir de los datos del catálogo: sin llamar a Amazon ni a la tienda.
 """
 
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from app.core.database import get_db
 from app.core.security import require_admin
 from app.main import app
 from app.modules.ai.domain.entities import COPY_FALLBACK_KEY
@@ -124,7 +125,15 @@ class TestEnrichProductUseCase:
 
 
 @pytest.fixture
-def as_admin():
+def db():
+    session = MagicMock(rollback=AsyncMock())
+    app.dependency_overrides[get_db] = lambda: session
+    yield session
+    app.dependency_overrides.pop(get_db, None)
+
+
+@pytest.fixture
+def as_admin(db):
     app.dependency_overrides[require_admin] = lambda: object()
     yield
     app.dependency_overrides.pop(require_admin, None)
@@ -140,7 +149,7 @@ def test_enrich_requires_title(integration_client, as_admin) -> None:
     assert response.status_code == 422
 
 
-def test_enrich_returns_ai_fields(integration_client, as_admin) -> None:
+def test_enrich_returns_ai_fields(integration_client, as_admin, db) -> None:
     use_case, _ = _use_case(
         {
             "short_description": "Corta",
@@ -150,6 +159,13 @@ def test_enrich_returns_ai_fields(integration_client, as_admin) -> None:
             "subcategory_id": "sub-tv",
         }
     )
+    execute = use_case.execute
+
+    def after_release(**kwargs):
+        db.rollback.assert_awaited_once()  # sin conexión ocupada mientras responde la IA
+        return execute(**kwargs)
+
+    use_case.execute = after_release
     app.dependency_overrides[get_enrich_use_case] = lambda: use_case
     try:
         response = integration_client.post(
