@@ -1,12 +1,12 @@
 # PROJECT_STATUS — BuenCholloTech
 
-*Última actualización de producción: 2026-12-24 (#232, release #233).*
+*Última actualización de producción: 2026-12-24 (#236, release #237).*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
-## 2026-12-24 · Revisión general (sin desplegar)
+## 2026-12-24 · Revisión general (#236, desplegada a las 9:31)
 
-Repaso de todo el proyecto en la rama `Zambudio/revision-general`, sobre `204fdfb`. Lo que queda por hacer está en TD-107 a TD-118 y, lo que decide el dueño, en
+Repaso de todo el proyecto, sobre `204fdfb`. Lo que queda por hacer está en TD-107 a TD-119 y, lo que decide el dueño, en
 [«Decisiones pendientes del dueño»](docs/project/10-technical-debt.md#decisiones-pendientes-del-dueño).
 
 ### Seguridad
@@ -41,7 +41,7 @@ Repaso de todo el proyecto en la rama `Zambudio/revision-general`, sobre `204fdf
 ### Pasarela de WhatsApp
 
 - Arreglado el corte cada 50 minutos: la pasarela acusa las historias de contactos, que Baileys 7.0.0-rc14 dejaba sin respuesta (335 de los 366 cortes en
-  13 días). El registro ya no recoge datos de la sesión. **Al desplegar hay que reconstruir la imagen** ([`WHATSAPP.md`](docs/guides/WHATSAPP.md#cortes-cada-50-minutos)).
+  13 días). El registro ya no recoge datos de la sesión. Llevó reconstruir la imagen ([`WHATSAPP.md`](docs/guides/WHATSAPP.md#cortes-cada-50-minutos)).
 
 ### Publicador del blog
 
@@ -61,7 +61,7 @@ Repaso de todo el proyecto en la rama `Zambudio/revision-general`, sobre `204fdf
 - **Navegación**: `/explorar` y `/blog` toleran cualquier parámetro, los filtros no buscan a cada tecla y una ficha no arrastra la foto ni los comentarios de la anterior.
 - **Panel automático**: un fallo del refresco no lo borra. El cliente de Supabase ya no se crea en el servidor.
 - **Limpieza**: 35 archivos y 26 dependencias sin uso menos; actualizados `cross-spawn` y `semver`.
-- **Antes de pasar a `main`**, probar en la *preview*: Google, correo y contraseña, confirmación, recuperación y cambio de cuenta.
+- **Falta probar con una cuenta real**: Google, correo y contraseña, confirmación, recuperación y cambio de cuenta.
 
 ### Pruebas, CI y limpieza
 
@@ -69,16 +69,17 @@ Repaso de todo el proyecto en la rama `Zambudio/revision-general`, sobre `204fdf
 - Borrados los scripts de un solo uso (`dev_local.sh`, `normalize_titles.py`, `optimize_storage_images.py`, `blog_featured.py`), la función `amazon-autofill` de
   Supabase y `.npmrc`. Plantillas de entorno al día.
 
-### Al desplegar
+### Despliegue
 
-Sin migraciones ni variables nuevas obligatorias.
+- **Web**: `main` en `b96caba` (release #237), publicada a las 8:27. Recorrido con navegador en móvil y escritorio sin errores.
+- **NAS**: share en `b96caba`. Recreados `buenchollo-api` y `buenchollo-scheduler` con la misma imagen, y `buenchollo-whatsapp` con la suya reconstruida.
+  Sin migraciones: Alembic sigue en `20261223180000`.
+- **Comprobado**: WhatsApp lleva más de 60 min conectado sin cortes, cada chollo sale una sola vez en cada red y la clave de Awin ya no aparece en los registros.
+- **Vuelta atrás**: share en `181779e`, imagen `buenchollo-api-buenchollo-whatsapp:antes-236` y recrear los tres contenedores.
+- **Visto al desplegar**: Instagram pidió una foto mientras la API arrancaba, falló ese intento y la publicó en el siguiente. Es lo esperable al recrear la API.
+- **Falta**: que el dueño regenere las claves de la TD-114.
 
-1. Comprobar que no haya una publicación a punto de salir: el margen de 2 min para parar solo vale desde que se recrea el scheduler.
-2. Reconstruir solo la imagen de `buenchollo-whatsapp` y recrear su contenedor.
-3. Recrear, no reiniciar, `buenchollo-api` y `buenchollo-scheduler` (`up -d --force-recreate`): aplica el cambio del compose y elimina los registros antiguos.
-4. Después, el dueño regenera las claves de la TD-114.
-
-## 2026-12-24 · Documentación al día (sin desplegar)
+## 2026-12-24 · Documentación al día (#236)
 
 - **Una sola fuente por tema**: la lista de módulos vive en `CLAUDE.md` y la de decisiones, en [`docs/adr/00-index.md`](docs/adr/00-index.md);
   el resto enlaza. `AGENTS.md` remite a `CLAUDE.md`. Fuera las cifras de pruebas: la autoridad es la CI.

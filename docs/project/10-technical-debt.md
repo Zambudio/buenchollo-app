@@ -25,8 +25,8 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
 
 ## 🔴 Alta — secretos de infraestructura
 
-- **TD-114 — Regenerar claves tras desplegar la revisión general.** Versiones anteriores podían escribirlas en los registros. Lo hace el dueño, **después**
-  del despliegue y no antes, porque la versión antigua volvería a escribir la clave nueva: la de catálogos de Awin (`AWIN_FEED_API_KEY`); el token de Tradedoubler
+- **TD-114 — Regenerar claves: ya se puede.** Las versiones anteriores al 2026-12-24 podían escribirlas en los registros; la desplegada ese día ya no. Lo hace
+  el dueño: la de catálogos de Awin (`AWIN_FEED_API_KEY`); el token de Tradedoubler
   (`TRADEDOUBLER_PRODUCTS_TOKEN`), si está puesto; y el del bot de Telegram, si `SENTRY_DSN` está puesto. Ponerlas en el `.env` del NAS y recrear
   `buenchollo-api` y `buenchollo-scheduler`, que además elimina los registros antiguos.
 
@@ -250,6 +250,8 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
   automática de una categoría retienen la conexión a la base de datos mientras esperan fuera. En los envíos, mover el `commit` afecta a la
   protección contra duplicados. (b) La revisión de precios puede pisar lo que alguien edite en el panel mientras consulta Amazon: releer
   con bloqueo antes de escribir. (c) `notifications` no tiene índice único por alerta y chollo: hace falta una migración que antes quite los repetidos.
+  (d) Si el panel y la revisión diaria tocan la misma ficha a la vez puede haber un interbloqueo: pierde la revisión, que ese día queda como
+  fallida, y el chollo publicado se conserva.
 - **TD-116 — Transferencia de los listados** ([ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md)). Los del blog leen el artículo entero para calcular el
   tiempo de lectura: guardarlo en una columna. Los de chollos traen columnas que no usan.
 - **TD-117 — Tablas sin límite y lista de usuarios.** `notifications`, `admin_audit_log`, `telegram_relays` y el historial de tareas no se limpian nunca;
@@ -260,6 +262,10 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
   en JSON se reintenta y podría duplicar si llegó a publicarse. (f) Un fallo de TLS al conectar con Facebook se da por publicado, con aviso, aunque no
   salió: `requests` no distingue si falló al conectar o después. (g) La ventana de 24 h no es atómica en ninguna red: dos publicaciones simultáneas del
   mismo chollo dejan dos en la cola. (h) Un chollo sin guardar en la web solo se repite en redes con el botón «Publicar otra vez».
+
+- **TD-119 — Una automática a 15 min justos de una manual se prepara y luego se retira.** Al prepararla se compara la hora teórica (9:45 con una manual a
+  las 10:00) y al publicar, la real (9:45:03), que ya queda a menos de `AUTOPILOT_MANUAL_GAP_MINUTES`. Vuelve a la cola y no sale nada mal, pero se pierde
+  ese hueco y se gasta una llamada a Amazon y a la IA: usar `scheduled_at` en `AutopilotPolicy.conflict`.
 
 - **TD-107 — Publicador y editor del blog.** (a) Un artículo programado al que se le vacía algo obligatorio se publica igual, y el
   autoguardado escribe directamente en el artículo ya publicado: el dueño decide cómo debe comportarse el editor. (b) Un fallo al bajar una foto o al
@@ -334,13 +340,15 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
   filas. Pesa más desde Carrefour: unos 117 MB de los 500 del plan gratuito. Borrarlas al
   sincronizar y quitar a la vez `generation` y `last_synced_remote`; si no, al volver a marcar el
   feed saldría «sin cambios» con el catálogo vacío.
-- **TD-108 — Afiliación y «Buscar en otras tiendas»: dos arreglos y una limpieza.** (a) Importar una
+- **TD-108 — Afiliación y «Buscar en otras tiendas»: tres arreglos y una limpieza.** (a) Importar una
   oferta o comprobar la adhesión retiene una conexión de la base de datos mientras responde la red
   (3 intentos de 15 s; hay 5 conexiones por proceso): cerrar la transacción antes. (b) La
   comprobación previa a publicar solo mira el dominio del enlace: comparar también el identificador
   de afiliado de Awin con `AWIN_PUBLISHER_ID`. (c) `store_search` usa reglas internas de
   `deal_autopilot`, `deals`, `blog_autopublish` y `products`: mover lo común a un sitio neutral cuando
   la publicación automática esté asentada.
+  (d) «65w coche», «65w pared» y «15w inalambrico» no encuentran cargadores: añadir esas palabras a `_CHARGING_WORDS`
+  (`store_search/domain/matching.py`).
 
 ## 🟠 Media — catálogo permanente (Fase 1, 2026-11-06)
 
