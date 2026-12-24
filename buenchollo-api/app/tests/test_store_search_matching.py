@@ -13,7 +13,9 @@ from app.modules.store_search.domain.matching import (
     is_main_product,
     main_product_pattern,
     matching_articles,
+    names_console,
     relaxations,
+    wants_console,
     words_of,
 )
 
@@ -55,6 +57,11 @@ def _found(query: str, *articles: Article, correct: bool = False) -> list[Articl
     ("ddr5 6000mhz", Article("Corsair Vengeance DDR5 6000 MHz 32GB", "Corsair", "Memorias RAM")),
     ("cargador iphone 15", Article("Cargador iPhone 15 20W USB-C", "Genérico", "")),
     ("anker 737", Article("Cargador Anker 737 120W", "Anker", "")),
+    # La potencia o la capacidad ya dicen que se busca un cargador o una batería.
+    ("gan 65w", Article("Cargador GaN 65W USB-C 3 Puertos", "Genérico", "")),
+    ("65w usb c", Article("Cargador USB-C 65W", "Genérico", "")),
+    ("power bank 20000mah", Article("Batería Externa 20000mAh, Power Bank", "Genérico", "")),
+    ("powerbank 20000 mah", Article("Batería Externa 20000 mAh Powerbank", "Genérico", "")),
     ("ipad", Article("Apple iPad 11 128GB", "Apple", "Tablets")),
     # Con la categoría en forma de ruta manda el último tramo: aquí Carrefour tiene las gráficas.
     ("rtx 5070", Article("Gigabyte Geforce Rtx 5070 Eagle", "Gigabyte", "Informática > Accesorios Informática > Componentes")),
@@ -99,6 +106,8 @@ def test_encuentra_lo_que_se_busca(query, article):
     ("iphone 15", Article("Spigen Ultra Hybrid iPhone 15", "Spigen", "")),
     ("iphone 15", Article("Cargador iPhone 15 20W", "Genérico", "")),
     ("iphone 15", Article("Batería iPhone 15 3349mAh", "Genérico", "")),
+    ("galaxy s24 4000mah", Article("Batería Galaxy S24 4000mAh", "Genérico", "")),
+    ("portatil 65w", Article("Cargador Portátil 65W", "Genérico", "")),
     ("iphone 15", Article("Caja vacía iPhone 15", "Apple", "")),
     ("ps5", Article("Sony PlayStation 5 Pro", "Sony", "Playstation 5")),
     ("ipad", Article("DeepCool Socket LGA 1700 AS500", "DeepCool", "Disipadores y Kits All In One")),
@@ -145,6 +154,28 @@ def test_una_palabra_no_generica_siempre_cuenta():
 ])
 def test_que_es_una_consola(title, price, expected):
     assert is_console(title, Decimal(price)) is expected
+
+
+@pytest.mark.parametrize("query", [
+    "ps5", "ps 5", "PS5 Pro", "ps5 slim 1tb", "playstation 5", "consola ps5", "ps5 consola", "sony ps5 slim digital",
+    "ps5 slim blanca", "ps5 con lector", "nintendo switch", "nintendo switch 2", "nintendo switch oled", "switch 2",
+    "switch lite", "xbox", "xbox series x", "xbox series s 512gb", "steam deck", "steam deck oled 1tb",
+])
+def test_buscar_solo_la_consola(query):
+    assert names_console(query) and wants_console(query)
+
+
+@pytest.mark.parametrize("query", [
+    "god of war ps5", "ps5 god of war", "mando ps5", "mario kart 8 switch", "mario kart nintendo switch 2",
+    "juegos switch 2", "mando xbox", "funda steam deck", "switch", "switch 24 puertos", "switch 8", "iphone 15",
+])
+def test_buscar_algo_para_la_consola_no_es_buscar_la_consola(query):
+    assert not names_console(query) and not wants_console(query)
+
+
+@pytest.mark.parametrize("query", ["consola", "consolas", "playstation", "nintendo", "consola sony"])
+def test_con_la_marca_o_consola_a_secas_la_consola_sigue_delante(query):
+    assert wants_console(query)
 
 
 @pytest.mark.parametrize(("query", "generic"), [

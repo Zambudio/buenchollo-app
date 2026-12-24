@@ -13,6 +13,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
+from app.modules.affiliates.application.feed_sync import AwinFeedSync
 from app.modules.affiliates.domain.models import AffiliateProgram
 from app.modules.affiliates.infrastructure.awin_client import map_feed_row
 from app.modules.affiliates.infrastructure.repository import AffiliateRepository
@@ -25,6 +26,7 @@ from app.modules.store_search.application.search import search_stores
 from app.modules.store_search.domain.matching import Article
 from app.modules.store_search.domain.models import StoreSearchCache, StoreSearchClick
 from app.modules.store_search.domain.ports import StoreOffer, StoreResult
+from app.modules.store_search.infrastructure import awin_source
 from app.modules.store_search.infrastructure.awin_source import MAX_CONCURRENT, AwinCatalogSource
 from app.modules.store_search.infrastructure.repository import (
     BUSY,
@@ -343,6 +345,195 @@ async def test_la_consola_va_antes_que_veinte_juegos_mas_baratos(factory, query)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("query", "console"), [
+    ("switch 2", "Nintendo Switch 2"), ("nintendo switch 2", "Nintendo Switch 2"), ("ps 5", "Sony PlayStation 5 Slim 1TB"),
+    ("ps5", "Sony PlayStation 5 Slim 1TB"), ("xbox", "Microsoft Xbox Series S 512GB"),
+])
+async def test_la_consola_sale_se_escriba_como_se_escriba(factory, query, console):
+    async with _catalog(factory) as source:
+        await _add(factory, source, [
+            *[(f"n{i}", f"Juego {i} Nintendo Switch 2", "Nintendo", "Juegos", 20 + i) for i in range(14)],
+            *[(f"p{i}", f"Juego {i} PS5", "Sony", "Juegos", 20 + i) for i in range(14)],
+            *[(f"x{i}", f"Mando Xbox {i}", "Microsoft", "Mandos", 20 + i) for i in range(14)],
+            ("c1", "Nintendo Switch 2", "Nintendo", "Consolas", 449),
+            ("c2", "Sony PlayStation 5 Slim 1TB", "Sony", "Consolas", 549),
+            ("c3", "Microsoft Xbox Series S 512GB", "Microsoft", "Consolas", 349),
+        ])
+        result = await search_stores(query, _Nothing(), [source])
+    assert (result.offers[0][1].title, len(result.offers)) == (console, 12)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("query", "price"), [
+    ("god of war ps5", 39), ("mando ps5", 69), ("cargador iphone 15", 12), ("iphone 15", 699),
+])
+async def test_los_lotes_de_consola_no_tapan_lo_que_se_busca(factory, query, price):
+    async with _catalog(factory) as source:
+        await _add(factory, source, [
+            *[(f"l{i}", f"PlayStation 5 Slim + God of War + Mando {i}", "Sony", "Consolas", 499 + i) for i in range(14)],
+            ("j", "God of War Ragnarok PS5", "Sony", "Juegos", 39),
+            ("m", "Mando DualSense PS5", "Sony", "Mandos", 69),
+            ("k", "Cargador iPhone 15 20W", "Genérico", "", 12),
+            ("i", "Apple iPhone 15 128GB", "Apple", "Smartphones", 699),
+        ])
+        result = await search_stores(query, _Nothing(), [source])
+    assert result.offers[0][1].price == Decimal(price)
+
+
+# ── Caché de los catálogos ──────────────────────────────────────────────────
+
+@pytest.fixture
+def reads(monkeypatch):
+    """Lecturas del catálogo que llegan a la base de datos."""
+    done, search_feed = [], AffiliateRepository.search_feed
+
+    async def counting(self, *args, **kwargs):
+        done.append(kwargs["offset"])
+        return await search_feed(self, *args, **kwargs)
+
+    monkeypatch.setattr(AffiliateRepository, "search_feed", counting)
+    return done
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["galaxy s25", "rtx 5090"])
+async def test_repetir_una_busqueda_no_vuelve_a_leer_el_catalogo_durante_un_rato(factory, reads, query):
+    now = [NOW]
+    async with _catalog(factory) as source:
+        source._clock = lambda: now[0]
+        first = await source.search(query)
+        count = len(reads)
+        now[0] = NOW + timedelta(minutes=14)
+        assert await source.search(query) == first
+        assert len(reads) == count
+        now[0] = NOW + timedelta(minutes=16)
+        assert await source.search(query) == first
+        assert len(reads) == 2 * count
+
+
+@pytest.mark.asyncio
+async def test_lo_guardado_conserva_la_hora_de_sus_precios_y_caduca_con_ellos(factory, reads):
+    now, updated = [NOW], NOW - timedelta(hours=71, minutes=55)
+    async with _catalog(factory, updated_at=updated) as source:
+        source._clock = lambda: now[0]
+        await source.search("galaxy s25")
+        now[0] = NOW + timedelta(minutes=4)
+        kept = await source.search("galaxy s25")
+        assert (kept.updated_at, kept.offers[0].updated_at, len(reads)) == (updated, updated, 1)
+        now[0] = NOW + timedelta(minutes=6)  # el catálogo ya pasa de 72 h
+        assert (await source.search("galaxy s25")).status == "unavailable"
+
+
+@pytest.mark.asyncio
+async def test_no_se_guardan_los_fallos_ni_una_tienda_sin_permiso(factory):
+    async with _catalog(factory, enabled=False) as source:
+        assert (await source.search("galaxy s25")).status == "unavailable"
+        async with factory() as s:
+            await s.execute(
+                update(AffiliateProgram).where(AffiliateProgram.advertiser_id == source._advertiser_id).values(enabled=True)
+            )
+            await s.commit()
+        source._open_session = lambda: (_ for _ in ()).throw(RuntimeError("caída"))
+        with pytest.raises(RuntimeError):
+            await source.search("galaxy s25")
+        source._open_session = factory
+        assert (await source.search("galaxy s25")).status == "ok"
+
+
+@pytest.mark.asyncio
+async def test_la_cache_tiene_tope_y_olvida_lo_mas_antiguo(factory, reads, monkeypatch):
+    monkeypatch.setattr(awin_source, "MAX_CACHED", 2)
+    async with _catalog(factory) as source:
+        for query in ("galaxy s25", "raton logitech", "rtx 5090"):
+            await source.search(query)
+        assert list(source._cache) == ["raton logitech", "rtx 5090"]
+
+
+@pytest.mark.asyncio
+async def test_peticiones_iguales_a_la_vez_leen_una_sola_vez(factory, reads):
+    async with _catalog(factory) as source:
+        results = await asyncio.gather(*(source.search("galaxy s25") for _ in range(10)))
+    assert ({r.status for r in results}, len(reads), source._running) == ({"ok"}, 1, {})
+
+
+@pytest.mark.asyncio
+async def test_si_se_va_quien_la_empezo_los_demas_reciben_su_respuesta(factory, reads):
+    async with _catalog(factory) as source:
+        first, second = (asyncio.create_task(source.search("galaxy s25")) for _ in range(2))
+        await asyncio.sleep(0)
+        first.cancel()
+        assert (await second).status == "ok"
+        assert len(reads) == 1
+
+
+@pytest.mark.asyncio
+async def test_si_no_queda_nadie_esperando_la_lectura_se_corta_y_suelta_su_hueco(factory):
+    async with _catalog(factory) as source:
+        opened, release = asyncio.Event(), asyncio.Event()
+
+        @asynccontextmanager
+        async def slow():
+            opened.set()
+            await release.wait()
+            yield
+
+        source._open_session = slow
+        alone = asyncio.create_task(source.search("galaxy s25"))
+        await opened.wait()
+        assert source._slots._value == MAX_CONCURRENT - 1
+        alone.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await alone
+        source._open_session = factory
+        # Quien llega justo entonces empieza de nuevo: no hereda la cancelada.
+        assert (await source.search("galaxy s25")).status == "ok"
+        assert source._slots._value == MAX_CONCURRENT
+
+
+# ── Sincronización y panel a la vez ─────────────────────────────────────────
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fails", [False, True])
+async def test_lo_que_se_marca_en_el_panel_durante_una_descarga_no_se_pierde(factory, fails):
+    listed = [
+        {"advertiser_id": None, "feed_id": feed_id, "name": feed_id, "last_imported": "2026-12-23 03:00:00", "url": "https://x"}
+        for feed_id in ("90001", "90002")
+    ]
+    async with _catalog(factory) as source:
+        for row in listed:
+            row["advertiser_id"] = source._advertiser_id
+        loop = asyncio.get_running_loop()
+
+        async def panel():
+            async with factory() as s:
+                program = await AffiliateRepository(s).program_by_advertiser("awin", source._advertiser_id)
+                program.feeds = [{**f, "selected": f["feed_id"] == "90002"} for f in program.feeds]
+                await s.commit()
+
+        class Client:
+            feeds_configured, secrets = True, ()
+
+            def feed_list(self):
+                return listed
+
+            def download_feed(self, url, path):
+                asyncio.run_coroutine_threadsafe(panel(), loop).result(10)
+                if fails:
+                    raise RuntimeError("caída")
+
+            def iter_feed_file(self, path):
+                return iter([{"product_key": "n", "title": "Nuevo", "currency": "EUR", "price": 1, "specs": {}}])
+
+        async with factory() as s:
+            program = await AffiliateRepository(s).program_by_advertiser("awin", source._advertiser_id)
+            await AwinFeedSync(AffiliateRepository(s), Client()).run(program_id=program.id)
+        async with factory() as s:
+            feeds = (await AffiliateRepository(s).program_by_advertiser("awin", source._advertiser_id)).feeds
+    assert {f["feed_id"]: f["selected"] for f in feeds} == {"90001": False, "90002": True}
+    assert feeds[0]["last_status"] == ("error" if fails else "ok")
+
+
+@pytest.mark.asyncio
 async def test_como_mucho_dos_consultas_a_la_vez_entre_todos_los_catalogos(factory):
     open_now = most = 0
 
@@ -455,7 +646,7 @@ async def test_una_tienda_con_disponibilidad_por_confirmar_no_afirma_que_haya(fa
         offers = (await source.search("samsung galaxy s25")).offers
         assert [(o.in_stock, o.unconfirmed) for o in offers] == [(None, True), (None, True), (False, True)]
         source.unconfirmed = False
-        offers = (await source.search("samsung galaxy s25")).offers
+        offers = (await source.search("galaxy s25")).offers
     assert [(o.in_stock, o.unconfirmed) for o in offers] == [(True, False), (True, False), (False, False)]
 
 

@@ -36,6 +36,9 @@ _MAX_READS = 10
 MAX_CONCURRENT = 2
 # Awin publica el catálogo una vez al día: con más de tres sin renovarse, el precio ya no vale.
 MAX_CATALOG_AGE = timedelta(hours=72)
+# El catálogo cambia una vez al día: repetir una búsqueda no puede volver a gastar transferencia (ADR-028).
+CACHE_TTL = timedelta(minutes=15)
+MAX_CACHED = 200
 # El catálogo no dice «móvil» en el título: la pista está en su categoría.
 _CATEGORY_WORDS = {
     "movil": "smartphone", "moviles": "smartphone", "telefono": "smartphone", "cascos": "auriculares",
@@ -45,6 +48,14 @@ _CATEGORY_WORDS = {
 _ACCESSORY_URL = re.compile(r"/(?:[a-z]+-)*accessories/")
 # Seguros y lotes retirados que llevan a la portada: ahí no se compra ese artículo.
 _HOME_PAGE = re.compile(r"https://[^/]+/?(?:[a-z]{2}/?)?")
+
+
+class _Running:
+    """Una lectura en curso y cuántas peticiones la esperan."""
+
+    def __init__(self, task: asyncio.Task[StoreResult]) -> None:
+        self.task = task
+        self.waiting = 0
 
 
 class AwinCatalogSource:
@@ -64,8 +75,39 @@ class AwinCatalogSource:
         self._open_session = open_session
         self._clock = clock
         self._slots = slots
+        self._cache: dict[str, tuple[datetime, StoreResult]] = {}
+        self._running: dict[str, _Running] = {}
 
     async def search(self, query: str) -> StoreResult:
+        """Las peticiones iguales comparten lectura. Si se van todas, se corta: no puede seguir
+        ocupando uno de los pocos huecos."""
+        expires, cached = self._cache.get(query, (None, None))
+        if cached and self._clock() < expires:
+            return cached
+        running = self._running.get(query)
+        if running is None:
+            running = self._running[query] = _Running(asyncio.create_task(self._search_and_keep(query)))
+        running.waiting += 1
+        try:
+            return await asyncio.shield(running.task)
+        finally:
+            running.waiting -= 1
+            if not running.waiting:
+                del self._running[query]
+                running.task.cancel()
+
+    async def _search_and_keep(self, query: str) -> StoreResult:
+        result = await self._search(query)
+        if result.status != ports.UNAVAILABLE:
+            # Cada precio va con su hora, así que lo guardado no la falsea; pero tampoco puede pasar de la edad máxima.
+            hours = [result.updated_at, *(offer.updated_at for offer in result.offers)]
+            self._cache.pop(query, None)
+            if len(self._cache) >= MAX_CACHED:
+                del self._cache[next(iter(self._cache))]
+            self._cache[query] = (min(self._clock() + CACHE_TTL, min(hours) + MAX_CATALOG_AGE), result)
+        return result
+
+    async def _search(self, query: str) -> StoreResult:
         async with self._slots, self._open_session() as session:
             repo = AffiliateRepository(session)
             program = await repo.program_by_advertiser(NETWORK_AWIN, self._advertiser_id)

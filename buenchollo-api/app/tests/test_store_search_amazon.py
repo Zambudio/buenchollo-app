@@ -78,6 +78,14 @@ def test_regresion_un_reacondicionado_no_es_nuevo_aunque_amazon_lo_diga(title):
     assert (offer.refurbished, offer.price, offer.used_price) == (True, Decimal("250"), None)
 
 
+@pytest.mark.parametrize("title", [
+    "Apple iPhone 13 128GB nuevo, no reacondicionado", "Apple iPhone 13 128GB (no es reacondicionado)",
+])
+def test_no_reacondicionado_es_nuevo(title):
+    _, offer = parse_item(_item(title=title, listings=[_listing("New", 700), _listing("Used", 450)]), "x-21")
+    assert (offer.refurbished, offer.price, offer.used_price) == (False, Decimal("700"), Decimal("450"))
+
+
 def test_una_oferta_reacondicionada_de_un_producto_nuevo_no_baja_el_precio_nuevo():
     listing = _listing("New", 150)
     listing["condition"]["subCondition"] = "Refurbished"
@@ -111,6 +119,24 @@ def test_la_consola_va_antes_que_sus_juegos_y_mandos():
         ("B000000004", "PlayStation 5 Pro - Consola 2TB", 799),
     ]]
     assert [o.price for o in select_offers("ps5", found)] == [Decimal("499"), Decimal("49"), Decimal("69")]
+
+
+GAMES = [
+    *[(f"B00000000{i}", f"PlayStation 5 Slim + God of War Ragnarok Lote {i}", 499 + i) for i in range(7)],
+    ("B000000009", "God of War Ragnarok PS5", 39),
+]
+
+
+def test_quien_busca_un_juego_lo_ve_aunque_haya_muchos_lotes_de_consola():
+    found = [parse_item(_item(asin, title, [_listing("New", price)]), "x-21") for asin, title, price in reversed(GAMES)]
+    assert select_offers("god of war ps5", found)[0].price == Decimal("39")
+
+
+def test_mando_ps5_en_el_orden_de_amazon():
+    found = [parse_item(_item(asin, title, [_listing("New", price)]), "x-21") for asin, title, price in [
+        ("B000000001", "Mando DualSense PS5 Blanco", 69), ("B000000002", "PlayStation 5 Slim + Mando PS5 extra", 549),
+    ]]
+    assert [o.price for o in select_offers("mando ps5", found)] == [Decimal("69"), Decimal("549")]
 
 
 def _client():

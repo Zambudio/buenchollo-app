@@ -84,6 +84,7 @@ class AwinFeedSync:
         urls = {str(r["feed_id"]): r.get("url") for r in listed}
         report = []
         for program in programs:
+            await self.repo.session.refresh(program)
             program.feeds = merge_feed_metadata(program, listed)
             await self.repo.save(program)
             for feed in list(program.feeds):
@@ -173,6 +174,8 @@ class AwinFeedSync:
         return total
 
     async def _update_feed(self, program: AffiliateProgram, feed_id: str, **changes) -> None:
+        # La descarga dura minutos: lo que se haya marcado en el panel mientras tanto no se puede pisar.
+        await self.repo.session.refresh(program)
         feeds = []
         for feed in program.feeds or []:
             feed = dict(feed)
