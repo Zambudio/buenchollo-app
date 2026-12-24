@@ -50,6 +50,9 @@ services:
     volumes:
       - .:/app
     command: python -m app.run_scheduler
+    # Al parar, el scheduler espera a los jobs en curso. Con los 10 s de Docker,
+    # un chollo a medio enviar saldría en Telegram sin llegar a las demás redes.
+    stop_grace_period: 120s
     # El HEALTHCHECK del Dockerfile comprueba http://localhost:8000/health,
     # pensado para buenchollo-api (uvicorn). Este contenedor no expone HTTP
     # (solo corre el scheduler), así que ese check siempre falla y Docker lo

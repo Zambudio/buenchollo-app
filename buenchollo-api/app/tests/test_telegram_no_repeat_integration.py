@@ -350,7 +350,9 @@ async def test_una_en_duda_que_no_se_guarda_sigue_en_duda(scene, via, fault):
     # El bot no puede leer el canal: lo suyo no llega a saberse y lo mira el dueño.
     known = via == "mensajero"
     assert row.status == (ScheduledDealStatus.PUBLISHED if known else ScheduledDealStatus.ERROR)
-    assert scene.messages == 1 and bool(scene.bot.notices) != known
+    [(_, notice)] = scene.bot.notices
+    # Si salió, tampoco se guardó en las colas de las demás redes.
+    assert scene.messages == 1 and (publication_worker.SAVE_FAILED in notice) == known
 
 
 @pytest.mark.parametrize("conflict, status", [
@@ -528,6 +530,29 @@ async def test_una_programada_en_duda_se_publica_o_se_marca_cuando_se_sabe(scene
             await scene.work()
         [row] = await scene.world.rows(ScheduledDeal)
         assert row.status == status and len(scene.bot.notices) == (arrived == LOST)
+        # Las demás redes ya la tenían: no puede decir que falte en ellas.
+        assert row.cancellation_reason == (None if arrived == SEEN else publication_worker.UNCONFIRMED)
+
+
+@pytest.mark.parametrize("origin", ["programada", "automática"])
+async def test_si_el_proceso_cae_con_el_envio_hecho_se_dice_que_falta_en_las_redes(scene, monkeypatch, origin):
+    async def crash(self, *args):
+        raise Crash
+
+    with monkeypatch.context() as falling:
+        falling.setattr(publication_worker.ScheduledPublicationWorker, "_record", crash)
+        await scene.start(origin)
+    assert scene.messages == 1 and not publication_worker._outcomes
+    for _ in range(3):
+        await scene.pass_time(5)
+        await scene.check()
+        await scene.work()
+
+    [row] = await scene.world.rows(ScheduledDeal)
+    assert (row.status, row.cancellation_reason) == (ScheduledDealStatus.PUBLISHED, publication_worker.SAVE_FAILED)
+    assert scene.messages == 1
+    # Una automática no avisa: el motivo queda en el panel.
+    assert [row.title in n and "otras redes" in n for _, n in scene.bot.notices] == [True] * (origin == "programada")
 
 
 async def test_una_automatica_que_choca_se_salta_y_sigue_otra(scene):
