@@ -277,7 +277,8 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
 - **TD-110 — Pruebas y CI.** (a) Marcar como obligatorios en `main` los checks de la pasarela de WhatsApp y del mensajero (ajuste del dueño en
   GitHub). (b) La mitad del tiempo de las unitarias es codificar WebP en las pruebas del publicador del blog: usar fotos pequeñas o dobles.
   (c) Faltan pruebas del latido, de los límites diarios de `store_search`, del montaje de `deal_autopilot/factory.py` y de `server.js`, y un
-  humo de rembg. (d) `TelegramPanel.test.tsx` espera 700 ms reales. (e) Acciones de GitHub y Node 20 sin soporte; `pytest-asyncio` y `pip-audit`
+  humo de rembg. (d) `TelegramPanel.test.tsx` espera 700 ms reales, y
+  `useAuth.test.tsx` da 50 ms fijos a cada paso y puede fallar con el PC cargado: usar `waitFor`. (e) Acciones de GitHub y Node 20 sin soporte; `pytest-asyncio` y `pip-audit`
   sin fijar. (f) `uptime.yml` pide cada 15 min y GitHub lo ejecuta cada 3-10 h. (g) `test_scheduled_tasks_api.py` necesita un perfil que crea
   `test_blog_api.py`: que cree el suyo.
 - **TD-111 — Subir Baileys a 7.0.2 o posterior.** En `develop` y probado contra WhatsApp; al hacerlo, quitar el acuse propio
