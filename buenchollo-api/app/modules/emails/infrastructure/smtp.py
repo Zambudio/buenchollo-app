@@ -11,6 +11,7 @@ import smtplib
 from typing import Protocol
 
 from app.core.config import Settings, get_settings
+from app.core.redaction import mask_emails
 from app.modules.emails.domain.messages import OutgoingEmail
 
 logger = logging.getLogger(__name__)
@@ -34,12 +35,13 @@ class SmtpEmailSender:
 
     def send(self, email: OutgoingEmail) -> bool:
         """Envía un correo de forma síncrona. Devuelve True si tuvo éxito, False en caso de error."""
+        recipient = mask_emails(email.to)  # el correo completo es un dato personal
         if not self.settings.smtp_host or not self.settings.smtp_user:
-            logger.warning("SMTP no configurado: omitiendo envío a %s", email.to)
+            logger.warning("SMTP no configurado: omitiendo envío a %s", recipient)
             return False
 
         if not self.settings.smtp_password:
-            logger.warning("SMTP_PASSWORD no configurado en el entorno: omitiendo envío a %s", email.to)
+            logger.warning("SMTP_PASSWORD no configurado en el entorno: omitiendo envío a %s", recipient)
             return False
 
         msg = EmailMessage()
@@ -68,11 +70,14 @@ class SmtpEmailSender:
                     server.login(self.settings.smtp_user, self.settings.smtp_password)
                     server.send_message(msg)
 
-            logger.info("Correo enviado con éxito a %s: '%s'", email.to, email.subject)
+            logger.info("Correo enviado con éxito a %s: '%s'", recipient, email.subject)
             return True
         except (smtplib.SMTPException, OSError) as exc:
-            # Nunca se loguea la contraseña ni credenciales
-            logger.error("Error al enviar correo vía SMTP a %s (%s): %s", email.to, self.settings.smtp_host, exc)
+            # Nunca se loguea la contraseña ni credenciales. El error puede repetir el destinatario.
+            logger.error(
+                "Error al enviar correo vía SMTP a %s (%s): %s",
+                recipient, self.settings.smtp_host, mask_emails(str(exc)),
+            )
             return False
 
     async def send_async(self, email: OutgoingEmail) -> bool:

@@ -2,6 +2,7 @@
 import asyncio
 from datetime import date
 from decimal import Decimal
+import smtplib
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.modules.emails.application.rendering import (
@@ -148,3 +149,25 @@ def test_welcome_api_endpoint():
         assert data["sent"] is True
 
     app.dependency_overrides.clear()
+
+
+def test_el_registro_no_lleva_el_correo_del_usuario(caplog):
+    settings = MagicMock(smtp_host="smtp.example.com", smtp_user="u", smtp_password="", smtp_port=465)
+    outgoing = OutgoingEmail(to="persona@example.com", subject="Hola", html="<p>x</p>", text="x")
+    refused = smtplib.SMTPRecipientsRefused({"persona@example.com": (550, b"persona@example.com unknown")})
+
+    with caplog.at_level("INFO"), patch("smtplib.SMTP_SSL") as mock_smtp_ssl:
+        sender = SmtpEmailSender(settings)
+        sender.send(outgoing)
+        settings.smtp_password = "clave"
+        sender.send(outgoing)
+        mock_smtp_ssl.side_effect = refused
+        sender.send(outgoing)
+        settings.smtp_host = ""
+        sender.send(outgoing)
+        asyncio.run(WelcomeEmailService(sender=MagicMock()).send_welcome_if_needed("user-123", "persona.example.com"))
+
+    assert len(caplog.records) == 5
+    assert "persona" not in caplog.text
+    assert caplog.text.count("p***@example.com") >= 4
+    assert "user-123" in caplog.text
