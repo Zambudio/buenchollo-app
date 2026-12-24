@@ -274,9 +274,11 @@ class CatalogRepository:
         ).scalar()
         return AllTimeSummary(days, first_seen, Decimal(low), low_on)
 
-    async def purge_listing(self, listing: ProductListing) -> list[str]:
+    async def purge_listing(self, listing: ProductListing) -> list[str] | None:
         """Quita la tienda del producto. Si el producto se queda sin tiendas se
-        eliminan el producto y sus deals; devuelve los ids de deals borrados."""
+        eliminan el producto y sus deals; devuelve los ids de deals borrados. None si
+        no la quita: han vuelto a ofrecer el chollo mientras se consultaba Amazon, y
+        el plazo de borrado empieza de nuevo."""
         others = list(
             (
                 await self.session.execute(
@@ -297,6 +299,14 @@ class CatalogRepository:
                 update(Deal).where(Deal.listing_id == listing_id).values(listing_id=others[0].id)
             )
         else:
+            # Con bloqueo: se lee lo último confirmado y nadie lo republica hasta borrar.
+            statuses = await self.session.execute(
+                select(Deal.status).where(Deal.product_id == product_id).with_for_update()
+            )
+            if not {"active", "scheduled"}.isdisjoint(statuses.scalars()):
+                listing.unavailable_since = None
+                await self.session.flush()
+                return None
             deleted = list(
                 (
                     await self.session.execute(

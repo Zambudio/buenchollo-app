@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import get_settings
@@ -159,7 +159,7 @@ async def test_purge_listing_con_otra_tienda_repunta_y_no_borra(session):
 
 async def test_purge_listing_unico_borra_producto_deal_y_votos(session):
     repo = CatalogRepository(session)
-    deal = await _add_linked(session, repo, _deal("B0REPOA006"))
+    deal = await _add_linked(session, repo, _deal("B0REPOA006", status="expired"))
     user_id = await _any_user_id(session)
     await session.execute(
         text("INSERT INTO deal_votes (deal_id, user_id, vote) VALUES (:d, :u, 1)"),
@@ -298,3 +298,33 @@ async def test_busqueda_por_texto_encuentra_las_fichas_sin_oferta_detras_de_las_
     assert [d.id for d in found] == [active.id, expired.id]
     assert await deals.count_active(search=token, include_expired=True) == 2
     assert [d.id for d in await deals.search_active(search=token)] == [active.id]
+
+
+@pytest.mark.parametrize("status", ["active", "scheduled"])
+async def test_purge_listing_no_borra_un_chollo_que_se_ofrece(session, status):
+    repo = CatalogRepository(session)
+    deal = await _add_linked(session, repo, _deal("B0REPOA030", status="expired"))
+    listing = await session.get(ProductListing, deal.listing_id)
+    listing.unavailable_since = datetime.now(timezone.utc) - timedelta(days=30)
+    await session.flush()
+    # Lo republica otra sesión: el objeto en memoria sigue caducado.
+    await session.execute(
+        update(Deal).where(Deal.id == deal.id).values(status=status).execution_options(synchronize_session=False)
+    )
+
+    assert await repo.purge_listing(listing) is None
+
+    await session.refresh(listing)
+    assert listing.unavailable_since is None
+    assert (await session.execute(select(Deal.id).where(Deal.id == deal.id))).scalar() == deal.id
+
+
+async def test_link_new_deal_reinicia_el_plazo_de_borrado_del_listing_reutilizado(session):
+    repo = CatalogRepository(session)
+    first = await _add_linked(session, repo, _deal("B0REPOA031", status="expired"))
+    listing = await session.get(ProductListing, first.listing_id)
+    listing.unavailable_since = datetime.now(timezone.utc) - timedelta(days=29)
+
+    await _add_linked(session, repo, _deal("B0REPOA031"))
+
+    assert listing.unavailable_since is None

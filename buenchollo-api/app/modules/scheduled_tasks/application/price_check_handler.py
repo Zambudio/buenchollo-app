@@ -185,7 +185,7 @@ class PriceCheckHandler:
             if outcome.purge:
                 candidate = self._candidate(check, "purged", "listing_purged") if check.deal else None
                 deleted = await self.catalog_repo.purge_listing(check.listing)
-                if candidate:
+                if candidate and deleted is not None:
                     candidate.reason = "product_purged" if deleted else "listing_purged"
                     applied.append(candidate)
                 continue

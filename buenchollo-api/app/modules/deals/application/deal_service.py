@@ -218,7 +218,8 @@ class DealService:
             # sistema: lo decidido a mano no lo publica la revisión diaria.
             # (Editar otros campos del borrador lo mantiene aparcado.)
             deal.parked_reason = None
-            if self.catalog is not None and previous_status == "expired" and deal.listing_id is not None:
+            offered_again = previous_status == "expired" or deal.status == "active"
+            if self.catalog is not None and offered_again and deal.listing_id is not None:
                 await self.catalog.restart_unavailability(deal.listing_id)
         if "affiliate_url" in update_data or "external_id" in update_data:
             deal.canonical_url = self._canonical_url_for(deal.affiliate_url, deal.external_id)

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import get_settings
@@ -115,3 +115,41 @@ async def test_no_borra_la_ficha_reactivada_a_mano(session, forgotten):
     assert await _review(session, forgotten, NOW)
 
     assert await _exists(session, forgotten.id)
+
+
+async def test_no_borra_el_borrador_publicado_a_mano(session, forgotten):
+    listing = await session.get(ProductListing, forgotten.listing_id)
+    forgotten.status, forgotten.parked_reason = "draft", "out_of_stock"
+    listing.unavailable_since = NOW - timedelta(days=30)
+    await session.flush()
+    service = DealService(DealRepository(session), catalog=CatalogRepository(session))
+    await service.update_deal(forgotten.id, {"status": "active"})
+    await session.refresh(listing)
+
+    assert await _review(session, forgotten, NOW)
+
+    assert await _exists(session, forgotten.id)
+    assert forgotten.status == "expired" and listing.unavailable_since == NOW
+
+
+async def test_no_borra_la_ficha_republicada_durante_la_revision(session, forgotten):
+    listing = await session.get(ProductListing, forgotten.listing_id)
+    handler = PriceCheckHandler(SoldOut(), CatalogRepository(session), sleep=lambda _seconds: None)
+    checks = handler.fetch([(listing, forgotten)])
+    # Mientras responde Amazon, el panel la republica: la revisión sigue con los datos viejos.
+    for change in (
+        update(Deal).where(Deal.id == forgotten.id).values(status="active", published_at=NOW),
+        update(ProductListing).where(ProductListing.id == listing.id).values(unavailable_since=None),
+    ):
+        await session.execute(change.execution_options(synchronize_session=False))
+
+    assert await handler.apply(checks, CONFIG, NOW) == []
+
+    assert await _exists(session, forgotten.id)
+    # Al día siguiente sigue agotada: se retira la oferta y el plazo empieza ahí.
+    await session.refresh(forgotten)
+    await session.refresh(listing)
+    tomorrow = NOW + timedelta(days=1)
+    assert await _review(session, forgotten, tomorrow)
+    await session.refresh(listing)
+    assert forgotten.status == "expired" and listing.unavailable_since == tomorrow
