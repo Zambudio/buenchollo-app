@@ -1,10 +1,10 @@
 # PROJECT_STATUS — BuenCholloTech
 
-*Última actualización de producción: 2026-12-24 (#239, release #240).*
+*Última actualización de producción: 2026-12-24 (#238, release #244).*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
-## 2026-12-24 · Los chollos que vuelven, a la cola automática (sin desplegar)
+## 2026-12-24 · Los chollos que vuelven, a la cola automática (#238, desplegada a las 12:08)
 
 - **Problema**: la revisión de madrugada mandaba a Admin los chollos que volvían a estar en oferta, y el dueño los reenviaba a mano.
 - **Ahora** entran en la cola automática, igual que los programados que no salieron por precio, stock o descuento. Se comprueban otra vez en Amazon y salen en el
@@ -17,6 +17,10 @@
 - **Panel**: la cola dice de dónde viene cada uno y cuándo se publicó por última vez.
 - **Migración** `20261224120000`: cinco columnas en `autopilot_candidates`. Para volver atrás hay que deshacerla antes
   ([guía](docs/guides/PUBLICACION-AUTOMATICA.md#volver-atrás)).
+- **Instalación**: release #244, `9adb67f`; web, API y scheduler. Copia previa: `bct-prod-20261224T105737Z.dump`. WhatsApp y el mensajero no se tocaron.
+- **Comprobado hasta las 14:07**: salud 200 y ningún error en los registros. Seis automáticas (12:15 a 13:30) y la manual de las 14:00, una sola vez cada una en
+  Telegram y la web. La manual salió en las tres redes; las automáticas, en las que tenían cupo en ese momento (la de las 13:15, en ninguna). La de las 13:45 se retiró por estar cerca de la manual.
+- **Por ver**: los primeros que vuelven entran con la revisión de las 2:00 del 2026-12-25.
 
 ## 2026-12-24 · Revisión general (#236, desplegada a las 9:31)
 
