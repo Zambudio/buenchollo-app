@@ -98,7 +98,7 @@ fallo siguen igual.
   el 10 %, no hay precio mínimo, no se mira la marca ni el tipo de producto, y suman puntos para salir de los primeros.
 - **Justo antes de salir** se consulta Amazon dos veces, al preparar y al publicar. Si no hay stock, no cumple, ha subido más de un 10 % desde que entró
   o ha recuperado el precio de la última vez, no sale.
-- **Más barato que la última vez**: se compara con lo último publicado del producto o de una variante, a mano o no, y tiene que bajar lo que pide la revisión de
+- **Más barato que la última vez**: se compara con lo último publicado de esa ficha y del producto o una variante, a mano o no, y tiene que bajar lo que pide la revisión de
   precios (5 % si no se ha cambiado). No hace falta si desde entonces dejó de estar en oferta y ha vuelto, o si se canceló una programación del dueño.
 - **Plazo**: 10 días sin publicarse, él o una variante, en cualquier canal; si `AUTOPILOT_REPEAT_DAYS` es mayor, manda ese. El que vuelve antes entra al
   cumplirlo, si sigue en oferta. La búsqueda conserva sus 7 días: con un 20 % o 15 % puede sacar antes el mismo producto.

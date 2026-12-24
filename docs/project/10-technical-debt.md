@@ -231,6 +231,13 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
     Amazon. Arreglo: usar siempre `shown_discount` y redondear igual en la web.
   - Un automático cuyo descuento cae justo en ,5 al recalcularlo puede enseñar un punto más que antes.
   - Si se cancela el relanzamiento de un chollo ya publicado, su ficha sigue activa en la web, aunque no llegue al 10 %.
+- **TD-120 — Una variante de otro precio puede dejar fuera un chollo que vuelve** (PR #238). La bajada se mide también contra la última variante publicada, y en
+  tamaños o capacidades el precio normal es otro: si sale la de 65" a 880 € y luego la de 55" a 500 €, la de 65" no entra al bajar a 700 €. Entra cuando deja de
+  estar en oferta y vuelve. De 663 fichas del dueño ya enviadas, 3 cumplen la condición previa; de las 19 bajadas de 7 semanas, ninguna se perdió. Encaja con «mejor
+  perder una publicación que repetirla». Decide el dueño si se separan por tamaño (`_last_sent`, `deal_autopilot/application/returns.py`).
+- **TD-121 — `sent_deals()` crece con el catálogo.** La revisión diaria lee la última publicación de todas las fichas: 864 filas y 150 KB el 2026-12-24, unos 8 MB al mes.
+  Bastaría con pedir solo los productos que se van a proponer. No hace falta mientras siga por debajo del 1 % de los 5 GB
+  ([ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md)).
 - **TD-97 — La imagen base del mensajero está fijada por huella** y no recibe parches sola. Revisarla al actualizar Telethon.
 
 ## 🟢 Baja — quitafondos del blog (2026-12-23)

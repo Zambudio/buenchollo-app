@@ -113,6 +113,7 @@ class Publication:
 class SentDeal:
     """La última publicación de una ficha, en Telegram o en la web."""
 
+    deal_id: str
     ref: ProductRef
     at: datetime
     price: Decimal
@@ -506,7 +507,7 @@ class AutopilotRepository:
         at = func.greatest(sent.c.sent_at, S.scheduled_at, web_at)
         query = (
             select(
-                Deal.external_id, Deal.title, Deal.brand, AutopilotProduct.parent_asin, at.label("at"),
+                Deal.id, Deal.external_id, Deal.title, Deal.brand, AutopilotProduct.parent_asin, at.label("at"),
                 # `offer_price` puede ser el precio al que se programó y no al que salió.
                 func.coalesce(
                     case((sent.c.sent_at >= at - SAME_PUBLICATION, sent.c.price)),
@@ -519,7 +520,7 @@ class AutopilotRepository:
             .outerjoin(AutopilotProduct, AutopilotProduct.asin == func.upper(Deal.external_id))
             .where(at.is_not(None) if after is None else at > after)
         )
-        return [SentDeal(_deal_ref(r), r.at, r.price) for r in await self.session.execute(query)]
+        return [SentDeal(r.id, _deal_ref(r), r.at, r.price) for r in await self.session.execute(query)]
 
     async def past_of(self, deal_id: str) -> DealPast:
         T, S, C = TelegramPublication, ScheduledDeal, AutopilotCandidate

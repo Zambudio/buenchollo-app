@@ -1161,25 +1161,25 @@ async def test_una_correccion_del_dueno_que_cita_el_precio_da_paso_al_texto_nuev
 
 # ── Sin haber bajado desde la última vez no vuelve ───────────────────────────
 
-async def was_really_100(world):
+async def was_really_100(world, price=100.0):
     """Que el filtro de precio inflado no tape lo que se prueba tras muchos días más barato."""
     async with world.session() as s:
-        await AutopilotRepository(s).record_seen(offer(1, price=100.0), [], world.now.date() - timedelta(days=30))
+        await AutopilotRepository(s).record_seen(offer(1, price=price), [], world.now.date() - timedelta(days=30))
         await s.commit()
 
 
-async def by_hand(world, price, *, variant=False, asin=ASIN):
+async def by_hand(world, price, *, variant=False, previous=100):
     """El dueño lo manda a Telegram con «Enviar», a él o a otra variante."""
     async with world.session() as s:
         deal = (await ficha(world)).id
         if variant:
             other = await world.deals(s).create_deal({
-                "title": f"{TITLE} Negro", "external_id": "B0MANUAL01", "current_price": price, "previous_price": 100,
+                "title": f"{TITLE} Negro", "external_id": "B0MANUAL01", "current_price": price, "previous_price": previous,
                 "affiliate_url": "https://www.amazon.es/dp/B0MANUAL01", "brand": "Sony", "category_id": world.root,
             }, AUTHOR)
             other.published_at, deal = world.now, other.id
         s.add(TelegramPublication(deal_id=deal, channel_id=MAIN, channel_kind="main", source="panel", text="x",
-                                  price=price, previous_price=100, sent_at=world.now))
+                                  price=price, previous_price=previous, sent_at=world.now))
         await s.commit()
 
 
@@ -1215,6 +1215,26 @@ async def test_bajo_antes_de_tiempo_y_el_dueno_lo_publico_a_ese_precio(world, va
         await one_day(world, turns=1)
     assert world.bot.to(MAIN) == [] and await world.count(AutopilotCandidate) == 0
     world.amazon.offers[ASIN] = offer(1, price=75.0)
+    assert await days_until_out(world) == 0
+
+
+async def test_una_variante_mas_cara_no_hace_que_se_repita_la_suya(world):
+    """La de 55" sale a 855 y después la de 65" a 1.368: para la de 55" cuenta también lo suyo."""
+    await world.mode("live")
+    world.amazon.offers[ASIN] = offer(1, price=855.0, previous=1000.0)
+    await world.manual(ASIN, world.now + timedelta(minutes=4), title=TITLE, offer_price=900, regular_price=1000,
+                       discount_percentage=10)
+    world.now += timedelta(minutes=4)
+    await world.publish()
+    assert float((await ficha(world)).current_price) == 855
+    await was_really_100(world, 1000.0)
+    world.now += timedelta(days=5) - timedelta(hours=7, minutes=31)
+    forget(world)
+    await by_hand(world, 1368, variant=True, previous=1600)
+    for _ in range(16):
+        await one_day(world, turns=1)
+    assert world.bot.to(MAIN) == [] and await world.count(AutopilotCandidate) == 0
+    world.amazon.offers[ASIN] = offer(1, price=760.0, previous=1000.0)
     assert await days_until_out(world) == 0
 
 

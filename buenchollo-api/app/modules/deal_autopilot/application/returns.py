@@ -98,10 +98,12 @@ class ReturnedDeals:
         seen = await self.repo.seen_prices([asin], today)
         if problems := offer_problems(offer, self.rules, None, now, seen.get(asin)):
             return problems[0]
-        sent = await self._last_sent(past.ref)
-        if sent and past.came_back_at and past.came_back_at > sent.at:
-            sent = None  # desde entonces ha vuelto: no hace falta que esté más barato
-        if sent and not is_drop(sent.price, deal.current_price, await self.repo.review_config()):
+        # Si ha vuelto después de publicarse, no hace falta que esté más barato que entonces.
+        last_price = min((
+            sent.price for sent in await self._last_sent(deal.id, past.ref)
+            if past.came_back_at is None or past.came_back_at <= sent.at
+        ), default=None)
+        if last_price is not None and not is_drop(last_price, deal.current_price, await self.repo.review_config()):
             return "no ha bajado desde que se publicó"
         entered = await self.repo.upsert_return({
             "asin": asin,
@@ -120,18 +122,21 @@ class ReturnedDeals:
             "origin": origin,
             "deal_id": deal.id,
             "last_published_at": published_at,
-            "max_price": highest_price(Decimal(str(deal.current_price)), sent.price if sent else None),
+            "max_price": highest_price(Decimal(str(deal.current_price)), last_price),
         }, now)
         if not entered:
             return "ya reservado para salir"
         await self.repo.look_again()
         return None
 
-    async def _last_sent(self, ref: ProductRef) -> SentDeal | None:
-        """La última publicación del producto o de una variante, por cualquier vía."""
+    async def _last_sent(self, deal_id: str, ref: ProductRef) -> list[SentDeal]:
+        """La última publicación de la ficha y la última del producto, él o una variante, que
+        puede tener otro precio normal (55" y 65"). Por cualquier vía."""
         if self._sent is None:  # una vez por revisión (ADR-028)
             self._sent = await self.repo.sent_deals()
-        return max((sent for sent in self._sent if ref in ProductIndex([sent.ref])), key=lambda s: s.at, default=None)
+        own = [sent for sent in self._sent if sent.deal_id == deal_id]
+        product = [sent for sent in self._sent if ref in ProductIndex([sent.ref])]
+        return own + sorted(product, key=lambda sent: sent.at)[-1:]
 
     async def pending(self, now: datetime) -> list[str]:
         """Los que siguen en oferta y aún no se han podido proponer: no habían cumplido el

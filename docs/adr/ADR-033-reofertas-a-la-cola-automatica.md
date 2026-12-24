@@ -28,9 +28,9 @@ Opción 3.
 - **Reglas**: las de los automáticos, con un mínimo del 10 % (el de lo manual), sin precio mínimo y sin filtro de marcas ni de tipo de producto. El dueño ya eligió ese producto.
 - **Sin repetir en 10 días**, o en `AUTOPILOT_REPEAT_DAYS` si es mayor. La fecha que la revisión pone a la ficha al reactivarla no es una publicación: si
   contara, el chollo se bloquearía a sí mismo.
-- **Tiene que haber bajado desde la última vez.** Se compara con el precio al que salió la última publicación del producto o de una variante, por cualquier vía, y
-  hace falta la bajada mínima de la revisión (5 % si no se cambia). Hay dos excepciones: desde entonces volvió a estar en oferta o se canceló una programación
-  suya. Si antes de salir recupera aquel precio, no sale. `offer_price` no sirve para esto: guarda el precio al que se programó.
+- **Tiene que haber bajado desde la última vez.** Se compara con el precio al que salió la última publicación de la propia ficha y con la última del
+  producto o de una variante, por cualquier vía, y hace falta la bajada mínima de la revisión (5 % si no se cambia). Hay dos excepciones: desde entonces
+  volvió a estar en oferta o se canceló una programación suya. Si antes de salir recupera aquel precio, no sale. `offer_price` no sirve para esto: guarda el precio al que se programó.
 - **El plazo cuenta desde que salió**, no desde que se propuso. Los 7 días de la revisión solo valen ya para las alertas de usuarios.
 - **Cuándo se cierra y cuándo vuelve** uno que está en la cola:
 
