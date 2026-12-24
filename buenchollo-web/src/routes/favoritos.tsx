@@ -6,6 +6,7 @@ import { Layout } from "@/components/layout/Layout";
 import { DealCard, type DealCardData } from "@/features/deals/components/DealCard";
 import { useAuth } from "@/hooks/useAuth";
 import { useRequireLogin } from "@/hooks/useRequireLogin";
+import { SITE_URL } from "@/lib/site";
 
 export const Route = createFileRoute("/favoritos")({
   component: FavoritesPage,
@@ -15,10 +16,10 @@ export const Route = createFileRoute("/favoritos")({
       { name: "description", content: "Tus chollos guardados en BuenChollo Tech." },
       { property: "og:title", content: "Favoritos · BuenChollo Tech" },
       { property: "og:description", content: "Tus chollos guardados en BuenChollo Tech." },
-      { property: "og:url", content: "https://buenchollotech.com/favoritos" },
+      { property: "og:url", content: `${SITE_URL}/favoritos` },
       { name: "robots", content: "noindex, nofollow" },
     ],
-    links: [{ rel: "canonical", href: "https://buenchollotech.com/favoritos" }],
+    links: [{ rel: "canonical", href: `${SITE_URL}/favoritos` }],
   }),
 });
 

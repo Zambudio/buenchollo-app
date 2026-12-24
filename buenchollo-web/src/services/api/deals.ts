@@ -95,48 +95,6 @@ type DealPageParams = Omit<DealSearchParams, "limit" | "offset"> & {
   page_size?: number;
 };
 
-function sortDealsStable(deals: DealCardData[], sort: DealPageParams["sort"]): DealCardData[] {
-  const byPublishedAndId = (a: DealCardData, b: DealCardData) =>
-    new Date(b.published_at).getTime() - new Date(a.published_at).getTime() ||
-    b.id.localeCompare(a.id);
-
-  return [...deals].sort((a, b) => {
-    if (sort === "popular") return b.temperature - a.temperature || byPublishedAndId(a, b);
-    if (sort === "discount")
-      return (
-        (b.discount_percentage ?? -1) - (a.discount_percentage ?? -1) || byPublishedAndId(a, b)
-      );
-    if (sort === "price_asc") return a.current_price - b.current_price || byPublishedAndId(a, b);
-    return byPublishedAndId(a, b);
-  });
-}
-
-async function getLegacyDealPage(params: DealPageParams): Promise<DealPageResponse> {
-  const { page, page_size: requestedPageSize, ...filters } = params;
-  const pageSize = requestedPageSize ?? 30;
-  const batchSize = 100;
-  const allDeals: DealCardData[] = [];
-
-  for (let offset = 0; ; offset += batchSize) {
-    const batch = await searchDealsRequest({ ...filters, limit: batchSize, offset });
-    allDeals.push(...batch);
-    if (batch.length < batchSize) break;
-  }
-
-  const sorted = sortDealsStable(allDeals, params.sort);
-  const totalPages = Math.max(1, Math.ceil(sorted.length / pageSize));
-  const currentPage = Math.min(Math.max(page, 1), totalPages);
-  const start = (currentPage - 1) * pageSize;
-
-  return {
-    items: sorted.slice(start, start + pageSize),
-    page: currentPage,
-    page_size: pageSize,
-    total: sorted.length,
-    total_pages: totalPages,
-  };
-}
-
 export interface DealDetailData extends DealCardData {
   description: string | null;
   short_description: string | null;
@@ -234,15 +192,7 @@ export const dealsService = {
     appendDealFilters(queryParams, params);
     queryParams.set("page", params.page.toString());
     queryParams.set("page_size", (params.page_size ?? 30).toString());
-    return apiClient
-      .get<DealPageResponse>(`/deals/page?${queryParams.toString()}`)
-      .catch((error: unknown) => {
-        // Compatibilidad durante el despliegue independiente de la API del NAS.
-        // Cuando el endpoint paginado aún no existe, compone la página usando
-        // el endpoint antiguo sin volver a limitar el resultado a 48/100 filas.
-        if (error instanceof ApiError && error.status === 404) return getLegacyDealPage(params);
-        throw error;
-      });
+    return apiClient.get<DealPageResponse>(`/deals/page?${queryParams.toString()}`);
   },
 
   /** «Top de la semana»: activos con más descuento de los últimos 7 días (máx. 10).

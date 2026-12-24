@@ -5,9 +5,9 @@
  *  abriría el diálogo con datos undefined; un falso negativo perdería el
  *  flujo de sobrescribir/editar.
  */
-import { describe, expect, it } from "vitest";
-import { ApiError } from "@/services/api/client";
-import { isDuplicateDealError } from "@/services/api/deals";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { apiClient, ApiError } from "@/services/api/client";
+import { dealsService, isDuplicateDealError } from "@/services/api/deals";
 
 const existing = { id: "abc-123", slug: "producto-x", title: "Producto X" };
 
@@ -48,5 +48,15 @@ describe("isDuplicateDealError", () => {
   it("rechaza ApiError 409 con data null", () => {
     const err = new ApiError(409, "no body", null);
     expect(isDuplicateDealError(err)).toBe(false);
+  });
+});
+
+describe("dealsService.getPage", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("un 404 se propaga sin descargar el catálogo entero", async () => {
+    const get = vi.spyOn(apiClient, "get").mockRejectedValue(new ApiError(404, "no", null));
+    await expect(dealsService.getPage({ sort: "recent", page: 1 })).rejects.toThrow("no");
+    expect(get).toHaveBeenCalledTimes(1);
   });
 });
