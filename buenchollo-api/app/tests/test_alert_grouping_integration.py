@@ -16,6 +16,7 @@ from app.main import app
 from app.modules.alerts.application import alert_matcher
 from app.modules.alerts.application.alert_matcher import AlertMatcher
 from app.modules.alerts.domain.models import Alert
+from app.modules.alerts.infrastructure import repository
 from app.modules.alerts.infrastructure.repository import AlertRepository
 from app.modules.catalog.infrastructure.repository import CatalogRepository
 from app.modules.deals.application.deal_service import DealService
@@ -194,6 +195,27 @@ async def test_un_error_de_la_base_al_avisar_no_deshace_lo_publicado_a_mano(worl
         await s.commit()
     [deal] = await world.rows(Deal, slug="a-mano")
     assert deal.status == "active" and await inbox(world) == []
+
+
+async def test_si_no_llega_el_turno_se_publica_igual(world, monkeypatch):  # noqa: F811
+    await alert(world)
+    deal_id = await new_deal(world, 1)
+    monkeypatch.setattr(repository, "_NOTICE_LOCK_TIMEOUT", "200ms")
+    async with world.session() as stuck, world.session() as s:
+        await AlertRepository(stuck).lock_notices()
+        deal = await DealRepository(s).get_by_id(deal_id)
+        deal.current_price = 7
+        assert await asyncio.wait_for(matcher(s).notify_matching_alerts(deal), 10) == 0
+        await s.commit()
+    [deal] = await world.rows(Deal)
+    assert deal.current_price == 7 and await inbox(world) == []
+
+
+async def test_el_limite_de_espera_solo_vale_para_el_turno(world):  # noqa: F811
+    async with world.session() as s:
+        before = await s.scalar(text("SHOW lock_timeout"))
+        await AlertRepository(s).lock_notices()
+        assert await s.scalar(text("SHOW lock_timeout")) == before
 
 
 async def test_el_enlace_del_agrupado_ensena_sus_chollos_solo_a_su_duenyo(world):  # noqa: F811

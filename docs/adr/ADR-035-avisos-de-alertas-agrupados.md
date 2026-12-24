@@ -28,11 +28,13 @@ Así, «una vez por persona y chollo» se sigue decidiendo con `notifications.de
 
 Avisar pide un turno único (`pg_advisory_xact_lock`) hasta el fin de la transacción, y el tope se mira después de tenerlo. Sustituye al bloqueo de la fila
 del chollo de ADR-034, que no servía entre chollos distintos. Quien tiene el turno no debe tocar filas de otros chollos: podría haber un interbloqueo.
-Por eso la revisión diaria trata primero la cola y avisa al final.
+Por eso la revisión diaria trata primero la cola y avisa al final. Si aun así se cruzara con una edición del mismo chollo, PostgreSQL lo resuelve en un
+segundo y solo se pierde un aviso.
 
 ### Si falla
 
 El cruce va en un punto de guardado y no lanza: se pierde el aviso, no la publicación. Antes, en lo publicado a mano, un error al avisar la deshacía.
+El turno se espera como mucho 10 segundos: si no llega, también se pierde solo el aviso.
 
 ## Alternativas descartadas
 
@@ -46,6 +48,8 @@ El cruce va en un punto de guardado y no lanza: se pierde el aviso, no la public
   ya exista. Los de hoy cuentan para el tope.
 - **Vuelta atrás**: hay que deshacer la migración antes de cambiar el código, porque la API no arranca con una revisión que no conoce
   ([despliegue](../project/08-deployment.md#-rollback)). Los chollos agrupados se quedan como avisos ya leídos, así que no se vuelve a avisar de ellos.
+- Al desplegar, hasta que se reinicia el planificador, el código anterior puede mandar algún suelto por encima de 3.
+- Si un chollo del agrupado se borra o pasa a borrador, la página enseña menos que N hasta que entre otro.
 - Si se borra un chollo del que ya se avisó, deja de contar para el tope de ese día.
 - Un aviso agrupado ya leído sigue creciendo sin que nada lo indique: está en la lista de notificaciones.
 

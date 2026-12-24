@@ -8,6 +8,8 @@ from app.modules.deals.domain.models import Deal
 
 # Clave de `pg_advisory_xact_lock` que serializa los avisos de alertas.
 _NOTICE_LOCK = 0x0BC7_A1E7
+# Menos que `command_timeout`: ese corta la conexión, y con ella se perdería la publicación.
+_NOTICE_LOCK_TIMEOUT = "10s"
 
 
 class AlertRepository:
@@ -73,7 +75,9 @@ class AlertRepository:
     async def lock_notices(self) -> None:
         """Turno único para avisar, hasta el fin de la transacción: quien lo tiene ve lo que
         han avisado los demás. Después de pedirlo no se deben tocar filas de otros chollos."""
+        await self.db.execute(text(f"SET LOCAL lock_timeout = '{_NOTICE_LOCK_TIMEOUT}'"))
         await self.db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _NOTICE_LOCK})
+        await self.db.execute(text("SET LOCAL lock_timeout = DEFAULT"))
 
     async def mark_triggered(self, alerts: list[Alert]) -> None:
         """Se salta las que otro proceso está marcando ahora: les pone la misma hora, y
