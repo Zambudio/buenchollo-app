@@ -8,6 +8,7 @@ _EXTRA_BLOCKED = (
     ipaddress.ip_network("192.0.0.0/24"),  # IETF protocol assignments
     # IPv6 que llevan dentro una IPv4, que puede ser privada.
     ipaddress.ip_network("64:ff9b::/96"),  # NAT64
+    ipaddress.ip_network("64:ff9b:1::/48"),  # NAT64 de uso local
     ipaddress.ip_network("2002::/16"),  # 6to4
     ipaddress.ip_network("::/96"),  # «compatible con IPv4» (obsoleto)
 )

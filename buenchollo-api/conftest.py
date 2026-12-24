@@ -63,7 +63,11 @@ from sqlalchemy.engine import make_url  # noqa: E402
 # Escriben y vacían tablas: con el .env de producción cargado, un `pytest` a
 # secas borraría datos reales.
 def _is_local_database(url: str | None) -> bool:
-    return bool(url) and make_url(url).host in {"localhost", "127.0.0.1", "::1"}
+    if not url:
+        return False
+    parsed = make_url(url)
+    # `?host=` manda sobre el servidor de la URL.
+    return parsed.host in {"localhost", "127.0.0.1", "::1"} and "host" not in parsed.query
 
 
 def pytest_collection_modifyitems(items):
