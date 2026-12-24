@@ -94,6 +94,8 @@ Repaso de todo el proyecto, sobre `204fdfb`. Lo que queda por hacer está en TD-
 - Lo pidió el dueño: «X € menos que el PVP» era tan largo que la etiqueta encogía y apenas se veía el ahorro. Ahora es idéntica a la de las manuales.
 - Es solo la imagen. Siguen igual «PVP RECOMENDADO» sobre el precio tachado, el descarte de inflados y el texto con precio, que conserva
   «X € menos que el PVP». Sin migración ni ajustes.
+- **Comprobado**: la primera con PVP recomendado (11:00, «Ahorras 16,89 €») se lee bien y salió una sola vez en Telegram y otra en Instagram. En Facebook y
+  WhatsApp no tocaba, por el cupo de lo automático; usan la misma imagen.
 
 ## 2026-12-23 · Los chollos manuales necesitan un 10 % de descuento (#232, desplegado el 24 a las 0:31)
 
