@@ -357,6 +357,8 @@ class ScheduledPublicationWorker:
             title, text, price, discount, reason = self._start
             # Si el proceso cae al enviar, quien la cierre sabrá de qué precio partía.
             fresh.auto_data = {"start": [title, text, str(price), discount, reason]}
+        elif not auto:
+            fresh.auto_data = None  # el de una reserva anterior ya no vale
         fresh.claimed_at = self._claimed_at = datetime.now(timezone.utc)
         await self.repo.update(fresh)
         await self.session.commit()

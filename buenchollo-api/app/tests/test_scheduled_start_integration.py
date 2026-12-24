@@ -79,6 +79,23 @@ async def test_si_no_llega_a_salir_el_limite_sigue_contando_desde_lo_programado(
     assert scheduled.status == ScheduledDealStatus.CANCELLED_PRICE and world.bot.to(MAIN) == []
 
 
+async def test_al_pasarla_a_otra_tienda_no_vuelven_los_datos_de_antes(world, monkeypatch):  # noqa: F811
+    async def busy(self, *args):
+        raise publication_worker.TelegramPublicationInProgress()
+
+    await due(world)
+    monkeypatch.setattr(Worker, "_deliver", busy)
+    await world.publish()
+    other = {"asin": None, "affiliate_url": "https://www.coolmod.com/casco", "title": "Otro casco", "offer_price": 60}
+    async with world.session() as s:
+        await s.execute(update(ScheduledDeal).values(**other))
+        await s.commit()
+    world.now += timedelta(minutes=5)
+    await world.publish()
+    [scheduled] = await world.rows(ScheduledDeal)
+    assert {name: getattr(scheduled, name) for name in other} == other and scheduled.auto_data is None
+
+
 async def test_un_titulo_editado_al_ir_a_enviarla_no_se_pierde(world, monkeypatch):  # noqa: F811
     await due(world, price=76.0)
     real, done = ScheduledDealRepository.lock_schedule, []
