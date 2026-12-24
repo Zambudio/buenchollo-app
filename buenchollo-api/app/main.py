@@ -5,7 +5,7 @@ import logging
 from contextlib import asynccontextmanager, suppress
 
 from fastapi import APIRouter, FastAPI, Request
-from fastapi.exceptions import HTTPException
+from fastapi.exceptions import HTTPException, RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse
@@ -135,9 +135,9 @@ if settings.app_env == "production" and not settings.analytics_hash_secret:
         "usa SUPABASE_KEY como secreto HMAC de respaldo. Define ANALYTICS_HASH_SECRET "
         "(secreto aleatorio propio) para desacoplarlo."
     )
-# Límite de cuerpo en la subida de imágenes: se registra ANTES que CORS (queda
+# Límite de cuerpo (1 MB; más en la subida de imágenes): se registra ANTES que CORS (queda
 # dentro de él) para que el 413 lleve cabeceras CORS, pero sigue cortando antes
-# del routing y de que Starlette parsee el multipart.
+# del routing y de que se interprete el cuerpo.
 app.add_middleware(BodyLimitMiddleware, limits={"/v1/submissions/images": 5_767_168})
 app.add_middleware(
     CORSMiddleware,
@@ -197,6 +197,14 @@ async def domain_exception_handler(request: Request, exc: DomainError):
         content=content,
         headers=_with_request_id_header(),
     )
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    """422 con el formato de FastAPI, pero sin `input` ni `ctx`: FastAPI repite la
+    entrada una vez por cada error y la respuesta multiplicaba lo recibido."""
+    detail = [{"type": e["type"], "loc": e["loc"], "msg": e["msg"]} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail}, headers=_with_request_id_header())
 
 
 @app.exception_handler(Exception)

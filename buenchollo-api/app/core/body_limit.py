@@ -1,8 +1,10 @@
-"""Límite de tamaño de cuerpo por ruta (ASGI puro).
+"""Límite de tamaño del cuerpo de las peticiones (ASGI puro).
 
-Starlette parsea todo el multipart (volcando a disco) antes de ejecutar
-dependencias o handler, así que el límite debe aplicarse antes: por
-`Content-Length` declarado y contando bytes en cuerpos chunked.
+Uno por defecto para toda la API y otro propio para las rutas de `limits`.
+
+FastAPI lee el JSON entero, y Starlette todo el multipart (volcando a disco),
+antes de ejecutar dependencias o handler, así que el límite debe aplicarse
+antes: por `Content-Length` declarado y contando bytes en cuerpos chunked.
 """
 
 import json
@@ -10,7 +12,11 @@ from collections.abc import Mapping
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-DEFAULT_DETAIL = "La imagen supera el máximo de 5 MB"
+# El cuerpo legítimo más grande es un artículo del blog: 300 000 caracteres de
+# documento (`blog/domain/content.py`) más el resto de sus campos.
+DEFAULT_MAX_BYTES = 1024 * 1024
+DEFAULT_DETAIL = "La petición supera el tamaño máximo permitido (1 MB)"
+IMAGE_DETAIL = "La imagen supera el máximo de 5 MB"
 
 
 class _BodyTooLarge(Exception):
@@ -18,20 +24,22 @@ class _BodyTooLarge(Exception):
 
 
 class BodyLimitMiddleware:
-    def __init__(self, app: ASGIApp, limits: Mapping[str, int], detail: str = DEFAULT_DETAIL) -> None:
+    def __init__(self, app: ASGIApp, limits: Mapping[str, int], detail: str = IMAGE_DETAIL) -> None:
         self.app = app
         self.limits = dict(limits)
         self.detail = detail
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        limit = self.limits.get(scope.get("path", "")) if scope["type"] == "http" else None
-        if limit is None or scope.get("method") not in ("POST", "PUT", "PATCH"):
+        if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        path = scope["path"]
+        limit = self.limits.get(path, DEFAULT_MAX_BYTES)
+        detail = self.detail if path in self.limits else DEFAULT_DETAIL
 
         declared = dict(scope["headers"]).get(b"content-length", b"")
         if declared.isdigit() and int(declared) > limit:
-            await self._reject(send)
+            await self._reject(send, detail)
             return
 
         received = 0
@@ -54,7 +62,7 @@ class BodyLimitMiddleware:
                 # FastAPI convierte el error de lectura en un 400: lo sustituimos por 413.
                 if not started:
                     started = True
-                    await self._reject(send)
+                    await self._reject(send, detail)
                 return
             if message["type"] == "http.response.start":
                 started = True
@@ -65,10 +73,10 @@ class BodyLimitMiddleware:
         except _BodyTooLarge:
             if not started:
                 started = True
-                await self._reject(send)
+                await self._reject(send, detail)
 
-    async def _reject(self, send: Send) -> None:
-        body = json.dumps({"detail": self.detail}).encode()
+    async def _reject(self, send: Send, detail: str) -> None:
+        body = json.dumps({"detail": detail}).encode()
         await send(
             {
                 "type": "http.response.start",
