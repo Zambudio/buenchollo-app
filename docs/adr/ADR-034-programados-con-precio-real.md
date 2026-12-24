@@ -25,6 +25,7 @@ Tres decisiones del dueño del 2026-12-24:
 - **Única excepción: otras tiendas.** No hay dónde consultar el precio, así que sale el que escribió el dueño.
 
 **Si el precio no ha cambiado, no se toca nada**: título, texto y ficha salen como los escribió el dueño.
+Los datos con los que se programó se guardan al reservarla (`auto_data["start"]`): si el proceso cae al enviar, quien la cierra sabe de qué precio partía.
 
 Si ha cambiado, **los textos del dueño** se conservan (`scheduled_deals/application/repricing.py`):
 

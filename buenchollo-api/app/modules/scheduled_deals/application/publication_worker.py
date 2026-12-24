@@ -212,6 +212,7 @@ class ScheduledPublicationWorker:
         """Cierra una reserva según lo que conste: salió, no salió o no se sabe. Lo
         último lo decide el registro de envíos (ADR-031), que es quien avisa."""
         scheduled_id = scheduled.id
+        self._start = self._saved_start(scheduled)
         claimed_at, unsent_because = _outcomes.get(scheduled_id, (None, None))
         known = claimed_at is not None and claimed_at == scheduled.claimed_at
         if known and unsent_because is not None:
@@ -353,6 +354,9 @@ class ScheduledPublicationWorker:
                 return None
         if self._start is not None:
             self._set_recalculated(fresh, updated)
+            title, text, price, discount, reason = self._start
+            # Si el proceso cae al enviar, quien la cierre sabrá de qué precio partía.
+            fresh.auto_data = {"start": [title, text, str(price), discount, reason]}
         fresh.claimed_at = self._claimed_at = datetime.now(timezone.utc)
         await self.repo.update(fresh)
         await self.session.commit()
@@ -369,13 +373,21 @@ class ScheduledPublicationWorker:
         (scheduled.title, scheduled.telegram_text, scheduled.offer_price, scheduled.discount_percentage,
          scheduled.cancellation_reason) = values
 
+    @staticmethod
+    def _saved_start(scheduled: ScheduledDeal) -> tuple | None:
+        saved = None if _is_auto(scheduled) else (getattr(scheduled, "auto_data", None) or {}).get("start")
+        if not saved:
+            return None
+        title, text, price, discount, reason = saved
+        return title, text, Decimal(price), discount, reason
+
     def _restore_start(self, scheduled: ScheduledDeal) -> None:
         self._set_recalculated(scheduled, self._start)
 
     @staticmethod
     def _sent_fields(scheduled: ScheduledDeal) -> tuple:
         """Lo que ya está dentro del post preparado."""
-        return (scheduled.telegram_text, scheduled.image_url, scheduled.offer_price, scheduled.regular_price,
+        return (scheduled.title, scheduled.telegram_text, scheduled.image_url, scheduled.offer_price, scheduled.regular_price,
                 scheduled.discount_percentage, scheduled.telegram_channel_id)
 
     async def _release_auto(self, scheduled: ScheduledDeal, reason: str, now: datetime) -> None:
