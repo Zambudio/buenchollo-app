@@ -154,28 +154,50 @@ async def test_si_amazon_vuelve_a_tiempo_sale_con_su_precio(cards):
 
 
 @pytest.mark.asyncio
-async def test_un_reintento_no_vuelve_a_tocar_lo_ya_puesto_al_dia(cards):
-    """La han editado al ir a enviarla: sale en el paso siguiente, con el texto intacto."""
+@pytest.mark.parametrize("price, status", [(76.0, "PUBLISHED"), (70.0, "PUBLISHED"), (83.0, "CANCELLED_PRICE")])
+async def test_si_la_editan_al_ir_a_enviarla_el_siguiente_intento_parte_de_lo_programado(price, status, cards):
     scheduled = saved()
     worker, _ = worker_for(scheduled, amazon(76.0), CardBot())
-    claim, worker._claim = worker._claim, lambda *args: _none()
+
+    async def edited():
+        scheduled.image_url = "https://images.test/otra.jpg"
+
+    worker.repo.lock_schedule = edited
     await worker.process_due(HOUR)
-    worker._claim = claim
+    assert (scheduled.status, scheduled.offer_price, scheduled.telegram_text) == (
+        ScheduledDealStatus.SCHEDULED, Decimal("70"), TEXT)
+
+    worker, _ = worker_for(scheduled, amazon(price), CardBot())
     await worker.process_due(HOUR + timedelta(minutes=5))
-    assert scheduled.status == ScheduledDealStatus.PUBLISHED
-    assert "Ahorras 24 € y lo uso a diario." in scheduled.telegram_text
-    assert scheduled.deal.short_description == "Ahorras 24 €"
+    assert scheduled.status == ScheduledDealStatus[status]
+    saving = "Ahorras 24 €" if price == 76 else "Ahorras 30 €"
+    assert saving in scheduled.telegram_text and scheduled.deal.short_description == saving
+
+
+OWN_TITLE = "Zumbador a mitad de precio, mínimo histórico por menos de 71 €"
+OWN_TEXT = (
+    f"🍄 {OWN_TITLE}\n\n🛒 https://www.amazon.es/dp/B0D9WH9WLD\n\n✏️Casi un 30 % de descuento. Se queda en 70. "
+    "Ahorra 30 € con el cupón.\n\n#Hogar"
+)
 
 
 @pytest.mark.asyncio
-async def test_si_la_ficha_tiene_otro_precio_su_titulo_se_mira_antes_de_enviar(cards, announced):
-    """El precio programado no cambia, pero la revisión diaria había bajado el de la ficha."""
-    scheduled = saved()
-    scheduled.deal.title, scheduled.deal.current_price = "Zumbador, mínimo histórico", Decimal("60")
+@pytest.mark.parametrize("web_ready", [True, False])
+@pytest.mark.parametrize("on_file", ["70", "60", "76"])
+async def test_si_el_precio_no_cambia_todo_sale_como_lo_escribio_el_dueno(on_file, web_ready, cards, announced):
+    """También si la revisión diaria le había puesto otro precio a la ficha."""
+    scheduled = saved(text=OWN_TEXT, title=OWN_TITLE, web_ready=web_ready)
+    deal, web = scheduled.deal, {"title": OWN_TITLE, "short_description": "Por menos de 71 €", "description": "**Mínimo histórico.**\nA 70."}
+    vars(deal).update(web, current_price=Decimal(on_file))
     worker, bot = worker_for(scheduled, amazon(70.0), CardBot())
     await worker.process_due(HOUR)
-    assert scheduled.status == ScheduledDealStatus.ERROR and "título" in scheduled.cancellation_reason
-    assert announced == bot.cards == bot.posts == []
+
+    assert scheduled.status == ScheduledDealStatus.PUBLISHED and scheduled.cancellation_reason is None
+    assert (scheduled.title, scheduled.telegram_text) == (OWN_TITLE, OWN_TEXT)
+    assert {name: getattr(deal, name) for name in web} == web
+    assert deal.current_price == Decimal("70") and bot.admin_messages == []
+    [post] = [e for e in announced if isinstance(e, events.DealPostPublished)]
+    assert post.text == OWN_TEXT
 
 
 @pytest.mark.asyncio
@@ -216,10 +238,6 @@ async def test_si_el_chollo_se_esta_publicando_el_limite_sigue_contando_desde_el
     worker, _ = worker_for(scheduled, amazon(83.0), CardBot())
     await worker.process_due(HOUR + timedelta(minutes=5))
     assert scheduled.status == ScheduledDealStatus.CANCELLED_PRICE
-
-
-async def _none():
-    return None
 
 
 @pytest.mark.asyncio

@@ -24,7 +24,9 @@ Tres decisiones del dueño del 2026-12-24:
 - **Sin ASIN**: si el enlace es de Amazon, el producto se saca del enlace. Si no se puede saber cuál es, se trata como si Amazon no respondiera.
 - **Única excepción: otras tiendas.** No hay dónde consultar el precio, así que sale el que escribió el dueño.
 
-**Los textos del dueño** se conservan (`scheduled_deals/application/repricing.py`):
+**Si el precio no ha cambiado, no se toca nada**: título, texto y ficha salen como los escribió el dueño.
+
+Si ha cambiado, **los textos del dueño** se conservan (`scheduled_deals/application/repricing.py`):
 
 | Lo que dice | Qué se hace |
 |---|---|
@@ -33,7 +35,7 @@ Tres decisiones del dueño del 2026-12-24:
 | El título, si no se puede corregir | No sale: queda en error y lo dice |
 
 El importe de otra cosa se queda («envío gratis a partir de 70 €») y el de otro día se quita («ayer estaba a 70 €»). Si con la frase se va el
-enlace, vuelve debajo del título. La ficha se comprueba siempre antes de enviar, aunque el precio no cambie: la revisión diaria puede haberle puesto otro.
+enlace, vuelve debajo del título.
 
 Lo que se quita se ve en el panel, en la programación, y queda en el registro. El texto completo sigue guardado: el de Telegram en `deals.telegram_text`
 y el de la web en `scheduled_deals.description_web`. Si el precio ha bajado, «mínimo histórico» sigue siendo verdad y se queda.

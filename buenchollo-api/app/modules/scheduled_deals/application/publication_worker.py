@@ -158,7 +158,7 @@ class ScheduledPublicationWorker:
         self._claimed_at: datetime | None = None
         self._maybe_sent = False
         self._in_doubt = False
-        # Título, texto, precio y descuento con los que se programó la que está en curso.
+        # Los datos con los que se programó la que está en curso (`_recalculated`).
         self._start: tuple | None = None
 
     async def process_due(self, now: datetime | None = None) -> int:
@@ -259,8 +259,7 @@ class ScheduledPublicationWorker:
             logger.info("Programación %s: el mismo chollo se está publicando ahora", scheduled.id)
             scheduled.claimed_at = None
             if self._start is not None:  # el límite de subida se mide siempre contra el precio de partida
-                scheduled.title, scheduled.telegram_text, scheduled.offer_price, scheduled.discount_percentage = self._start
-                scheduled.cancellation_reason = None
+                self._restore_start(scheduled)
             await self.repo.update(scheduled)
         elif isinstance(reason, TelegramUnresolvedDoubt):
             # El aviso ya está pedido, y decide el dueño.
@@ -333,6 +332,11 @@ class ScheduledPublicationWorker:
 
         None si mientras tanto la han movido, borrado, editado o reservado, o si
         algo manual tiene preferencia sobre una automática."""
+        # Lo recalculado se guarda con la reserva, no antes: si no se reserva, el siguiente
+        # intento parte otra vez de lo que programó el dueño.
+        updated = self._recalculated(scheduled)
+        if self._start is not None:
+            self._restore_start(scheduled)
         auto, prepared_from = _is_auto(scheduled), self._sent_fields(scheduled)
         await self.session.commit()  # suelta la fila: primero el turno, después la fila
         await self.repo.lock_schedule()
@@ -347,10 +351,26 @@ class ScheduledPublicationWorker:
             if reason:
                 await self._release_auto(fresh, reason, now)
                 return None
+        if self._start is not None:
+            self._set_recalculated(fresh, updated)
         fresh.claimed_at = self._claimed_at = datetime.now(timezone.utc)
         await self.repo.update(fresh)
         await self.session.commit()
         return fresh
+
+    @staticmethod
+    def _recalculated(scheduled: ScheduledDeal) -> tuple:
+        """Lo que cambia `_update_price`."""
+        return (scheduled.title, scheduled.telegram_text, scheduled.offer_price, scheduled.discount_percentage,
+                scheduled.cancellation_reason)
+
+    @staticmethod
+    def _set_recalculated(scheduled: ScheduledDeal, values: tuple) -> None:
+        (scheduled.title, scheduled.telegram_text, scheduled.offer_price, scheduled.discount_percentage,
+         scheduled.cancellation_reason) = values
+
+    def _restore_start(self, scheduled: ScheduledDeal) -> None:
+        self._set_recalculated(scheduled, self._start)
 
     @staticmethod
     def _sent_fields(scheduled: ScheduledDeal) -> tuple:
@@ -509,23 +529,22 @@ class ScheduledPublicationWorker:
     def _update_price(self, scheduled: ScheduledDeal, price: Decimal) -> None:
         """El precio de ahora y los textos con él (ADR-034). El de la ficha se cambia al publicarla."""
         old = self._quote_of(scheduled)
-        self._start = (scheduled.title, scheduled.telegram_text, scheduled.offer_price, scheduled.discount_percentage)
-        # La ficha puede tener ya otro precio, de la revisión diaria: se mira aunque este no cambie.
-        # Aquí, porque después de enviar ya no se puede echar atrás.
-        new = old if price == old.price else Quote(price, old.previous, self._discount(price, old.previous))
+        self._start = self._recalculated(scheduled)
+        if price == old.price:
+            return
+        new = Quote(price, old.previous, self._discount(price, old.previous))
+        title = title_text(scheduled.title, old, new)
+        text, removed = telegram_text(scheduled.telegram_text, old, new)
+        text = self._with_link(scheduled, text, removed) or self.generator.generate_text(
+            title=title, current_price=float(price), previous_price=float(old.previous) if old.previous else None,
+            discount_pct=new.discount, affiliate_url=scheduled.affiliate_url, recommended=_recommended(scheduled),
+        )
+        # Los de la ficha se miran ya: después de enviar no se puede echar atrás.
         self._web_title(scheduled.deal, new)
         _, removed_from_web = self._web_texts(scheduled.deal, new)
-        removed: list[str] = []
-        if price != old.price:
-            title = title_text(scheduled.title, old, new)
-            text, removed = telegram_text(scheduled.telegram_text, old, new)
-            text = self._with_link(scheduled, text, removed) or self.generator.generate_text(
-                title=title, current_price=float(price), previous_price=float(old.previous) if old.previous else None,
-                discount_pct=new.discount, affiliate_url=scheduled.affiliate_url, recommended=_recommended(scheduled),
-            )
-            scheduled.title, scheduled.telegram_text = title, text
-            scheduled.offer_price, scheduled.discount_percentage = price, new.discount
-            logger.info("Programación %s: el precio pasa de %s a %s EUR", scheduled.id, old.price, price)
+        scheduled.title, scheduled.telegram_text = title, text
+        scheduled.offer_price, scheduled.discount_percentage = price, new.discount
+        logger.info("Programación %s: el precio pasa de %s a %s EUR", scheduled.id, old.price, price)
         if removed := list(dict.fromkeys([*removed, *removed_from_web])):
             note = REMOVED + "; ".join(f"«{sentence}»" for sentence in removed)
             logger.warning("Programación %s. %s", scheduled.id, note)
@@ -549,10 +568,14 @@ class ScheduledPublicationWorker:
         return "\n\n".join(block for block in blocks if block)
 
     def _old_quotes(self, deal, new: Quote) -> list[Quote]:
-        """Los precios que pueden citar los textos de la ficha: el de partida y el que tiene ahora."""
+        """Los precios que pueden citar los textos de la ficha: el de partida y el que tiene ahora.
+        Ninguno si sale al precio programado: lo que escribió el dueño para él no se toca."""
         quotes = [Quote(Decimal(str(deal.current_price)), new.previous, deal.discount_percentage)]
         if self._start is not None:
-            quotes.insert(0, Quote(Decimal(str(self._start[2])), new.previous, self._start[3]))
+            start = Quote(Decimal(str(self._start[2])), new.previous, self._start[3])
+            if start.price == new.price:
+                return []
+            quotes.insert(0, start)
         return [quote for quote in quotes if quote.price != new.price]
 
     def _web_title(self, deal, new: Quote) -> str:
