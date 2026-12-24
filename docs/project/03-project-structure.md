@@ -147,7 +147,7 @@ src/
 │   ├── admin.afiliacion.tsx       🔗 Awin y Tradedoubler
 │   ├── admin.usuarios.tsx         👤 Usuarios
 │   ├── categorias.tsx · categoria.$slug.tsx  🏷️ Pasillos y categoría
-│   ├── favoritos.tsx · notificaciones.tsx · perfil.tsx
+│   ├── favoritos.tsx · notificaciones.tsx · notificaciones_.$groupId.tsx · perfil.tsx
 │   ├── publicar.tsx               ➕ Proponer un chollo (2 pasos)
 │   ├── mis-chollos.tsx            📋 Propuestas del usuario y su estado
 │   ├── blog.tsx / blog_.$slug.tsx 📰 Blog público

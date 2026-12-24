@@ -102,6 +102,18 @@ async def test_un_fallo_en_las_alertas_no_impide_proponerlo():
 
 
 @pytest.mark.asyncio
+async def test_las_alertas_van_al_final():
+    """Su turno se guarda hasta el commit: pedirlo antes de tocar otras filas podría
+    bloquearse con el programador."""
+    notifier, order = _notifier(_deal()), []
+    notifier.matcher.notify_matching_alerts.side_effect = lambda deal: order.append("alertas")
+    notifier.queue.propose.side_effect = lambda deal, now: order.append("cola")
+    notifier.queue.keep_alive.side_effect = lambda now: order.append("renovar")
+    await notifier.notify([EVENT], NOW)
+    assert order == ["cola", "renovar", "alertas"]
+
+
+@pytest.mark.asyncio
 async def test_sin_cambios_tambien_se_renuevan_los_que_esperan():
     notifier = _notifier(None)
     assert await notifier.notify([], NOW) == 0

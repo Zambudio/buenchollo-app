@@ -3,6 +3,7 @@
 Los repositorios se mockean. Verifican que sólo se crean notificaciones cuando
 el deal está activo y se evita notificar alertas ya disparadas previamente.
 """
+from contextlib import nullcontext
 from unittest.mock import AsyncMock, MagicMock
 import pytest
 
@@ -35,11 +36,14 @@ def _build_matcher(matching_alerts: list, already_notified: set[str] | None = No
     alerts_repo = MagicMock()
     alerts_repo.get_matching_for_deal = AsyncMock(return_value=matching_alerts)
     alerts_repo.mark_triggered = AsyncMock()
-    alerts_repo.lock_deal = AsyncMock()
+    alerts_repo.lock_notices = AsyncMock()
+    alerts_repo.savepoint = MagicMock(return_value=nullcontext())
 
     notifications_repo = MagicMock()
     notifications_repo.notified_user_ids = AsyncMock(return_value=already_notified)
     notifications_repo.create_many = AsyncMock()
+    notifications_repo.alert_counts = AsyncMock(return_value={})
+    notifications_repo.alert_groups = AsyncMock(return_value={})
 
     matcher = AlertMatcher(alerts_repo, notifications_repo)
     return matcher, alerts_repo, notifications_repo
@@ -98,3 +102,11 @@ async def test_devuelve_cero_si_no_hay_coincidencias():
 
     assert created == 0
     notifications_repo.create_many.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_un_fallo_al_avisar_no_llega_a_quien_publica():
+    matcher, _, notifications_repo = _build_matcher([_make_alert("a1")])
+    notifications_repo.create_many.side_effect = RuntimeError("caída")
+
+    assert await matcher.notify_matching_alerts(_make_deal()) == 0

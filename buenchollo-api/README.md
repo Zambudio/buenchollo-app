@@ -147,6 +147,7 @@ Todos los routers de negocio cuelgan de **`/v1/`**. Sólo `/health` y
 | `POST` | `/v1/deals/{deal_id}/comments` | Comentar (rate-limit 10/min) |
 | `GET` | `/v1/notifications` | Bandeja |
 | `GET` | `/v1/notifications/unread-count` | Badge |
+| `GET` | `/v1/notifications/{id}/deals` | Chollos de un aviso agrupado de alertas |
 | `GET/POST/PUT/DELETE` | `/v1/alerts/...` | Gestión de alertas |
 
 ### 🛠️ Requieren JWT + rol `admin`

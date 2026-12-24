@@ -53,6 +53,7 @@ import { Route as BlogRssDotxmlRouteImport } from './routes/blog.rss[.]xml'
 import { Route as BlogSlugRouteImport } from './routes/blog_.$slug'
 import { Route as CategoriaSlugRouteImport } from './routes/categoria.$slug'
 import { Route as CholloSlugRouteImport } from './routes/chollo.$slug'
+import { Route as NotificacionesGroupIdRouteImport } from './routes/notificaciones_.$groupId'
 import { Route as AdminBlogPostIdRouteImport } from './routes/admin.blog_.$postId'
 import { Route as AdminBlogCategoriasRouteImport } from './routes/admin.blog_.categorias'
 import { Route as AdminBlogNuevoRouteImport } from './routes/admin.blog_.nuevo'
@@ -278,6 +279,11 @@ const CholloSlugRoute = CholloSlugRouteImport.update({
   path: '/chollo/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const NotificacionesGroupIdRoute = NotificacionesGroupIdRouteImport.update({
+  id: '/notificaciones_/$groupId',
+  path: '/notificaciones/$groupId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AdminBlogPostIdRoute = AdminBlogPostIdRouteImport.update({
   id: '/blog_/$postId',
   path: '/blog/$postId',
@@ -343,6 +349,7 @@ export interface FileRoutesByFullPath {
   '/blog/$slug': typeof BlogSlugRoute
   '/categoria/$slug': typeof CategoriaSlugRoute
   '/chollo/$slug': typeof CholloSlugRoute
+  '/notificaciones/$groupId': typeof NotificacionesGroupIdRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/blog/$postId': typeof AdminBlogPostIdRoute
   '/admin/blog/categorias': typeof AdminBlogCategoriasRoute
@@ -392,6 +399,7 @@ export interface FileRoutesByTo {
   '/blog/$slug': typeof BlogSlugRoute
   '/categoria/$slug': typeof CategoriaSlugRoute
   '/chollo/$slug': typeof CholloSlugRoute
+  '/notificaciones/$groupId': typeof NotificacionesGroupIdRoute
   '/admin': typeof AdminIndexRoute
   '/admin/blog/$postId': typeof AdminBlogPostIdRoute
   '/admin/blog/categorias': typeof AdminBlogCategoriasRoute
@@ -443,6 +451,7 @@ export interface FileRoutesById {
   '/blog_/$slug': typeof BlogSlugRoute
   '/categoria/$slug': typeof CategoriaSlugRoute
   '/chollo/$slug': typeof CholloSlugRoute
+  '/notificaciones_/$groupId': typeof NotificacionesGroupIdRoute
   '/admin/': typeof AdminIndexRoute
   '/admin/blog_/$postId': typeof AdminBlogPostIdRoute
   '/admin/blog_/categorias': typeof AdminBlogCategoriasRoute
@@ -495,6 +504,7 @@ export interface FileRouteTypes {
     | '/blog/$slug'
     | '/categoria/$slug'
     | '/chollo/$slug'
+    | '/notificaciones/$groupId'
     | '/admin/'
     | '/admin/blog/$postId'
     | '/admin/blog/categorias'
@@ -544,6 +554,7 @@ export interface FileRouteTypes {
     | '/blog/$slug'
     | '/categoria/$slug'
     | '/chollo/$slug'
+    | '/notificaciones/$groupId'
     | '/admin'
     | '/admin/blog/$postId'
     | '/admin/blog/categorias'
@@ -594,6 +605,7 @@ export interface FileRouteTypes {
     | '/blog_/$slug'
     | '/categoria/$slug'
     | '/chollo/$slug'
+    | '/notificaciones_/$groupId'
     | '/admin/'
     | '/admin/blog_/$postId'
     | '/admin/blog_/categorias'
@@ -634,6 +646,7 @@ export interface RootRouteChildren {
   BlogSlugRoute: typeof BlogSlugRoute
   CategoriaSlugRoute: typeof CategoriaSlugRoute
   CholloSlugRoute: typeof CholloSlugRoute
+  NotificacionesGroupIdRoute: typeof NotificacionesGroupIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -946,6 +959,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CholloSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/notificaciones_/$groupId': {
+      id: '/notificaciones_/$groupId'
+      path: '/notificaciones/$groupId'
+      fullPath: '/notificaciones/$groupId'
+      preLoaderRoute: typeof NotificacionesGroupIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/admin/blog_/$postId': {
       id: '/admin/blog_/$postId'
       path: '/blog/$postId'
@@ -1058,6 +1078,7 @@ const rootRouteChildren: RootRouteChildren = {
   BlogSlugRoute: BlogSlugRoute,
   CategoriaSlugRoute: CategoriaSlugRoute,
   CholloSlugRoute: CholloSlugRoute,
+  NotificacionesGroupIdRoute: NotificacionesGroupIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
