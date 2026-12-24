@@ -1,6 +1,6 @@
 # PROJECT_STATUS — BuenCholloTech
 
-*Última actualización de producción: 2026-12-24 (#236, release #237).*
+*Última actualización de producción: 2026-12-24 (#239, release #240).*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
@@ -89,7 +89,7 @@ Repaso de todo el proyecto, sobre `204fdfb`. Lo que queda por hacer está en TD-
 - **TD-70 cerrada**: el turno de llamadas a Amazon es común a todos los procesos desde la #208 ([ADR-032](docs/adr/ADR-032-buscar-en-otras-tiendas.md)).
 - **TD-38 (a) cerrada**: el aviso de hidratación del menú lateral se resolvió con la #214.
 
-## 2026-12-24 · La tarjeta vuelve a decir «Ahorras X €» también con PVP recomendado (sin desplegar)
+## 2026-12-24 · La tarjeta vuelve a decir «Ahorras X €» también con PVP recomendado (#239, desplegado a las 10:50)
 
 - Lo pidió el dueño: «X € menos que el PVP» era tan largo que la etiqueta encogía y apenas se veía el ahorro. Ahora es idéntica a la de las manuales.
 - Es solo la imagen. Siguen igual «PVP RECOMENDADO» sobre el precio tachado, el descarte de inflados y el texto con precio, que conserva
