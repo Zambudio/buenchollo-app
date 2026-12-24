@@ -4,9 +4,9 @@
   proceso cae a mitad, al volver no se sabe si salió: no se reenvía.
 - Cupo de lo automático: tope diario repartido por horas, para que no se gaste
   por la mañana. Lo manual cuenta para el total, pero nunca se frena.
-- Repetidos y caducados: el mismo chollo no se encola otra vez en 24 h (salvo en
-  Instagram y Facebook si el dueño lo repite a propósito), y si al ir a publicarlo
-  ya no está en oferta, se descarta."""
+- Repetidos y caducados: el mismo chollo no se encola otra vez en 24 h (salvo que
+  el dueño lo repita a propósito), y se descarta si al ir a publicarlo ya no está en
+  oferta o lleva más de 24 h en la cola."""
 
 import math
 from datetime import datetime, timedelta
@@ -23,6 +23,9 @@ UNCONFIRMED = "Publicada sin confirmar: el servicio se reinició durante el env�
 # canal principal y en el Admin).
 DEDUP_WINDOW = timedelta(hours=24)
 EXPIRED = "Caducada: el chollo ya no está en oferta"
+# Lo que lleva más tiempo en la cola ya no se publica.
+MAX_AGE = timedelta(hours=24)
+TOO_OLD = "Caducada sin publicarse"
 _TZ = ZoneInfo(SCHEDULER_TIMEZONE)
 
 

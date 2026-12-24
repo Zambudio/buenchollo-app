@@ -7,7 +7,7 @@ import re
 from datetime import datetime
 from decimal import Decimal
 
-from app.modules.telegram.application.post_generator import _MONTHS_ES, _format_price_es, before_text, savings_line, strip_price_lines
+from app.modules.telegram.application.post_generator import _MONTHS_ES, _format_price_es, before_text, savings_line
 
 _PRICE = "💶"
 _SAVINGS = "💰"
@@ -52,7 +52,7 @@ def reprice_publication_text(
 
 
 # Lo que puede hablar del precio, sea cual sea la cifra. A propósito muy amplio: si
-# salta sin motivo solo se rehace el texto; si se escapa algo, sale un dato viejo.
+# salta sin motivo solo se quita una frase; si se escapa algo, sale un dato viejo.
 _ABOUT_PRICE = re.compile(
     r"[€$%٪％]|\beur|por\s*ciento|porcent|preci|descuent|\bdto|rebaj|ahorr|mitad|m[ií]nimo|barat|cuesta|\bvale\b", re.I
 )
@@ -77,16 +77,6 @@ def may_quote_old_price(
 def _grouped(number: int) -> str:
     digits = str(number)
     return rf"{digits[:-3]}[.,\s]?{digits[-3:]}" if len(digits) > 3 else digits
-
-
-def keep_after_price_change(
-    text: str, *, old_price: Decimal, previous_price: Decimal | None, old_discount: int | None,
-) -> str | None:
-    """El texto escrito a mano, sin sus líneas de precio: van en la tarjeta y, si no sale,
-    `deal_photo` las añade al día. None si no es seguro que el resto siga valiendo."""
-    kept = strip_price_lines(text).strip()
-    stale = may_quote_old_price(kept, old_price=old_price, previous_price=previous_price, old_discount=old_discount)
-    return None if stale else kept or None
 
 
 def _fix_ends(lines: list[str], expires_at: datetime | None, now: datetime) -> str:

@@ -87,6 +87,21 @@ class WhatsAppRepository:
         )
         return [(str(post_id), text) for post_id, text in rows]
 
+    async def discard_older(self, before: datetime, reason: str) -> list[str]:
+        """Pasa a `error` las pendientes encoladas antes de `before`; sus identificadores."""
+        rows = await self.session.execute(
+            update(WhatsAppPost)
+            .where(
+                WhatsAppPost.status == POST_PENDING,
+                WhatsAppPost.sending_at.is_(None),  # a medias: pudo salir, la cierra el publicador
+                WhatsAppPost.created_at < before,
+            )
+            .values(status=POST_ERROR, image=None, last_error=reason + func.coalesce(": " + WhatsAppPost.last_error, ""))
+            .returning(WhatsAppPost.id)
+            .execution_options(synchronize_session=False)
+        )
+        return [str(post_id) for post_id in rows.scalars()]
+
     async def last_published_at(self) -> datetime | None:
         rows = await self.session.execute(
             select(func.max(WhatsAppPost.published_at)).where(WhatsAppPost.status == POST_PUBLISHED)
@@ -103,8 +118,9 @@ class WhatsAppRepository:
         rows = await self.session.execute(select(WhatsAppPost.status, func.count()).group_by(WhatsAppPost.status))
         return {status: count for status, count in rows}
 
-    async def recent(self, limit: int = 10) -> list[WhatsAppPost]:
-        rows = await self.session.execute(select(WhatsAppPost).order_by(WhatsAppPost.created_at.desc()).limit(limit))
+    async def recent(self, limit: int = 10, *, status: str | None = None) -> list[WhatsAppPost]:
+        query = select(WhatsAppPost).order_by(WhatsAppPost.created_at.desc()).limit(limit)
+        rows = await self.session.execute(query.where(WhatsAppPost.status == status) if status else query)
         return list(rows.scalars())
 
 

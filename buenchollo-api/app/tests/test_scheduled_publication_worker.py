@@ -72,13 +72,16 @@ def scheduled_deal():
         discount_percentage=20,
         savings_amount=Decimal("20.00"),
         shipping_info=None,
+        title="Producto",
         short_description="Descripción",
+        description="Descripción web",
         expires_at=None,
         status="scheduled",
         published_at=None,
     )
     return SimpleNamespace(
         id="schedule-id",
+        deal_id="deal-id",
         asin="B0D9WH9WLD",
         web_ready=True,
         title="Producto",
@@ -114,7 +117,7 @@ def worker_for(scheduled, product, bot=None):
 async def test_telegram_only_publishes_without_activating_incomplete_web_deal():
     scheduled = scheduled_deal()
     scheduled.web_ready = False
-    scheduled.asin = None
+    scheduled.asin, scheduled.affiliate_url = None, "https://www.coolmod.com/producto"
     scheduled.offer_price = Decimal("0")
     scheduled.deal.status = "draft"
     worker, bot = worker_for(scheduled, None)
@@ -226,27 +229,14 @@ async def publish_after_price_change(phrase, old="70", new=76.0, previous="100",
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("phrase", [
-    "¡Un 30 % de descuento!", "Un 30% menos", "Un 30 por ciento menos", "Baja 30", "-30", "Treinta por ciento menos",
-    "Ahorras 30 €", "Ahorro de 30,00 euros", "Te quedas 30€ en el bolsillo",
-    "A 70,- €", "Por €70", "Se queda en 70", "Por 70,00", "**70** €", "70'00 €", "A 70 pavos", "Setenta euros",
-    "Precio mínimo histórico", "A mitad de precio", "Más barato que nunca", "💰 Ahorro: 30 €\nCaro no es",
-])
-async def test_con_un_posible_dato_viejo_se_rehace_el_texto(phrase):
-    sent = await publish_after_price_change(phrase)
+@pytest.mark.parametrize("phrase", ["¡Un 30 % de descuento!", "Ahorras 30 €", "Baja 30", "Setenta euros", "A mitad de precio"])
+async def test_un_dato_viejo_no_sale_ni_se_lleva_el_resto_del_texto(phrase):
+    """Los casos de cada frase, en `test_scheduled_repricing.py`."""
+    sent = await publish_after_price_change(f"Escrito a mano. {phrase}")
 
-    assert phrase not in sent and "#Hogar" not in sent  # rehecho entero
+    assert phrase not in sent and "Escrito a mano" in sent and "#Hogar" in sent and "yo uso 🔥" in sent
     assert "76,00" in sent and "24" in sent
     assert not re.search(r"(?<!\d)(?:70|30)(?!\d)", sent)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("phrase, old, new", [
-    ("Por 1 299", "1299.00", 1250.0), ("Por 1.299", "1299.00", 1250.0), ("Por menos de 70", "69.99", 65.0),
-    ("Por 48,5", "48.50", 45.0), ("Te ahorras 101", "1299.00", 1250.0),
-])
-async def test_tambien_redondeado_y_con_miles(phrase, old, new):
-    assert phrase not in await publish_after_price_change(phrase, old, new, previous="1400", discount=7)
 
 
 @pytest.mark.asyncio
@@ -261,15 +251,6 @@ async def test_otras_cifras_no_rehacen_el_texto(phrase):
 async def test_lo_que_no_es_el_precio_se_conserva_en_la_linea_de_fin():
     line = "⚠️ Finaliza el domingo a las 23:59"
     assert line in await publish_after_price_change(f"Escrito a mano\n\n{line}")
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("description, saved", [("Ahorras 30 € con esta oferta", 70), ("Se queda en 65", 65)])
-async def test_al_rehacer_no_vuelve_el_dato_viejo_desde_la_descripcion(description, saved):
-    """El segundo caso es de una ficha guardada a 65 que ya había subido a 70."""
-    sent = await publish_after_price_change("Ahorras 30 €", short_description=description, current_price=Decimal(saved))
-
-    assert description not in sent and "✏️" not in sent and "76,00" in sent
 
 
 @pytest.mark.asyncio
@@ -313,7 +294,7 @@ async def test_por_debajo_del_descuento_minimo_no_sale(saved, previous, now_at, 
     await worker.process_due(datetime.now(timezone.utc))
 
     if shown is None:
-        assert scheduled.status == ScheduledDealStatus.PUBLISHED and len(bot.posts) == len(announced) == 1
+        assert scheduled.status == ScheduledDealStatus.PUBLISHED and len(bot.posts) == 1 and len(announced) == 2
         return
     assert scheduled.status == ScheduledDealStatus.CANCELLED_PRICE  # final: no se reintenta
     assert f"es del {shown} % y el mínimo es el 10 %" in scheduled.cancellation_reason
@@ -344,11 +325,11 @@ async def test_los_avisos_van_a_admin_y_nunca_al_canal_principal(price, in_stock
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("asin", [None, "B0D9WH9WLD"])
-async def test_con_la_web_pendiente_cuenta_el_precio_guardado(asin):
+async def test_de_otra_tienda_cuenta_el_precio_guardado():
     scheduled = scheduled_deal()
-    scheduled.asin, scheduled.web_ready, scheduled.regular_price = asin, False, Decimal("101")
-    worker, bot = worker_for(scheduled, ProductPreview(current_price=60.0, in_stock=True))
+    scheduled.asin, scheduled.web_ready, scheduled.regular_price = None, False, Decimal("101")
+    scheduled.affiliate_url = "https://www.coolmod.com/producto"
+    worker, bot = worker_for(scheduled, None)
 
     await worker.process_due(datetime.now(timezone.utc))
 
@@ -396,7 +377,7 @@ async def test_precomprueba_cinco_minutos_antes_sin_publicar():
     await worker.process_due(now)
 
     assert scheduled.status == ScheduledDealStatus.SCHEDULED
-    assert scheduled.offer_price == Decimal("98.00")
+    assert scheduled.offer_price == Decimal("100.00")  # el precio se pone al día al salir
     assert scheduled.deal.status == "scheduled"
     assert bot.posts == []
 
@@ -432,7 +413,7 @@ async def test_registra_tambien_la_publicacion_solo_telegram():
     scheduled = scheduled_deal()
     scheduled.deal_id = "deal-2"
     scheduled.web_ready = False
-    scheduled.asin = None
+    scheduled.asin, scheduled.affiliate_url = None, "https://www.coolmod.com/producto"
     scheduled.offer_price = Decimal("0")
     publications = FakePublications()
     worker, _ = worker_for(scheduled, None)
@@ -658,8 +639,9 @@ async def test_anuncia_el_chollo_publicado_por_el_bus(monkeypatch):
     await worker.process_due(datetime.now(timezone.utc))
 
     assert scheduled.status == ScheduledDealStatus.PUBLISHED
-    (event,) = published
+    event, on_the_web = published
     assert isinstance(event, events.DealPostPublished)
+    assert on_the_web == events.DealPublished(worker.session, "deal-1")
     assert (event.channel_id, event.deal_id, event.text) == ("-100-destination", "deal-1", bot.posts[0]["text"])
     assert event.image_url == "https://images.test/product.jpg"
 
@@ -688,7 +670,7 @@ async def test_una_atrasada_cuyo_chollo_ya_ha_caducado_no_sale(web_ready):
     scheduled = scheduled_deal()
     scheduled.web_ready = web_ready
     if not web_ready:
-        scheduled.asin = None
+        scheduled.asin, scheduled.affiliate_url = None, "https://www.coolmod.com/producto"
         scheduled.deal.status = "draft"
     scheduled.scheduled_at = now - timedelta(days=2)
     scheduled.deal.expires_at = now - timedelta(days=1)
@@ -734,7 +716,7 @@ async def test_manual_sin_confirmar_no_se_repite_pero_avisa(with_card, web_ready
     scheduled = scheduled_deal()
     scheduled.web_ready = web_ready
     if not web_ready:
-        scheduled.asin = None
+        scheduled.asin, scheduled.affiliate_url = None, "https://www.coolmod.com/producto"
     if not with_card:
         scheduled.regular_price = None
     scheduled.deal.store = SimpleNamespace(name="Amazon")

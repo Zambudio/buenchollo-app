@@ -35,9 +35,10 @@ def _build_matcher(matching_alerts: list, already_notified: set[str] | None = No
     alerts_repo = MagicMock()
     alerts_repo.get_matching_for_deal = AsyncMock(return_value=matching_alerts)
     alerts_repo.mark_triggered = AsyncMock()
+    alerts_repo.lock_deal = AsyncMock()
 
     notifications_repo = MagicMock()
-    notifications_repo.notified_alert_ids = AsyncMock(return_value=already_notified)
+    notifications_repo.notified_user_ids = AsyncMock(return_value=already_notified)
     notifications_repo.create_many = AsyncMock()
 
     matcher = AlertMatcher(alerts_repo, notifications_repo)
@@ -56,26 +57,28 @@ async def test_no_notifica_si_el_deal_no_esta_activo():
 
 
 @pytest.mark.asyncio
-async def test_crea_una_notificacion_por_alerta_coincidente():
+async def test_crea_una_notificacion_por_persona():
     matcher, alerts_repo, notifications_repo = _build_matcher(
-        [_make_alert("a1"), _make_alert("a2")]
+        [_make_alert("a1"), _make_alert("a2"), _make_alert("a3", "user-2")]
     )
 
     created = await matcher.notify_matching_alerts(_make_deal())
 
     assert created == 2
     # Una sola consulta y una sola escritura, coincidan las alertas que coincidan.
-    notifications_repo.notified_alert_ids.assert_awaited_once_with("deal-1")
+    notifications_repo.notified_user_ids.assert_awaited_once_with("deal-1")
     notifications_repo.create_many.assert_awaited_once()
-    assert len(notifications_repo.create_many.await_args.args[0]) == 2
-    alerts_repo.mark_triggered.assert_awaited_once()
+    rows = notifications_repo.create_many.await_args.args[0]
+    assert [(row["user_id"], row["alert_id"]) for row in rows] == [("user-1", "a1"), ("user-2", "a3")]
+    [marked] = alerts_repo.mark_triggered.await_args.args
+    assert [a.id for a in marked] == ["a1", "a2", "a3"]
 
 
 @pytest.mark.asyncio
-async def test_omite_alertas_ya_notificadas_para_el_mismo_deal():
+async def test_omite_a_quien_ya_se_aviso_del_mismo_deal():
     matcher, _, notifications_repo = _build_matcher(
-        [_make_alert("a1"), _make_alert("a2")],
-        already_notified={"a1"},
+        [_make_alert("a1"), _make_alert("a2", "user-2")],
+        already_notified={"user-1"},
     )
 
     created = await matcher.notify_matching_alerts(_make_deal())

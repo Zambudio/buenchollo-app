@@ -32,8 +32,8 @@ sin navegador. Solo publica en el Canal: no lee ni contesta chats.
    conoce el formato de Telegram). Bus de eventos: [ADR-023](../adr/ADR-023-bus-de-eventos-entre-modulos.md). El
    resumen semanal llega como `WhatsAppPostRequested` y se encola con su propia sesión de BD.
    El suscriptor comprueba el canal y deja el post en `whatsapp_posts` con un margen aleatorio de 45-180 s
-   (`not_before`). El mismo chollo no se encola dos veces en 24 h (p. ej. Admin y principal); lo que no es de un chollo,
-   tampoco con el mismo texto. Todo lo que toca la BD va en un savepoint: un fallo de WhatsApp nunca aborta la
+   (`not_before`). El mismo chollo no se encola dos veces en 24 h (p. ej. Admin y principal), salvo que se
+   [repita a propósito](INSTAGRAM.md#repetir-un-chollo); lo que no es de un chollo, tampoco con el mismo texto. Todo lo que toca la BD va en un savepoint: un fallo de WhatsApp nunca aborta la
    transacción de Telegram.
 2. El job `publish_whatsapp_queue` (scheduler, cada 5 min) publica **como mucho una** por paso y solo si:
    - han pasado `WHATSAPP_MIN_INTERVAL_MINUTES` (20) desde la anterior, y
@@ -42,7 +42,9 @@ sin navegador. Solo publica en el Canal: no lee ni contesta chats.
    Lo que no cabe espera al siguiente hueco. Con cola acumulada sale primero **lo más reciente**. Lo que es de un
    chollo ya caducado (`status = expired` o `expires_at` pasado) no se publica: cada paso lo pasa a `error` en una sola
    sentencia (`UPDATE … RETURNING`, segura con dos ejecuciones a la vez) y avisa una vez, aunque se haya llegado al
-   tope. Lo que no es de un chollo (resumen semanal) no caduca.
+   tope. Lo que lleva más de 24 h en la cola,
+   sea o no de un chollo, también pasa a `error`, sin aviso a Admin: el motivo queda en `GET /v1/whatsapp/status` y en el registro
+   ([ADR-034](../adr/ADR-034-programados-con-precio-real.md)).
 3. Pide a la pasarela (`http://buenchollo-whatsapp:3000/send`, red interna, `WHATSAPP_GATEWAY_TOKEN`) que la publique.
    La pasarela solo responde 200 cuando **WhatsApp acusa recibo** del mensaje (no basta con escribirlo en el socket).
    Respuestas de la pasarela y qué hace el job:

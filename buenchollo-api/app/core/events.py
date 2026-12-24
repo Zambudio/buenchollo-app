@@ -47,8 +47,17 @@ class DealPostPublished:
     whatsapp_text: str | None = None
     # Lo publicó el sistema solo (ADR-029): cada red puede limitar cuántos acepta.
     automatic: bool = False
-    # El dueño lo publica otra vez a propósito: Instagram y Facebook no lo toman por un repetido.
+    # El dueño lo publica otra vez a propósito: las redes no lo toman por un repetido.
     repeat: bool = False
+
+
+@dataclass(frozen=True)
+class DealPublished:
+    """Un chollo programado o automático ya ha salido y está en la web. No se emite al
+    programarlo ni si solo se manda a Admin. `session`, como en `DealPostPublished`."""
+
+    session: Any
+    deal_id: str
 
 
 @dataclass(frozen=True)

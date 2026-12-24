@@ -25,7 +25,8 @@ from app.modules.telegram.infrastructure.doubt_repository import TelegramDoubtRe
 from app.modules.telegram.infrastructure.publication_repository import TelegramPublicationRepository
 from app.modules.products.application.preview_product_from_url import ProductProviderBusyError
 from app.modules.products.domain.entities import ProductPreview
-from app.modules.products.infrastructure.amazon_client import AmazonProductClient
+from app.modules.products.infrastructure.amazon_client import AmazonProductClient, extract_asin_from_url, is_amazon_url
+from app.modules.scheduled_deals.application.repricing import PriceInTitle, Quote, telegram_text, title_text, web_text
 from app.modules.scheduled_deals.domain.models import ORIGIN_AUTO, ScheduledDeal, ScheduledDealStatus
 from app.modules.scheduled_deals.infrastructure.repository import ScheduledDealRepository
 from app.modules.telegram.application.deal_photo import store_name_of
@@ -35,7 +36,6 @@ from app.modules.telegram.application.main_channel import (
     MainChannelPublisher, build_main_channel_publisher, content_of,
 )
 from app.modules.telegram.application.post_generator import TelegramPostGenerator
-from app.modules.telegram.application.reprice import keep_after_price_change, may_quote_old_price
 from app.modules.telegram.application.post_sender import ReadyPost, deliver_post, prepare_post
 from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
 from app.modules.telegram.application.whatsapp_formatter import to_whatsapp_text
@@ -52,12 +52,25 @@ CHECKING = "Comprobando si salió en Telegram. No lo repitas todavía"
 ALREADY_PUBLISHED = "El chollo acababa de salir en el canal principal"
 EXPIRED = "El chollo caducó antes de publicarse"
 UNCLOSABLE = "A mitad de envío y no se puede cerrar: revisar a mano"
+# Lo que se quita de un texto porque ya no es verdad. Se ve en el panel, en la programación.
+REMOVED = "Ha cambiado el precio y se ha quitado del texto: "
 # Cuánto se espera a que Amazon vuelva a responder antes de dar error.
 AMAZON_RETRY_WINDOW = timedelta(minutes=30)
 # Cómo acabó un envío que la BD no dejó anotar: programación → (`claimed_at` de ese
 # intento, por qué no salió o None si salió). Vive en el proceso del scheduler; si
 # se pierde, la reserva se cierra como un envío que no se sabe si salió.
 _outcomes: dict[str, tuple[datetime, Exception | None]] = {}
+
+
+class UnknownProduct(ProductProviderBusyError):
+    """El enlace es de Amazon, pero no se sabe de qué producto: puede ser un corte."""
+
+    def __init__(self) -> None:
+        super().__init__("No se puede comprobar el precio: no se sabe qué producto de Amazon es el del enlace")
+
+
+# Quedan en el panel y en el registro, sin mensaje a Admin (decisión del dueño, ADR-034).
+_QUIET = (UnknownProduct, PriceInTitle)
 
 
 def _is_auto(scheduled) -> bool:
@@ -145,6 +158,8 @@ class ScheduledPublicationWorker:
         self._claimed_at: datetime | None = None
         self._maybe_sent = False
         self._in_doubt = False
+        # Los datos con los que se programó la que está en curso (`_recalculated`).
+        self._start: tuple | None = None
 
     async def process_due(self, now: datetime | None = None) -> int:
         """Una transacción por programación (como en scheduled_tasks, finding 8):
@@ -159,6 +174,7 @@ class ScheduledPublicationWorker:
         processed = 0
         for scheduled_id in pending_ids:
             self._sent_text, self._claimed_at, self._maybe_sent, self._in_doubt = None, None, False, False
+            self._start = None
             try:
                 scheduled = await self.repo.lock_pending(scheduled_id)
                 if scheduled is not None:
@@ -196,6 +212,7 @@ class ScheduledPublicationWorker:
         """Cierra una reserva según lo que conste: salió, no salió o no se sabe. Lo
         último lo decide el registro de envíos (ADR-031), que es quien avisa."""
         scheduled_id = scheduled.id
+        self._start = self._saved_start(scheduled)
         claimed_at, unsent_because = _outcomes.get(scheduled_id, (None, None))
         known = claimed_at is not None and claimed_at == scheduled.claimed_at
         if known and unsent_because is not None:
@@ -215,17 +232,18 @@ class ScheduledPublicationWorker:
         logger.error("Programación %s sin cerrar (%s): no se reenvía", scheduled.id, state)
         if _is_auto(scheduled) and self.auto_policy is not None:
             await self.auto_policy.publishing(scheduled)
-        if scheduled.web_ready:
-            scheduled.deal.status = "active"
-            scheduled.deal.published_at = scheduled.claimed_at
+        self._update_deal(scheduled, scheduled.claimed_at)
         sent = state == RELAY_SENT
         scheduled.status = (
             ScheduledDealStatus.PUBLISHED if sent or _is_auto(scheduled) else ScheduledDealStatus.ERROR
         )
         # Una en duda ya se anunció a las demás redes al enviarla (`_finish`); el resto, no.
-        unannounced = sent and scheduled.cancellation_reason != CHECKING
+        announced = scheduled.cancellation_reason == CHECKING
+        unannounced = sent and not announced
         scheduled.cancellation_reason = SAVE_FAILED if unannounced else None if sent else UNCONFIRMED
         await self.repo.update(scheduled)
+        if not announced:
+            await self._announce_on_web(scheduled, self._channel_of(scheduled))
         await self.session.commit()
         _outcomes.pop(scheduled_id, None)
         if unannounced and not _is_auto(scheduled):
@@ -241,6 +259,8 @@ class ScheduledPublicationWorker:
             # Se vuelve a mirar en el siguiente paso.
             logger.info("Programación %s: el mismo chollo se está publicando ahora", scheduled.id)
             scheduled.claimed_at = None
+            if self._start is not None:  # el límite de subida se mide siempre contra el precio de partida
+                self._restore_start(scheduled)
             await self.repo.update(scheduled)
         elif isinstance(reason, TelegramUnresolvedDoubt):
             # El aviso ya está pedido, y decide el dueño.
@@ -258,12 +278,11 @@ class ScheduledPublicationWorker:
     async def _close_already_published(self, scheduled: ScheduledDeal, now: datetime) -> None:
         """El mismo chollo acaba de salir por otro lado: ni error, ni repetirlo, ni más redes."""
         logger.info("Programación %s: su chollo ya había salido en el canal principal", scheduled.id)
-        if scheduled.web_ready:
-            scheduled.deal.status = "active"
-            scheduled.deal.published_at = now
+        self._update_deal(scheduled, now)
         scheduled.status = ScheduledDealStatus.PUBLISHED
         scheduled.cancellation_reason = ALREADY_PUBLISHED
         await self.repo.update(scheduled)
+        await self._announce_on_web(scheduled, self._channel_of(scheduled))
 
     def _remember_outcome(self, scheduled_id: str, exc: Exception) -> None:
         """Antes de tocar la BD: si no deja guardarlo, al cerrar la reserva aún se
@@ -314,6 +333,11 @@ class ScheduledPublicationWorker:
 
         None si mientras tanto la han movido, borrado, editado o reservado, o si
         algo manual tiene preferencia sobre una automática."""
+        # Lo recalculado se guarda con la reserva, no antes: si no se reserva, el siguiente
+        # intento parte otra vez de lo que programó el dueño.
+        updated = self._recalculated(scheduled)
+        if self._start is not None:
+            self._restore_start(scheduled)
         auto, prepared_from = _is_auto(scheduled), self._sent_fields(scheduled)
         await self.session.commit()  # suelta la fila: primero el turno, después la fila
         await self.repo.lock_schedule()
@@ -328,15 +352,44 @@ class ScheduledPublicationWorker:
             if reason:
                 await self._release_auto(fresh, reason, now)
                 return None
+        if self._start is not None:
+            self._set_recalculated(fresh, updated)
+            title, text, price, discount, reason = self._start
+            # Si el proceso cae al enviar, quien la cierre sabrá de qué precio partía.
+            fresh.auto_data = {"start": [title, text, str(price), discount, reason]}
+        elif not auto:
+            fresh.auto_data = None  # el de una reserva anterior ya no vale
         fresh.claimed_at = self._claimed_at = datetime.now(timezone.utc)
         await self.repo.update(fresh)
         await self.session.commit()
         return fresh
 
     @staticmethod
+    def _recalculated(scheduled: ScheduledDeal) -> tuple:
+        """Lo que cambia `_update_price`."""
+        return (scheduled.title, scheduled.telegram_text, scheduled.offer_price, scheduled.discount_percentage,
+                scheduled.cancellation_reason)
+
+    @staticmethod
+    def _set_recalculated(scheduled: ScheduledDeal, values: tuple) -> None:
+        (scheduled.title, scheduled.telegram_text, scheduled.offer_price, scheduled.discount_percentage,
+         scheduled.cancellation_reason) = values
+
+    @staticmethod
+    def _saved_start(scheduled: ScheduledDeal) -> tuple | None:
+        saved = None if _is_auto(scheduled) else (getattr(scheduled, "auto_data", None) or {}).get("start")
+        if not saved:
+            return None
+        title, text, price, discount, reason = saved
+        return title, text, Decimal(price), discount, reason
+
+    def _restore_start(self, scheduled: ScheduledDeal) -> None:
+        self._set_recalculated(scheduled, self._start)
+
+    @staticmethod
     def _sent_fields(scheduled: ScheduledDeal) -> tuple:
         """Lo que ya está dentro del post preparado."""
-        return (scheduled.telegram_text, scheduled.image_url, scheduled.offer_price, scheduled.regular_price,
+        return (scheduled.title, scheduled.telegram_text, scheduled.image_url, scheduled.offer_price, scheduled.regular_price,
                 scheduled.discount_percentage, scheduled.telegram_channel_id)
 
     async def _release_auto(self, scheduled: ScheduledDeal, reason: str, now: datetime) -> None:
@@ -388,7 +441,8 @@ class ScheduledPublicationWorker:
         scheduled.cancellation_reason = detail[:500]
         await self.repo.update(scheduled)
         await self.session.commit()
-        self._notify_admin(f"⚠️ Error al publicar automáticamente: {scheduled.title}. {detail[:250]}")
+        if not isinstance(exc, _QUIET):
+            self._notify_admin(f"⚠️ Error al publicar automáticamente: {scheduled.title}. {detail[:250]}")
 
     async def _process_auto(self, scheduled: ScheduledDeal, now: datetime) -> None:
         """Programación del publicador automático (ADR-029). Se comprueba una sola
@@ -433,19 +487,20 @@ class ScheduledPublicationWorker:
             await self._release_auto(claimed, problem, now)
             return
         await self.auto_policy.publishing(claimed)
-        await self._mark_published(claimed, self.main_channel_id, price, product, now)
+        await self._mark_published(claimed, self.main_channel_id, now, product)
 
     async def _process_one(self, scheduled: ScheduledDeal, now: datetime) -> None:
         if await self._reject_expired(scheduled, now):
             return
-        # Una ficha web incompleta sigue siendo una programación válida de Telegram.
-        # Sin ASIN/precio verificables se conserva el texto aprobado por el admin.
-        if not scheduled.asin or scheduled.offer_price <= 0:
-            if scheduled.web_ready:
-                raise RuntimeError("Programación web sin ASIN o precio válido")
+        if not scheduled.asin and is_amazon_url(scheduled.affiliate_url):
+            scheduled.asin = await asyncio.to_thread(extract_asin_from_url, scheduled.affiliate_url)
+            if not scheduled.asin:
+                raise UnknownProduct()
+        # Otras tiendas: no hay dónde consultar el precio y sale el que escribió el dueño (ADR-034).
+        if not scheduled.asin:
             if await self._reject_low_discount(scheduled, scheduled.offer_price) or scheduled.scheduled_at > now:
                 return
-            await self._send_telegram_only(scheduled, now)
+            await self._send(scheduled, now)
             return
 
         product = self.product_verifier.get_product_preview(scheduled.asin)
@@ -464,7 +519,7 @@ class ScheduledPublicationWorker:
             Decimal("0.01"), rounding=ROUND_HALF_UP
         )
         maximum_price = old_price * Decimal("1.10")
-        if current_price > maximum_price:
+        if old_price > 0 and current_price > maximum_price:
             scheduled.status = ScheduledDealStatus.CANCELLED_PRICE
             scheduled.cancellation_reason = (
                 f"Precio subio de {old_price:.2f} EUR a {current_price:.2f} EUR"
@@ -479,60 +534,103 @@ class ScheduledPublicationWorker:
 
         if await self._reject_low_discount(scheduled, current_price):
             return
-        # Sin la web lista sale con el precio guardado, así que también tiene que llegar.
-        if not scheduled.web_ready and await self._reject_low_discount(scheduled, scheduled.offer_price):
-            return
-
-        destination_channel_id = scheduled.telegram_channel_id or self.main_channel_id
-        if not destination_channel_id:
-            raise RuntimeError("TELEGRAM_MAIN_CHANNEL_ID no configurado")
-
-        if current_price != old_price and scheduled.web_ready:
-            old = {
-                "old_price": old_price, "old_discount": scheduled.discount_percentage,
-                "previous_price": scheduled.regular_price,
-            }
-            scheduled.offer_price = current_price
-            scheduled.discount_percentage = self._discount(
-                current_price, scheduled.regular_price
-            )
-            description = scheduled.deal.short_description or scheduled.description_web
-            # Dos cambios seguidos: la descripción puede hablar aún del precio de la ficha.
-            saved = {
-                **old, "old_price": Decimal(str(scheduled.deal.current_price)),
-                "old_discount": scheduled.deal.discount_percentage,
-            }
-            if description and any(may_quote_old_price(description, **values) for values in (old, saved)):
-                description = None
-            # El texto del dueño se conserva si no puede llevar un dato viejo; si no, se rehace.
-            scheduled.telegram_text = keep_after_price_change(scheduled.telegram_text, **old) or self.generator.generate_text(
-                title=scheduled.title,
-                current_price=float(current_price),
-                previous_price=float(scheduled.regular_price) if scheduled.regular_price else None,
-                discount_pct=scheduled.discount_percentage,
-                description=description,
-                affiliate_url=scheduled.affiliate_url,
-                expires_at=scheduled.deal.expires_at.isoformat() if scheduled.deal.expires_at else None,
-                recommended=_recommended(scheduled),
-            )
-
+        # La comprobación previa no cambia el precio de partida: el límite se mide siempre contra él.
         if scheduled.scheduled_at > now:
-            await self.repo.update(scheduled)
             return
+        self._update_price(scheduled, current_price)
+        await self._send(scheduled, now, product)
 
-        if not scheduled.web_ready:
-            await self._send_telegram_only(scheduled, now)
+    def _update_price(self, scheduled: ScheduledDeal, price: Decimal) -> None:
+        """El precio de ahora y los textos con él (ADR-034). El de la ficha se cambia al publicarla."""
+        old = self._quote_of(scheduled)
+        self._start = self._recalculated(scheduled)
+        if price == old.price:
             return
+        new = Quote(price, old.previous, self._discount(price, old.previous))
+        title = title_text(scheduled.title, old, new)
+        text, removed = telegram_text(scheduled.telegram_text, old, new)
+        text = self._with_link(scheduled, text, removed) or self.generator.generate_text(
+            title=title, current_price=float(price), previous_price=float(old.previous) if old.previous else None,
+            discount_pct=new.discount, affiliate_url=scheduled.affiliate_url, recommended=_recommended(scheduled),
+        )
+        # Los de la ficha se miran ya: después de enviar no se puede echar atrás.
+        self._web_title(scheduled.deal, new)
+        _, removed_from_web = self._web_texts(scheduled.deal, new)
+        scheduled.title, scheduled.telegram_text = title, text
+        scheduled.offer_price, scheduled.discount_percentage = price, new.discount
+        logger.info("Programación %s: el precio pasa de %s a %s EUR", scheduled.id, old.price, price)
+        if removed := list(dict.fromkeys([*removed, *removed_from_web])):
+            note = REMOVED + "; ".join(f"«{sentence}»" for sentence in removed)
+            logger.warning("Programación %s. %s", scheduled.id, note)
+            scheduled.cancellation_reason = note[:500]
 
-        post = await self._prepare_post(scheduled)
-        if (scheduled := await self._claim(scheduled, now)) is None:
-            return
-        published_to_telegram = await self._deliver(scheduled, post, destination_channel_id)
-        if not published_to_telegram:
-            last_err = getattr(self.bot, "last_error", None)
-            detail = f": {last_err}" if last_err else ""
-            raise RuntimeError(f"Telegram rechazo la publicacion{detail}")
-        await self._mark_published(scheduled, destination_channel_id, current_price, product, now)
+    @staticmethod
+    def _quote_of(scheduled: ScheduledDeal) -> Quote:
+        previous = scheduled.regular_price
+        return Quote(
+            Decimal(str(scheduled.offer_price)), Decimal(str(previous)) if previous else None, scheduled.discount_percentage,
+        )
+
+    @staticmethod
+    def _with_link(scheduled: ScheduledDeal, text: str, removed: list[str]) -> str:
+        """Si el enlace iba en una frase que se ha quitado, vuelve debajo del título."""
+        if not text or scheduled.affiliate_url in text or not any("http" in sentence for sentence in removed):
+            return text
+        first, _, rest = text.partition("\n")
+        link = f"🛒 {scheduled.affiliate_url}"
+        blocks = [first, link, rest.strip("\n")] if first.startswith("🍄") else [link, text]
+        return "\n\n".join(block for block in blocks if block)
+
+    def _old_quotes(self, deal, new: Quote) -> list[Quote]:
+        """Los precios que pueden citar los textos de la ficha: el de partida y el que tiene ahora.
+        Ninguno si sale al precio programado: lo que escribió el dueño para él no se toca."""
+        quotes = [Quote(Decimal(str(deal.current_price)), new.previous, deal.discount_percentage)]
+        if self._start is not None:
+            start = Quote(Decimal(str(self._start[2])), new.previous, self._start[3])
+            if start.price == new.price:
+                return []
+            quotes.insert(0, start)
+        return [quote for quote in quotes if quote.price != new.price]
+
+    def _web_title(self, deal, new: Quote) -> str:
+        title = deal.title
+        for old in self._old_quotes(deal, new):
+            title = title_text(title, old, new)
+        return title
+
+    def _web_texts(self, deal, new: Quote) -> tuple[dict[str, str], list[str]]:
+        """Resumen y descripción de la ficha con el precio nuevo, y lo que se quita."""
+        texts = {name: getattr(deal, name) for name in ("short_description", "description") if getattr(deal, name)}
+        removed = []
+        for old in self._old_quotes(deal, new):
+            for name, text in texts.items():
+                texts[name], dropped = web_text(text, old, new)
+                removed += dropped
+        return texts, removed
+
+    def _update_deal(self, scheduled: ScheduledDeal, at: datetime, product: ProductPreview | None = None) -> None:
+        """La ficha, con el precio al que ha salido. Con la web pendiente sigue sin publicarse."""
+        deal = scheduled.deal
+        if scheduled.asin:
+            new = self._quote_of(scheduled)
+            try:
+                deal.title = self._web_title(deal, new)
+            except PriceInTitle:
+                # Ya ha salido, y se comprobó antes: la ficha ha cambiado mientras se enviaba.
+                logger.error("Programación %s: revisa el título de su ficha, habla de otro precio", scheduled.id)
+            texts, _ = self._web_texts(deal, new)
+            for name, text in texts.items():
+                setattr(deal, name, text)
+            deal.current_price, deal.discount_percentage = new.price, new.discount
+            deal.savings_amount = self._savings(new.price, new.previous)
+            if new.previous:
+                deal.previous_price = new.previous
+        if product is not None and product.shipping_type:
+            deal.shipping_info = product.shipping_type
+        if scheduled.web_ready:
+            deal.status = "active"
+            deal.published_at = at
+            deal.offer_price = deal.current_price  # con el que la compara la revisión diaria
 
     async def _reject_expired(self, scheduled: ScheduledDeal, now: datetime) -> bool:
         """Al programarla era anterior a la caducidad, pero ha salido con retraso o la han
@@ -565,20 +663,15 @@ class ScheduledPublicationWorker:
         return False
 
     async def _mark_published(
-        self, scheduled: ScheduledDeal, destination_channel_id: str, current_price: Decimal,
-        product: ProductPreview, now: datetime,
+        self, scheduled: ScheduledDeal, destination_channel_id: str, now: datetime, product: ProductPreview | None = None,
     ) -> None:
-        scheduled.deal.current_price = current_price
-        scheduled.deal.discount_percentage = scheduled.discount_percentage
-        scheduled.deal.savings_amount = self._savings(current_price, scheduled.regular_price)
-        scheduled.deal.shipping_info = product.shipping_type or scheduled.deal.shipping_info
-        scheduled.deal.status = "active"
-        scheduled.deal.published_at = now
+        self._update_deal(scheduled, now, product)
         # Después de actualizar el deal: el registro guarda el precio publicado.
         await self._record(scheduled, destination_channel_id)
         await self._send_whatsapp_copy(scheduled, destination_channel_id)
         await self._announce(scheduled, destination_channel_id)
         await self._finish(scheduled)
+        await self._announce_on_web(scheduled, destination_channel_id)
 
     @staticmethod
     def _park_deal(scheduled: ScheduledDeal, reason: str | None) -> None:
@@ -596,19 +689,18 @@ class ScheduledPublicationWorker:
             deal.scheduled_for = None
             deal.parked_reason = reason
 
-    async def _send_telegram_only(self, scheduled: ScheduledDeal, now: datetime) -> None:
-        destination = scheduled.telegram_channel_id or self.main_channel_id
+    async def _send(self, scheduled: ScheduledDeal, now: datetime, product: ProductPreview | None = None) -> None:
+        """Una del dueño. Con la web pendiente sale igual en Telegram y en las redes."""
+        destination = self._channel_of(scheduled)
         if not destination:
             raise RuntimeError("TELEGRAM_MAIN_CHANNEL_ID no configurado")
         post = await self._prepare_post(scheduled)
         if (scheduled := await self._claim(scheduled, now)) is None:
             return
         if not await self._deliver(scheduled, post, destination):
-            raise RuntimeError("Telegram rechazo la publicacion")
-        await self._record(scheduled, destination)
-        await self._send_whatsapp_copy(scheduled, destination)
-        await self._announce(scheduled, destination)
-        await self._finish(scheduled)
+            last_err = getattr(self.bot, "last_error", None)
+            raise RuntimeError(f"Telegram rechazo la publicacion{f': {last_err}' if last_err else ''}")
+        await self._mark_published(scheduled, destination, now, product)
 
     async def _prepare_post(self, scheduled: ScheduledDeal) -> ReadyPost:
         """Tarjeta de oferta con el precio ya verificado (o, si no se puede, la
@@ -655,7 +747,8 @@ class ScheduledPublicationWorker:
             scheduled.cancellation_reason = CHECKING
         else:
             scheduled.status = ScheduledDealStatus.PUBLISHED
-            scheduled.cancellation_reason = None
+            if not (scheduled.cancellation_reason or "").startswith(REMOVED):
+                scheduled.cancellation_reason = None
         await self.repo.update(scheduled)
 
     async def _send_whatsapp_copy(self, scheduled: ScheduledDeal, channel_id: str) -> None:
@@ -686,6 +779,11 @@ class ScheduledPublicationWorker:
             whatsapp_text=to_whatsapp_text(self._sent_text or scheduled.telegram_text),
             automatic=_is_auto(scheduled),
         ))
+
+    async def _announce_on_web(self, scheduled: ScheduledDeal, channel_id: str) -> None:
+        """Está en la web y ha salido de verdad: mandarlo a Admin no cuenta. Nunca lanza."""
+        if scheduled.deal.status == "active" and channel_id != self.admin_chat_id:
+            await events.publish(events.DealPublished(self.session, scheduled.deal_id))
 
     async def _record(self, scheduled: ScheduledDeal, channel_id: str) -> None:
         if self.publications is None:

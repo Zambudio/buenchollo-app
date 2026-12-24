@@ -82,6 +82,7 @@ class ScheduledDeal(Base):
     claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Solo `auto` y sin publicar: vendedor visto y, si reaprovecha una ficha, los datos
     # nuevos (`deal`) y su programación anterior (`previous`). Ver auto_release.py.
+    # En las del dueño, desde que se reserva, los datos con los que se programó (`start`).
     auto_data: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), default=lambda: datetime.now(timezone.utc)
