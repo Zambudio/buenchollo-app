@@ -308,10 +308,7 @@ def _compose(data: DealCardData, product: Image.Image, discount: int, savings: f
     price_h = max(0.85 * size, dec_h)
     now_h = label_h + 4 + price_h
     before_h = label_h + 4 + _line_height(46)
-    savings_text = (
-        f"{format_price_es(savings)} € menos que el PVP" if data.recommended
-        else f"Ahorras {format_price_es(savings)} €"
-    )
+    savings_text = f"Ahorras {format_price_es(savings)} €"
     savings_size = _fitting_savings_size(savings_text)
     savings_h = _SAVINGS_PAD_Y + _line_height(savings_size) + _SAVINGS_PAD_Y
     group_h = pill_h + now_h + before_h + savings_h + 3 * _BLOCK_GAP
