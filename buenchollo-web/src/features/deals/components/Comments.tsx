@@ -11,6 +11,7 @@ export function Comments({
 }) {
   return (
     <CommentsThread
+      key={dealId}
       targetId={dealId}
       api={commentsApi}
       subject="este chollo"
