@@ -22,6 +22,15 @@ class TelegramPublicationRepository:
         )
         return list(result.scalars())
 
+    async def latest_in_channel(self, deal_id: str, channel_id: str) -> TelegramPublication | None:
+        result = await self.session.execute(
+            select(TelegramPublication)
+            .where(TelegramPublication.deal_id == deal_id, TelegramPublication.channel_id == channel_id)
+            .order_by(TelegramPublication.sent_at.desc())
+            .limit(1)
+        )
+        return result.scalars().first()
+
     async def latest_for_deal(self, deal_id: str) -> TelegramPublication | None:
         """Última publicación registrada del chollo, en cualquier canal: Pedro
         publica en el canal Admin y desde allí reenvía al oficial. Los avisos

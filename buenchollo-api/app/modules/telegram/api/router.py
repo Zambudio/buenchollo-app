@@ -29,7 +29,9 @@ from app.modules.telegram.application.post_generator import TelegramPostGenerato
 from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
 from app.modules.telegram.application.whatsapp_formatter import to_whatsapp_text
 from app.modules.telegram.application.weekly_digest import announce_to_whatsapp, build_weekly_digest_service
-from app.modules.telegram.application.publications import channel_kind, record_safely, with_current_price
+from app.modules.telegram.application.publications import (
+    channel_kind, record_safely, repeated_on_purpose, with_current_price,
+)
 from app.modules.telegram.infrastructure.doubt_repository import TelegramDoubtRepository
 from app.modules.telegram.infrastructure.publication_repository import TelegramPublicationRepository
 from app.modules.telegram.domain.exceptions import (
@@ -303,6 +305,9 @@ async def notify_deal(
         "text": payload.text, "entities_for": entities_for, "image_url": payload.image_url,
         "chat_id": channel_id, "card": card, "data": data,
     }
+    repeat = payload.confirm_repeat or (deal is not None and await repeated_on_purpose(
+        db, TelegramPublicationRepository(db), deal_id=deal.id, channel_id=channel_id, now=datetime.now(timezone.utc),
+    ))
     publisher = build_main_channel_publisher(db, settings)
     relayed = publisher.handles(channel_id)
     if relayed:
@@ -358,6 +363,7 @@ async def notify_deal(
         image_url=payload.image_url,
         download=bot.download_image,
         whatsapp_text=(payload.whatsapp_text or "").strip() or to_whatsapp_text(sent_text or payload.text),
+        repeat=repeat,
     ))
 
     await audit_log(

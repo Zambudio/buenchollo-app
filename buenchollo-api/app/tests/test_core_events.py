@@ -1,12 +1,15 @@
 """Bus de eventos (`app.core.events`) y su raíz de composición (`app.core.bootstrap`)."""
 
+import importlib
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
 from app.core import events
+from app.core.config import Settings
 
 API_ROOT = Path(__file__).resolve().parents[2]
 
@@ -88,6 +91,7 @@ def test_los_dos_procesos_registran_los_suscriptores(module):
     script = f"""
 import importlib
 from app.core import events
+from app.core.config import Settings
 m = importlib.import_module("{module}")
 if "{module}" == "app.run_scheduler":
     import app.run_scheduler as rs
@@ -101,3 +105,21 @@ print(len(events.subscribers(events.DealPostPublished)), len(events.subscribers(
     result = subprocess.run([sys.executable, "-c", script], cwd=API_ROOT, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr[-2000:]
     assert result.stdout.strip().splitlines()[-1] == "3 1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("network", ["instagram", "facebook"])
+@pytest.mark.parametrize("repeat", [False, True])
+async def test_las_redes_saben_si_el_dueno_lo_repite(monkeypatch, network, repeat):
+    subscriber = importlib.import_module(f"app.modules.{network}.application.subscriber")
+    queue = AsyncMock(return_value=True)
+    monkeypatch.setattr(subscriber, f"queue_{network}_post", queue)
+    monkeypatch.setattr(subscriber, "get_settings", lambda: Settings(
+        telegram_enabled=True, telegram_main_channel_id="-100main", instagram_enabled=True, facebook_enabled=True,
+    ))
+
+    await subscriber.on_deal_post_published(
+        events.DealPostPublished(session=None, channel_id="-100main", text="t", repeat=repeat)
+    )
+
+    assert queue.await_args.kwargs["repeat"] is repeat

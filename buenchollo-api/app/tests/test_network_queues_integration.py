@@ -83,3 +83,13 @@ async def test_chollo_caducado_por_estado_o_por_fecha(session, queue, repository
     for kw in ({"status": "active"}, {"status": "draft"}, {"status": "active", "expires_at": now + timedelta(minutes=1)}):
         assert not await repo.deal_expired(await _deal(session, **kw), now)
     assert not await repo.deal_expired(None, now)
+
+
+@pytest.mark.parametrize("queue, repository", NETWORKS)
+async def test_si_el_dueno_lo_repite_a_proposito_vuelve_a_salir(session, queue, repository):
+    deal = await _deal(session)
+    for deal_id in (deal, None):
+        kw = dict(telegram_text=f"🍄 Webcam {uuid.uuid4().hex}", card=b"C", image_url=None)
+        assert await queue(session, SETTINGS, deal_id=deal_id, **kw)
+        assert not await queue(session, SETTINGS, deal_id=deal_id, **kw)
+        assert await queue(session, SETTINGS, deal_id=deal_id, repeat=True, **kw)

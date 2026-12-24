@@ -71,17 +71,19 @@ async def queue_instagram_post(
     image_url: str | None,
     download: Callable[[str], bytes | None] | None = None,
     automatic: bool = False,
+    repeat: bool = False,
     now: datetime | None = None,
 ) -> bool:
     """Deja el post en la cola (`instagram_posts`). True si se encoló.
-    `automatic`: lo publicó el sistema solo y respeta `INSTAGRAM_AUTO_DAILY_TOTAL`."""
+    `automatic`: lo publicó el sistema solo y respeta `INSTAGRAM_AUTO_DAILY_TOTAL`.
+    `repeat`: el dueño lo publica otra vez a propósito; no cuenta como repetido."""
     if not settings.instagram_enabled or not telegram_text:
         return False
     now = now or datetime.now(timezone.utc)
     try:
         caption = to_instagram_caption(telegram_text, settings.instagram_hashtags)
         async with session.begin_nested():
-            repeated = await InstagramRepository(session).has_recent(str(deal_id) if deal_id else None, caption, now - DEDUP_WINDOW)
+            repeated = not repeat and await InstagramRepository(session).has_recent(str(deal_id) if deal_id else None, caption, now - DEDUP_WINDOW)
         if repeated:
             logger.info("Instagram: ya está publicado (o en cola) en las últimas 24 h; no se repite")
             return False

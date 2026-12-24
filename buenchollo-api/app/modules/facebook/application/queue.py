@@ -66,17 +66,19 @@ async def queue_facebook_post(
     image_url: str | None,
     download: Callable[[str], bytes | None] | None = None,
     automatic: bool = False,
+    repeat: bool = False,
     now: datetime | None = None,
 ) -> bool:
     """Deja el post en la cola (`facebook_posts`). True si se encoló.
-    `automatic`: lo publicó el sistema solo y respeta `FACEBOOK_AUTO_DAILY_TOTAL`."""
+    `automatic`: lo publicó el sistema solo y respeta `FACEBOOK_AUTO_DAILY_TOTAL`.
+    `repeat`: el dueño lo publica otra vez a propósito; no cuenta como repetido."""
     if not settings.facebook_enabled or not telegram_text:
         return False
     now = now or datetime.now(timezone.utc)
     try:
         message = to_facebook_text(telegram_text, settings.facebook_hashtags, settings.facebook_disclosure)
         async with session.begin_nested():
-            repeated = await FacebookRepository(session).has_recent(str(deal_id) if deal_id else None, message, now - DEDUP_WINDOW)
+            repeated = not repeat and await FacebookRepository(session).has_recent(str(deal_id) if deal_id else None, message, now - DEDUP_WINDOW)
         if repeated:
             logger.info("Facebook: ya está publicado (o en cola) en las últimas 24 h; no se repite")
             return False
