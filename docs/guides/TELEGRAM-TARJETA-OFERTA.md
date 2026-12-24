@@ -20,8 +20,8 @@ Decisión y alternativas: [ADR-021](../adr/ADR-021-tarjeta-oferta-telegram.md).
 
 ## Qué envíos la llevan
 
-Todos los de un chollo con foto: panel (`/telegram/notify`), publicaciones programadas,
-republicación al canal Admin tras una bajada de precio y la copia de WhatsApp. El resumen
+Todos los de un chollo con foto: panel (`/telegram/notify`), publicaciones programadas
+y automáticas, y la copia de WhatsApp. El resumen
 semanal tiene su propio collage (`weekly_collage.py`).
 
 En los chollos automáticos la foto va debajo de la insignia, para que no la tape, y el precio anterior puede ser «PVP RECOMENDADO»

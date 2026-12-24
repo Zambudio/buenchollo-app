@@ -79,6 +79,36 @@ Y aparte, los errores de cada red, los 429 de Amazon y la transferencia de Supab
 Pulsar **Apagado**. Lo que estaba reservado y sin enviar no sale. Lo que ya entró en las colas de WhatsApp, Facebook e
 Instagram sí termina de salir.
 
+## Chollos que vuelven
+
+La revisión diaria de precios, de madrugada, mete en la cola dos tipos de chollo del dueño ([ADR-033](../adr/ADR-033-reofertas-a-la-cola-automatica.md)):
+
+| En el panel | Qué es |
+|---|---|
+| **Vuelve a bajar** | Se publicó hace 10 días o más y vuelve a estar en oferta, o baja más |
+| **Programado que no salió** | Se canceló por precio, por stock o por no llegar al 10 %, y ya cumple |
+
+El panel dice también cuándo se publicó por última vez. Ya no llega nada de esto al canal Admin, salvo las muestras del modo prueba. Los avisos de
+fallo siguen igual.
+
+- **Reglas**: las de los demás automáticos, incluido el máximo del 50 %, los inflados, el precio mínimo y los casi iguales. Cambian tres cosas: el
+  mínimo es el 10 %, no se mira la marca ni el tipo de producto, y suman puntos para salir de los primeros.
+- **Justo antes de salir** se consulta Amazon dos veces, al preparar y al publicar. Si no hay stock, no cumple o ha subido más de un 10 % desde que entró, no sale.
+- **Plazo**: 10 días sin publicarse, él o una variante, en cualquier canal; si `AUTOPILOT_REPEAT_DAYS` es mayor, manda ese. Además, el mismo chollo se propone
+  como mucho una vez cada 7 días, salvo que baje más.
+- **Si el dueño lo tiene programado**, no entra. Si lo programa cuando ya estaba en cola, sale solo lo del dueño.
+- **La ficha es la misma**: conserva URL, votos, comentarios, título, textos y fotos. Al salir cambian el precio, el descuento y la fecha, y se borra el cupón
+  si lo tenía. El texto de Telegram lo escribe la IA de nuevo.
+- **Caducan** al día siguiente, como los demás. En marcha o en prueba, la revisión los renueva cada noche si siguen en oferta. Con el automático
+  apagado no, y no se avisa a nadie.
+- **Los que publicó el sistema** no entran por aquí: vuelven por la búsqueda, con su mínimo del 20 % o 15 %.
+
+Para ver los que esperan:
+
+```sql
+select origin, title, discount_pct, last_published_at, last_seen_at from autopilot_candidates where origin <> 'search' and status = 'ready';
+```
+
 ## Casi iguales
 
 Como mucho **uno de la misma marca y tipo de producto cada 24 horas**: un monitor Lenovo, unos auriculares JBL. Cuentan los del
@@ -172,6 +202,9 @@ El porcentaje va siempre solo, igual que en lo manual («-43%»): no lleva «sob
      enviará. Las automáticas pendientes se cancelan: `status = 'cancelado_stock'`. Después,
      borrar desde el panel los chollos nuevos que crearon, que se quedan como «programado».
    - Instagram puede tardar más de 15 min si no contesta. Vale la misma regla.
+   Para volver a un código anterior a la ADR-033, además, con el automático apagado y el código nuevo todavía puesto: `alembic downgrade 20261223180000`. Quita
+   de la cola los que vuelven, que ese código no sabe publicar. Sin esto, la API anterior no arranca, porque no conoce la migración. Solo vale mientras
+   `20261224120000` sea la última (`alembic heads`).
 3. Lo normal es **dejarlo apagado y no quitar el código**: en «Apagado» ni busca, ni programa, ni publica.
 
    No se puede quitar la carpeta `deal_autopilot` tal cual, porque otras partes la usan: `store_search` (reglas de títulos, accesorios y enlaces, y el

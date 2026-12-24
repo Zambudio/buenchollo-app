@@ -89,3 +89,12 @@ async def test_categoria_siempre_real_y_coherente(ids, expected):
 async def test_ia_caida_no_es_culpa_del_producto():
     with pytest.raises(AIUnavailable):
         await write({**GOOD, COPY_FALLBACK_KEY: True})
+
+
+@pytest.mark.asyncio
+async def test_a_un_chollo_que_vuelve_no_se_le_elige_categoria():
+    """Ya tiene la suya (ADR-033)."""
+    writer = CopyWriter(Enricher(GOOD), Tagger(), ["#Monitores", "#Gaming"])
+    copy = await writer.write(OFFER, "El título del dueño", None, NODES)
+    assert (copy["title"], copy["category_id"], copy["subcategory_id"]) == ("El título del dueño", None, None)
+    assert copy["telegram"] and copy["tags"]

@@ -16,6 +16,7 @@ from app.modules.categories.domain.models import Category
 from app.modules.deal_autopilot.domain.identity import ProductIndex, ProductRef, title_keys
 from app.modules.deal_autopilot.domain.models import (
     DISCARDED,
+    FROM_SEARCH,
     MODE_LIVE,
     MODE_OFF,
     PUBLISHED,
@@ -25,6 +26,7 @@ from app.modules.deal_autopilot.domain.models import (
     AutopilotProduct,
     AutopilotState,
 )
+from app.modules.deal_autopilot.domain.returns import Ficha
 from app.modules.deal_autopilot.domain.rhythm import MADRID
 from app.modules.deal_autopilot.domain.rules import Offer, PriceStats, SeenPrices
 from app.modules.deal_autopilot.domain.similar import Kind, product_types
@@ -39,6 +41,8 @@ FRESH_FOR = timedelta(hours=24)
 DRAFTS_SINCE = timedelta(days=90)
 FIRST_BACKOFF_MINUTES, MAX_BACKOFF_MINUTES = 10, 120
 TESTED_LIMIT = 500
+# La revisión diaria acaba de mirar el precio de esa ficha.
+JUST_CHECKED = timedelta(hours=1)
 
 
 @dataclass(frozen=True)
@@ -64,6 +68,8 @@ class QueuedCandidate:
     seller_id: str | None
     tested_at: datetime | None
     kind: Kind
+    price: float = 0.0
+    deal_id: str | None = None  # la ficha, solo en los que vuelven
 
     @property
     def ref(self) -> ProductRef:
@@ -92,6 +98,16 @@ class Publication:
     kind: Kind
 
 
+@dataclass(frozen=True)
+class DealPast:
+    """Qué pasó antes con un chollo que vuelve."""
+
+    pending: bool  # tiene una programación esperando su hora
+    cancelled: bool  # la última no salió por precio o stock
+    published_at: datetime | None  # última vez que se publicó, en Telegram o en la web
+    noticed_at: datetime | None  # aviso a Admin de antes de la ADR-033
+
+
 class AutopilotRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -101,6 +117,9 @@ class AutopilotRepository:
 
     async def rollback(self) -> None:
         await self.session.rollback()
+
+    def savepoint(self):
+        return self.session.begin_nested()
 
     # ── Estado ──────────────────────────────────────────────────────────────
 
@@ -292,8 +311,10 @@ class AutopilotRepository:
 
     async def upsert_candidate(self, values: dict, now: datetime) -> None:
         """Alta o actualización con lo recién leído. No resucita lo descartado o
-        publicado mientras dure su plazo (`not_before`), ni toca lo reservado."""
+        publicado mientras dure su plazo (`not_before`), ni toca lo reservado. Uno
+        que vuelve (ADR-033) sigue siéndolo hasta que sale, se descarta o caduca."""
         C = AutopilotCandidate
+        values = {**values, "origin": FROM_SEARCH, "last_published_at": None}
         stmt = pg_insert(C).values(**values, status=READY, last_seen_at=now, updated_at=now)
         revives = and_(C.status.in_([DISCARDED, PUBLISHED]), or_(C.not_before.is_(None), C.not_before <= now))
         same_product_text = C.raw_title == stmt.excluded.raw_title
@@ -306,16 +327,88 @@ class AutopilotRepository:
                 "status": case((revives, READY), else_=C.status),
                 "attempts": case((revives, 0), else_=C.attempts),
                 "discard_reason": case((revives, None), else_=C.discard_reason),
-                "copy": case((same_product_text, C.copy), else_=None),
+                "copy": case((and_(same_product_text, C.origin == FROM_SEARCH), C.copy), else_=None),
             },
+            where=or_(
+                C.origin == FROM_SEARCH,
+                and_(C.status != RESERVED, or_(C.status != READY, C.last_seen_at < now - FRESH_FOR)),
+            ),
         ))
 
+    async def upsert_return(self, values: dict, now: datetime) -> bool:
+        """Alta de uno que vuelve, o su fila si ya estaba en la cola. False si está
+        reservado para salir: no se toca."""
+        C = AutopilotCandidate
+        values = {
+            **values, "status": READY, "attempts": 0, "discard_reason": None, "scheduled_deal_id": None,
+            "seller_id": None, "basis_type": None, "proposed_at": now, "last_seen_at": now, "updated_at": now,
+        }
+        entered = await self.session.execute(
+            pg_insert(C).values(**values)
+            .on_conflict_do_update(
+                index_elements=["asin"], set_={k: v for k, v in values.items() if k != "asin"},
+                where=C.status != RESERVED,
+            )
+            .returning(C.id)
+        )
+        return entered.first() is not None
+
+    async def renew_returns(self, now: datetime) -> int:
+        """Pone al día los que vuelven y la revisión acaba de ver aún en oferta."""
+        C = AutopilotCandidate
+        renewed = await self.session.execute(
+            update(C)
+            .where(
+                C.status == READY, C.origin != FROM_SEARCH, Deal.id == C.deal_id, Deal.status == "active",
+                Deal.last_price_check_at >= now - JUST_CHECKED, Deal.previous_price > Deal.current_price,
+            )
+            .values(
+                last_seen_at=now, price=Deal.current_price, previous_price=Deal.previous_price,
+                discount_pct=func.coalesce(Deal.discount_percentage, C.discount_pct),
+            )
+            .returning(C.id).execution_options(synchronize_session=False)
+        )
+        return len(renewed.all())
+
+    async def past_of(self, deal_id: str) -> DealPast:
+        T, S, C = TelegramPublication, ScheduledDeal, AutopilotCandidate
+        sent_at = (await self.session.execute(select(func.max(T.sent_at)).where(T.deal_id == deal_id))).scalar()
+        schedule = (await self.session.execute(select(S.status, S.scheduled_at).where(S.deal_id == deal_id))).first()
+        web = (await self.session.execute(
+            select(
+                case((self._dated_by_review(), None), else_=Deal.published_at).label("at"),
+                # Los que ya puso en cola la revisión llevan la misma marca que el aviso antiguo.
+                case((
+                    select(C.id).where(C.deal_id == Deal.id, C.proposed_at >= Deal.admin_notified_at).exists(), None
+                ), else_=Deal.admin_notified_at).label("noticed_at"),
+            ).where(Deal.id == deal_id)
+        )).one()
+        status = schedule.status if schedule else None
+        sent_on_time = schedule.scheduled_at if status == ScheduledDealStatus.PUBLISHED else None
+        return DealPast(
+            pending=status == ScheduledDealStatus.SCHEDULED,
+            cancelled=status in (ScheduledDealStatus.CANCELLED_PRICE, ScheduledDealStatus.CANCELLED_STOCK),
+            published_at=max((at for at in (sent_at, sent_on_time, web.at) if at is not None), default=None),
+            noticed_at=web.noticed_at,
+        )
+
+    async def ficha(self, deal_id: str) -> Ficha | None:
+        """Lo que se conserva de esa ficha, si sigue en oferta en la web."""
+        row = (await self.session.execute(
+            select(
+                Deal.title, Deal.short_description, Deal.description, Deal.image_url, Deal.images, Deal.brand,
+                Deal.category_id, Deal.subcategory_id, Deal.shipping_info, Deal.show_keepa_chart, Deal.expires_at,
+            ).where(Deal.id == deal_id, Deal.status == "active")
+        )).first()
+        return Ficha(**{**row._mapping, "images": tuple(row.images or ())}) if row else None
+
     async def discard_ready(self, asins: list[str], reason: str) -> None:
-        """Lo que estaba en cola y ya no pasa los filtros."""
+        """Lo que estaba en cola y ya no pasa los filtros, que no valen para los que vuelven."""
         if asins:
             await self.session.execute(
                 update(AutopilotCandidate)
-                .where(AutopilotCandidate.asin.in_(asins), AutopilotCandidate.status == READY)
+                .where(AutopilotCandidate.asin.in_(asins), AutopilotCandidate.status == READY,
+                       AutopilotCandidate.origin == FROM_SEARCH)
                 .values(status=DISCARDED, discard_reason=reason)
                 .execution_options(synchronize_session=False)
             )
@@ -327,6 +420,8 @@ class AutopilotRepository:
             C.status == READY,
             C.last_seen_at >= now - FRESH_FOR,
             or_(C.not_before.is_(None), C.not_before <= now),
+            # El dueño puede haber terminado o borrado la ficha del que vuelve.
+            or_(C.origin == FROM_SEARCH, select(Deal.id).where(Deal.id == C.deal_id, Deal.status == "active").exists()),
         )
 
     async def queue_size(self, now: datetime) -> int:
@@ -337,7 +432,8 @@ class AutopilotRepository:
     async def queue_preview(self, now: datetime, limit: int) -> list:
         C = AutopilotCandidate
         return list((await self.session.execute(
-            select(C.asin, C.title, C.brand, C.family, C.price, C.previous_price, C.discount_pct, C.score)
+            select(C.asin, C.title, C.brand, C.family, C.price, C.previous_price, C.discount_pct, C.score,
+                   C.origin, C.last_published_at)
             .where(*self._ready(now)).order_by(C.score.desc()).limit(limit)
         )).all())
 
@@ -350,7 +446,7 @@ class AutopilotRepository:
         C = AutopilotCandidate
         rows = await self.session.execute(
             select(C.id, C.asin, C.parent_asin, C.title_keys, C.brand, C.target, C.family, C.score, C.seller_id,
-                   C.tested_at, Category.slug)
+                   C.tested_at, C.price, C.origin, C.deal_id, Category.slug)
             .outerjoin(Category, self._chosen_category())
             .where(*conditions).order_by(*order_by).limit(limit)
         )
@@ -358,7 +454,8 @@ class AutopilotRepository:
             QueuedCandidate(
                 id=r.id, asin=r.asin, parent_asin=r.parent_asin, title_keys=tuple(r.title_keys), brand=r.brand,
                 target=r.target, family=r.family, score=r.score, seller_id=r.seller_id, tested_at=r.tested_at,
-                kind=Kind(r.brand, product_types(r.slug, r.target)),
+                kind=Kind(r.brand, product_types(r.slug, r.target)), price=float(r.price),
+                deal_id=None if r.origin == FROM_SEARCH else r.deal_id,
             )
             for r in rows
         ]
@@ -435,13 +532,30 @@ class AutopilotRepository:
 
     # ── Lo ya programado o publicado ────────────────────────────────────────
 
-    def _taken(self, now: datetime, repeat: timedelta):
+    @staticmethod
+    def _dated_by_review():
+        """¿Puso esa fecha de publicación la revisión diaria de precios? Al reactivar una
+        ficha le pone la de ahora, la misma que apunta en el histórico y, si además la
+        propone para la cola, anterior a `proposed_at`. No es una publicación."""
+        C = AutopilotCandidate
+        return or_(
+            select(PriceHistory.id).where(
+                PriceHistory.listing_id == Deal.listing_id, PriceHistory.source == SOURCE_PRICE_CHECK,
+                PriceHistory.observed_at == Deal.published_at,
+            ).exists(),
+            select(C.id).where(C.deal_id == Deal.id, C.proposed_at >= Deal.published_at).correlate(Deal).exists(),
+        )
+
+    def _taken(self, now: datetime, repeat: timedelta, returned: bool = False):
         """Chollos que impiden publicar el mismo producto: programados (para
         cualquier fecha), publicados hace poco por cualquier vía y borradores a mano."""
         since = now - repeat
+        in_web = [Deal.status.in_(["active", "expired"]), Deal.published_at >= since]
+        if returned:  # la fecha que les pone la revisión los bloquearía a ellos mismos
+            in_web.append(~self._dated_by_review())
         return or_(
             Deal.status == "scheduled",
-            and_(Deal.status.in_(["active", "expired"]), Deal.published_at >= since),
+            and_(*in_web),
             and_(Deal.status == "draft", Deal.source.is_distinct_from("auto"), Deal.updated_at >= now - DRAFTS_SINCE),
             select(TelegramPublication.id)
             .where(TelegramPublication.deal_id == Deal.id, TelegramPublication.sent_at >= since).exists(),
@@ -456,14 +570,14 @@ class AutopilotRepository:
 
     async def taken_products(
         self, now: datetime, repeat: timedelta, *, exclude_deal_id: str | None = None,
-        changed_since: datetime | None = None,
+        changed_since: datetime | None = None, returned: bool = False,
     ) -> ProductIndex:
-        """`changed_since`: solo lo que ha cambiado desde entonces, para repetir
+        """`returned`: para los que vuelven. `changed_since`: solo lo que ha cambiado desde entonces, para repetir
         la comprobación sin volver a traerlo todo."""
         query = (
             select(Deal.external_id, Deal.title, Deal.brand, AutopilotProduct.parent_asin)
             .outerjoin(AutopilotProduct, AutopilotProduct.asin == func.upper(Deal.external_id))
-            .where(self._taken(now, repeat))
+            .where(self._taken(now, repeat, returned))
         )
         if exclude_deal_id:
             query = query.where(Deal.id != exclude_deal_id)
@@ -513,13 +627,8 @@ class AutopilotRepository:
     ) -> list[Kind]:
         """Marca y tipo de lo que ha salido o saldrá entre esas horas, manual o no.
 
-        No cuentan las fichas que reactiva sola la revisión diaria de precios: les
-        pone fecha de publicación de ahora, la misma que apunta en el histórico."""
+        No cuentan las fichas que reactiva sola la revisión diaria de precios."""
         Sub, C = aliased(Category), AutopilotCandidate
-        by_price_check = select(PriceHistory.id).where(
-            PriceHistory.listing_id == Deal.listing_id, PriceHistory.source == SOURCE_PRICE_CHECK,
-            PriceHistory.observed_at == Deal.published_at,
-        ).exists()
         query = (
             select(func.coalesce(func.nullif(Deal.brand, ""), C.brand).label("brand"), Sub.slug, C.target)
             .select_from(Deal)
@@ -528,7 +637,7 @@ class AutopilotRepository:
             .where(or_(
                 and_(
                     Deal.status.in_(["active", "expired"]), Deal.published_at > start, Deal.published_at < end,
-                    ~by_price_check,
+                    ~self._dated_by_review(),
                 ),
                 select(TelegramPublication.id).where(
                     TelegramPublication.deal_id == Deal.id, TelegramPublication.sent_at > start,

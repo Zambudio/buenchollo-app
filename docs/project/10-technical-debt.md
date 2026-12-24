@@ -363,8 +363,8 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
   El panel solo reconoce el producto por `external_id`; las propuestas sí buscan también
   por URL canónica y reactivan el existente. Unificar la búsqueda en `DealService`.
 - **TD-44 — Menores de la revisión final del catálogo permanente.** (1) Un producto que
-  entra y sale de stock a diario se reactiva cada día y sube a «Últimos» (el aviso a Admin
-  sí está limitado a 1 cada 7 días). (2) Sin credenciales de Amazon todos los lotes fallan
+  entra y sale de stock a diario se reactiva cada día y sube a «Últimos» (para
+  volver a publicarlo sí hacen falta 10 días). (2) Sin credenciales de Amazon todos los lotes fallan
   y aun así el run queda `completed`: registrar cuántos lotes fallaron o marcarlo fallido.
   (3) Revivir un chollo caducado como `scheduled` oculta su ficha indexada hasta la hora
   programada. (4) Sin savepoint por listing: un error de BD en uno revierte la revisión

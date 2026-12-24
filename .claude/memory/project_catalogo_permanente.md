@@ -32,6 +32,9 @@ status: "active"
   (≥ 5 %), el canal Admin recibe el aviso y después la última publicación con el precio
   corregido, lista para reenviar. La bajada se mide contra el último aviso; nunca mueve
   `offer_price`.
+- **2026-12-24, petición de Pedro (ADR-033):** lo anterior ya no va a Admin. Lo que vuelve a estar en
+  oferta, y lo programado que no salió, entra en la cola automática con un mínimo del 10 % y se
+  comprueba otra vez en Amazon antes de publicarse. Los avisos de fallo a Admin se conservan.
 - **Telegram en local/tests:** solo lo apaga `TELEGRAM_ENABLED=false`. Vaciar las variables
   no sirve (PowerShell las borra y `Settings` lee el `.env` real); así se enviaron avisos
   reales al canal Admin el 05-06/11.

@@ -714,13 +714,10 @@ def test_resumen_semanal_sin_copia_al_admin(monkeypatch):
     assert service.last_image == b"IMG"
 
 
-def test_las_factorias_apagan_la_copia_con_whatsapp_activo():
-    from app.modules.scheduled_tasks.application.factory import build_reactivation_notifier
+def test_el_resumen_semanal_apaga_la_copia_con_whatsapp_activo():
     from app.modules.telegram.application.weekly_digest import build_weekly_digest_service
 
     session = MagicMock()
-    assert build_reactivation_notifier(session, _settings()).whatsapp_copy is False
-    assert build_reactivation_notifier(session, _settings(whatsapp_enabled=False)).whatsapp_copy is True
     assert build_weekly_digest_service(session, _settings()).whatsapp_copy is False
     # Con solo `main`, el resumen (que sale en el Admin) no va a WhatsApp: se conserva la copia.
     assert build_weekly_digest_service(session, _settings(whatsapp_channels="main")).whatsapp_copy is True

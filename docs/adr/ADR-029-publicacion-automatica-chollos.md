@@ -40,6 +40,8 @@ Opción 3, en el módulo `deal_autopilot`:
   preferencia del orden, no un filtro: sin alternativa sale igual.
 - Una automática guarda aparte lo que va a cambiar (`scheduled_deals.auto_data`): la ficha existente no se toca hasta que el
   envío sale.
+- Los chollos del dueño que vuelven a estar en oferta entran en la misma cola, con un mínimo del 10 % (2026-12-24,
+  [ADR-033](ADR-033-reofertas-a-la-cola-automatica.md)).
 - Lo manual y lo automático comparten un bloqueo de Postgres al programar. Si chocan, gana lo manual.
 
 ## Consecuencias

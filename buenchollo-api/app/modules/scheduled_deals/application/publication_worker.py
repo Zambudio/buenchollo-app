@@ -13,6 +13,7 @@ from app.core.channels import whatsapp_publishes
 from app.core.config import Settings
 from app.core.discount import DiscountTooLow, ensure_discount, shown_discount
 from app.core.jobs import job_session
+from app.modules.catalog.domain.parked_drafts import LOW_DISCOUNT
 from app.modules.deals.domain.price_reference import AMAZON_LIST_PRICE, has_recommended_price, is_recommended
 from app.modules.deals.infrastructure.repository import DealRepository
 from app.modules.telegram.application.publications import PublicationRecorder
@@ -532,7 +533,7 @@ class ScheduledPublicationWorker:
 
     async def _reject_expired(self, scheduled: ScheduledDeal, now: datetime) -> bool:
         """Al programarla era anterior a la caducidad, pero ha salido con retraso o la han
-        cambiado. Como con el descuento, la ficha vuelve a borrador normal."""
+        cambiado. La ficha vuelve a borrador normal, que la revisión diaria no toca."""
         expires_at = getattr(scheduled.deal, "expires_at", None)
         if expires_at is None or expires_at > now:
             return False
@@ -546,15 +547,15 @@ class ScheduledPublicationWorker:
 
     async def _reject_low_discount(self, scheduled: ScheduledDeal, price: Decimal) -> bool:
         """Con el precio de ahora no llega al mínimo: se cancela sin salir en ningún sitio.
-        El motivo queda en el panel y se avisa al canal Admin. La ficha vuelve a borrador normal, no
-        aparcado: así la revisión diaria no la publica por su cuenta."""
+        El motivo queda en el panel y se avisa al canal Admin. La ficha vuelve a borrador, y la
+        revisión diaria solo la recupera si vuelve a llegar al mínimo."""
         try:
             ensure_discount(price, scheduled.regular_price)
         except DiscountTooLow as exc:
             logger.info("Programación %s cancelada: %s", scheduled.id, exc)
             scheduled.status = ScheduledDealStatus.CANCELLED_PRICE
             scheduled.cancellation_reason = f"{exc} (precio al comprobarlo: {price:.2f} €)"
-            self._park_deal(scheduled, None)
+            self._park_deal(scheduled, LOW_DISCOUNT)
             await self.repo.update(scheduled)
             self._notify_admin(f"⚠️ Oferta cancelada automáticamente: {scheduled.title}. {scheduled.cancellation_reason}.")
             return True

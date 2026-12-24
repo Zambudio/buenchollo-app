@@ -30,7 +30,7 @@ from app.modules.catalog.domain.models import AVAILABLE, NOT_FOUND, UNAVAILABLE
 Decision = Literal["keep", "end", "reactivate", "drop", "none"]
 
 DEFAULT_TOLERANCE_PERCENT = Decimal("10")
-# Bajada mínima, frente al precio de la oferta, para avisar al canal Admin.
+# Bajada mínima, frente al precio de la oferta, para volver a proponerlo.
 DEFAULT_PRICE_DROP_PERCENT = 5
 
 # Motivos de fin que la revisión diaria puede deshacer. Los fines por fecha
@@ -60,7 +60,7 @@ class OfferState:
     # Fin de oferta fijado a mano: pasado, no se reactiva (mark_expired_deals
     # la volvería a caducar por fecha a los pocos minutos).
     expires_at: datetime | None = None
-    # Precio del último aviso al canal Admin: una bajada se mide contra él (y
+    # Precio con el que se propuso por última vez para publicarlo: una bajada se mide contra él (y
     # contra offer_price), sin mover offer_price, para no avisar dos veces de
     # la misma bajada ni terminar la oferta si vuelve a su precio normal.
     notified_price: Decimal | None = None

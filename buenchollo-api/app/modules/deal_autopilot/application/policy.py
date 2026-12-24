@@ -9,6 +9,7 @@ from app.modules.catalog.infrastructure.repository import CatalogRepository
 from app.modules.deal_autopilot.application.health import record_failure
 from app.modules.deal_autopilot.domain.identity import ProductRef, title_keys
 from app.modules.deal_autopilot.domain.models import DISCARDED, MODE_LIVE, READY
+from app.modules.deal_autopilot.domain.returns import return_rules, return_window
 from app.modules.deal_autopilot.domain.rhythm import (
     SEND_DELAY,
     RhythmPolicy,
@@ -49,6 +50,14 @@ NEAR_MANUAL = "manual_cerca"
 SIMILAR = "casi_igual"
 PRICE_UP = "precio_ha_subido"
 REFERENCE_CHANGED = "precio_anterior_ha_cambiado"
+ENDED = "ficha_sin_oferta"
+# Cuánto puede subir desde que se eligió.
+MAX_RISE = 1.10
+
+
+def is_returned(scheduled: ScheduledDeal) -> bool:
+    """¿Es un chollo del dueño que vuelve (ADR-033)?"""
+    return bool((scheduled.auto_data or {}).get("returned"))
 
 
 class AutopilotPolicy:
@@ -88,12 +97,13 @@ class AutopilotPolicy:
             in_stock=product.in_stock,
         )
         # El plazo mínimo de la oferta ya se comprobó al prepararla.
-        problems = offer_problems(offer, self.rules, None, now)
+        rules = return_rules(self.rules) if is_returned(scheduled) else self.rules
+        problems = offer_problems(offer, rules, None, now)
         if problems:
             return problems[0]
         if seller_changed((scheduled.auto_data or {}).get("seller_id"), product.seller_id):
             return SELLER_CHANGED
-        if float(product.current_price) > float(scheduled.offer_price) * 1.10:
+        if float(product.current_price) > float(scheduled.offer_price) * MAX_RISE:
             return PRICE_UP
         # La tarjeta enseña el precio anterior guardado: tiene que seguir siendo el de Amazon.
         if abs(float(product.original_price) - float(scheduled.regular_price or 0)) > 0.01:
@@ -115,8 +125,12 @@ class AutopilotPolicy:
         if last is not None and now - last < gap - SEND_DELAY:
             return NEAR_MANUAL
         # Lo anterior ya se comprobó al programarla, con el mismo turno cogido.
+        returned = is_returned(scheduled)
+        if returned and await self.repo.ficha(scheduled.deal_id) is None:
+            return ENDED  # el dueño la ha dado por terminada
         taken = await self.repo.taken_products(
-            now, self.repeat, exclude_deal_id=scheduled.deal_id, changed_since=scheduled.created_at - RECHECK_MARGIN
+            now, return_window(self.repeat) if returned else self.repeat, exclude_deal_id=scheduled.deal_id,
+            changed_since=scheduled.created_at - RECHECK_MARGIN, returned=returned,
         )
         if await self._ref(scheduled) in taken:
             return REPEATED

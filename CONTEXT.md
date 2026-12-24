@@ -21,7 +21,7 @@ Chollo publicado que hoy no cumple las reglas de oferta (subió de precio, sin s
 _Evitar_: Caducado, expirado.
 
 **Borrador aparcado**:
-Borrador que dejó el sistema al cancelar automáticamente una publicación programada por precio elevado o falta de stock u oferta. La revisión diaria lo sigue comprobando y lo publica como «Sin oferta» o «En oferta» cuando el producto vuelve a estar disponible; en el segundo caso avisa al canal Admin para que se revise y difunda a mano. Un borrador creado o cambiado a mano nunca se publica solo.
+Borrador que dejó el sistema al cancelar automáticamente una publicación programada por precio elevado, falta de stock u oferta o descuento por debajo del mínimo. La revisión diaria lo sigue comprobando y lo publica como «Sin oferta» o «En oferta» cuando el producto vuelve a estar disponible; en el segundo caso entra en la cola automática. El que no llegaba al descuento mínimo espera en borrador hasta que llegue. Un borrador creado o cambiado a mano nunca se publica solo.
 _Evitar_: Borrador, a secas, cuando se hable de este caso.
 
 **Publicación programada**:
@@ -31,6 +31,10 @@ _Evitar_: Tarea programada, cron, anuncio programado.
 **Publicación automática**:
 Chollo que el sistema busca en Amazon, filtra, redacta y publica solo, según el modo elegido en el panel: apagado, prueba (muestras al canal Admin) o en marcha. Lo contrario es una publicación **manual**, la que prepara el administrador; una manual nunca se frena ni se mueve por una automática.
 _Evitar_: Publicación programada, que es la que tiene fecha y hora, sea manual o automática.
+
+**Chollo que vuelve**:
+Chollo del dueño que la revisión diaria mete en la cola automática porque vuelve a estar en oferta o baja más («vuelve a bajar»), o porque se programó y no llegó a salir («programado que no salió»). Al publicarse se actualiza su ficha; no se crea otra.
+_Evitar_: Reactivación, que es solo volver a estar en oferta en la web.
 
 **Mensajero**:
 Servicio que escribe en el canal principal de Telegram con la cuenta del dueño para conservar los iconos animados. Si no puede, publica el bot; nunca los dos.

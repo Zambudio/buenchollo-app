@@ -317,7 +317,7 @@ async def test_por_debajo_del_descuento_minimo_no_sale(saved, previous, now_at, 
         return
     assert scheduled.status == ScheduledDealStatus.CANCELLED_PRICE  # final: no se reintenta
     assert f"es del {shown} % y el mínimo es el 10 %" in scheduled.cancellation_reason
-    assert (scheduled.deal.status, scheduled.deal.parked_reason) == ("draft", None)
+    assert (scheduled.deal.status, scheduled.deal.parked_reason) == ("draft", "low_discount")
     assert bot.posts == bot.whatsapp_copies == announced == []
     [(message, chat)] = bot.admin_messages
     assert f"es del {shown} %" in message and scheduled.title in message and chat == "123-admin"

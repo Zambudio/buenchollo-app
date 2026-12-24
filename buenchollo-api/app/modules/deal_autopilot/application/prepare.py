@@ -14,7 +14,7 @@ from app.core.config import Settings
 from app.modules.deal_autopilot.application.copywriter import AIUnavailable, CopyWriter
 from app.modules.deal_autopilot.application.discover import learn_parents, ref_of
 from app.modules.deal_autopilot.application.health import check_health, record_failure
-from app.modules.deal_autopilot.application.policy import RECHECK_MARGIN
+from app.modules.deal_autopilot.application.policy import MAX_RISE, PRICE_UP, RECHECK_MARGIN
 from app.modules.deal_autopilot.domain.identity import ProductIndex, ProductRef, display_title
 from app.modules.deal_autopilot.domain.models import (
     DISCARDED,
@@ -26,6 +26,7 @@ from app.modules.deal_autopilot.domain.models import (
     AutopilotCandidate,
     AutopilotState,
 )
+from app.modules.deal_autopilot.domain.returns import RETURN_TARGET, Ficha, return_rules, return_window
 from app.modules.deal_autopilot.domain.rhythm import (
     MADRID,
     SEND_DELAY,
@@ -40,10 +41,13 @@ from app.modules.deal_autopilot.domain.rhythm import (
 )
 from app.modules.deal_autopilot.domain.rules import (
     INFLATED,
+    NOT_NEW,
     REPEATED,
     SELLER_CHANGED,
     Offer,
     Rules,
+    SeenPrices,
+    is_new,
     offer_problems,
     reference_type,
     seller_changed,
@@ -53,7 +57,7 @@ from app.modules.deal_autopilot.domain.similar import Kind, product_types
 from app.modules.deal_autopilot.domain.targets import BY_KEY
 from app.modules.deal_autopilot.infrastructure.amazon_search import AmazonPausedError, BudgetedAmazon
 from app.modules.deal_autopilot.infrastructure.repository import AutopilotRepository, QueuedCandidate
-from app.modules.deals.domain.exceptions import DuplicateDealError
+from app.modules.deals.domain.exceptions import DealNotFound, DuplicateDealError
 from app.modules.deals.domain.price_reference import is_recommended
 from app.modules.products.application.preview_product_from_url import ProductProviderUnavailableError
 from app.modules.scheduled_deals.application.schedule_service import ScheduleService
@@ -87,6 +91,7 @@ class Prepared:
     copy: dict
     kind: Kind
     reference: str  # qué es el precio anterior (deals/domain/price_reference.py)
+    ficha: Ficha | None = None  # la que ya tiene, si es uno que vuelve
 
 
 def telegram_text(offer: Offer, copy: dict, generator: TelegramPostGenerator) -> str:
@@ -128,9 +133,11 @@ class PrepareDeal:
         self.rules = Rules.from_settings(settings)
         self.rhythm = RhythmPolicy.from_settings(settings)
         self.repeat = timedelta(days=settings.autopilot_repeat_days)
+        self.return_window = return_window(self.repeat)
         self.similar = timedelta(hours=settings.autopilot_similar_hours)
-        # Lo ya usado cuando se cargó la cola, y cuándo fue.
+        # Lo ya usado cuando se cargó la cola (aparte, para los que vuelven), y cuándo fue.
         self._taken = ProductIndex()
+        self._taken_for_returned = ProductIndex()
         self._kinds: list[Kind] = []
         self._recent: list[Shown] = []
         self._looked_at = _utcnow()
@@ -207,9 +214,14 @@ class PrepareDeal:
             return []
         await learn_parents(self.repo, self.amazon, now, self.repeat, calls=1)
         self._taken = await self.repo.taken_products(now, self.repeat)
+        if any(group.target == RETURN_TARGET for group in groups):
+            self._taken_for_returned = await self.repo.taken_products(now, self.return_window, returned=True)
         self._kinds = await self._kinds_near(slot)
         recent = [(p.at, p) for p in await self.repo.recent_publications(MEMORY)]
-        shown = await self.repo.tested_candidates(now - self.repeat)
+        shown = await self.repo.tested_candidates(now - self.return_window)
+        for item in shown:
+            self._taken_for_returned.add(item.ref)
+        shown = [item for item in shown if item.tested_at > now - self.repeat]
         for item in shown:
             self._taken.add(item.ref)
         self._kinds += [item.kind for item in shown if item.tested_at > slot - self.similar + SEND_DELAY]
@@ -256,7 +268,8 @@ class PrepareDeal:
         ninguno ya usado ni casi igual a algo cercano."""
         result, seen, kinds = [], ProductIndex(), list(self._kinds)
         for candidate in candidates:
-            if candidate.ref in self._taken or candidate.ref in seen:
+            taken = self._taken_for_returned if candidate.deal_id else self._taken
+            if candidate.ref in taken or candidate.ref in seen:
                 continue
             if self.similar and any(candidate.kind.like(kind) for kind in kinds):
                 continue
@@ -281,36 +294,37 @@ class PrepareDeal:
         for item in best:
             if fallback and repeats_type(item.kind, near) >= repeats_type(fallback.kind, near):
                 break  # este y los que siguen repiten lo mismo que el que ya está listo
-            offer = offers.get(item.asin)
-            problems = [GONE] if offer is None else offer_problems(
-                offer, self.rules, None, now, seen.get(item.asin)
-            )
-            if offer is not None and seller_changed(item.seller_id, offer.seller_id):
-                problems.append(SELLER_CHANGED)
+            offer, ficha = offers.get(item.asin), None
+            if item.deal_id:
+                ficha = await self.repo.ficha(item.deal_id)
+                if ficha is None:
+                    continue  # el dueño la acaba de terminar: deja de estar en la cola
+                offer = offer and ficha.applied_to(offer)
+            problems = [GONE] if offer is None else self._problems(item, offer, now, seen.get(item.asin))
             if INFLATED in problems:
                 await self.repo.record_seen(offer, problems, today)  # para el recuento del panel
             if problems:
                 await self._discard(item.id, problems[0], now + DISCARDED_FOR)
                 continue
             candidate = await self.repo.candidate(item.id)
-            title = display_title(candidate.raw_title)
+            title = ficha.title if ficha else display_title(candidate.raw_title)
             copy = candidate.copy
-            if copy is None:
-                copy = await self.copywriter.write(offer, title, BY_KEY[candidate.target], nodes)
+            if copy is None or "telegram" not in copy:
+                copy = await self.copywriter.write(offer, title, None if ficha else BY_KEY[candidate.target], nodes)
                 if copy is None:
                     await self._discard(item.id, BAD_COPY, now + self.repeat)
                     continue
+                copy = ficha.applied_to_copy(copy) if ficha else copy
                 await self.repo.update_candidate(item.id, copy=copy)
                 await self.repo.commit()  # si no da tiempo ahora, ya estará hecho
             await self.repo.commit()
+            copy = ficha.applied_to_copy(copy) if ficha else {**copy, "title": title}
             # Los textos pueden haberle dado una categoría distinta de la buscada.
             slug = next((node.slug for node in nodes if node.id == copy["subcategory_id"]), None)
             kind = Kind(candidate.brand, product_types(slug, candidate.target))
             if self._similar_to_near(kind):
                 continue
-            prepared = Prepared(
-                candidate, offer, {**copy, "title": title}, kind, reference_type(offer, seen.get(item.asin))
-            )
+            prepared = Prepared(candidate, offer, copy, kind, reference_type(offer, seen.get(item.asin)), ficha)
             # Con esa categoría repite tipo con lo de al lado y puede haber otro que no.
             # Si al final no lo hay, sale este: no se pierde el hueco.
             if repeats_type(kind, near) > repeats_type(item.kind, near) and any(
@@ -322,6 +336,19 @@ class PrepareDeal:
         await self.repo.commit()
         return fallback
 
+    def _problems(self, item: QueuedCandidate, offer: Offer, now: datetime, seen: SeenPrices | None) -> list[str]:
+        """Por qué ya no puede salir. Los que vuelven no han pasado por el buscador: no
+        se sabe quién los vendía, así que basta con que lo diga ahora."""
+        returned = item.deal_id is not None
+        problems = offer_problems(offer, return_rules(self.rules) if returned else self.rules, None, now, seen)
+        if seller_changed(offer.seller_id if returned else item.seller_id, offer.seller_id):
+            problems.append(SELLER_CHANGED)
+        if returned and not is_new(offer):
+            problems.append(NOT_NEW)
+        if returned and offer.price and offer.price > item.price * MAX_RISE:
+            problems.append(PRICE_UP)
+        return problems
+
     async def _discard(self, candidate_id: str, reason: str, until: datetime) -> None:
         logger.info("Candidato %s descartado: %s", candidate_id, reason)
         await self.repo.update_candidate(candidate_id, status=DISCARDED, discard_reason=reason, not_before=until)
@@ -329,7 +356,7 @@ class PrepareDeal:
     async def _schedule(self, prepared: Prepared, slot: datetime) -> str:
         if self.clock() > slot - READY_BEFORE:
             return "preparado para el siguiente hueco"
-        candidate, offer, copy = prepared.candidate, prepared.offer, prepared.copy
+        candidate, offer, copy, ficha = prepared.candidate, prepared.offer, prepared.copy, prepared.ficha
         candidate_id = candidate.id
         # Con el turno de programaciones cogido: ni otra pasada ni el panel pueden
         # colarse entre estas comprobaciones y el alta.
@@ -339,9 +366,13 @@ class PrepareDeal:
             return "modo cambiado"
         if await self.repo.has_pending_auto() or await self._manual_near(slot):
             return "se ha adelantado otra"
-        changed = await self.repo.taken_products(now, self.repeat, changed_since=self._looked_at - RECHECK_MARGIN)
+        taken_before = self._taken_for_returned if ficha else self._taken
+        changed = await self.repo.taken_products(
+            now, self.return_window if ficha else self.repeat, changed_since=self._looked_at - RECHECK_MARGIN,
+            returned=ficha is not None,
+        )
         refs = (ref_of(offer), self._ref(candidate))
-        if any(ref in taken for ref in refs for taken in (self._taken, changed)):
+        if any(ref in taken for ref in refs for taken in (taken_before, changed)):
             await self._discard(candidate.id, REPEATED, now + self.repeat)
             return "ya programado o publicado"
         if any(prepared.kind.like(kind) for kind in await self._kinds_near(slot)):
@@ -368,18 +399,19 @@ class PrepareDeal:
                     "category_id": copy["category_id"],
                     "subcategory_id": copy["subcategory_id"],
                     "brand": offer.brand,
-                    "shipping_info": "Gestionado por Amazon",
+                    "shipping_info": ficha.shipping_info if ficha else "Gestionado por Amazon",
                     "expires_at": offer.ends_at,
                     "scheduled_at": slot,
                     "source": "auto",
                     "seller_id": offer.seller_id,
-                    "show_keepa_chart": True,
-                    "deal_id": await self.repo.reusable_deal_id(offer.asin),
+                    "show_keepa_chart": ficha.show_keepa_chart if ficha else True,
+                    "deal_id": candidate.deal_id if ficha else await self.repo.reusable_deal_id(offer.asin),
+                    "returned": ficha is not None,
                 },
                 author_id(self.settings),
                 origin=ORIGIN_AUTO,
             )
-        except (DuplicateDealError, DealAlreadyScheduled, InvalidSchedule) as exc:
+        except (DuplicateDealError, DealAlreadyScheduled, DealNotFound, InvalidSchedule) as exc:
             await self.repo.rollback()
             logger.info("Candidato %s no programable: %s", offer.asin, exc)
             await self._discard(candidate_id, EXISTING_DRAFT, now + self.repeat)

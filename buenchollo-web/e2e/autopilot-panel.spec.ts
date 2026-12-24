@@ -46,6 +46,8 @@ const status = {
       previous_price: 1399.99,
       discount_pct: 25,
       score: 71.5,
+      origin: "returned",
+      last_published_at: "2026-12-10T09:05:00Z",
     },
     {
       asin: "B000000002",
@@ -56,6 +58,8 @@ const status = {
       previous_price: 149.9,
       discount_pct: 33,
       score: 66,
+      origin: "unsent",
+      last_published_at: null,
     },
   ],
   published_today: 0,
@@ -176,6 +180,11 @@ for (const [name, width, height] of [
 
     await page.goto("/admin/automatico");
     await expect(page.getByText("Lenovo").first()).toBeVisible({ timeout: 90_000 });
+
+    await expect(page.getByText(/Vuelve a bajar · Última publicación: 10\/12\/26/)).toBeVisible();
+    await expect(
+      page.getByText("Programado que no salió · Última publicación: nunca"),
+    ).toBeVisible();
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
