@@ -9,38 +9,56 @@ import sys
 from datetime import datetime, timedelta
 
 from app.core.config import Settings
-from app.modules.deals.application.scheduler import build_deals_scheduler
+from app.scheduler import build_deals_scheduler
 
 
-def test_builder_registra_los_jobs_sin_arrancar():
+# Función, id y horario de cada trabajo: un cambio aquí es un cambio en producción.
+JOBS = {
+    "mark_expired_deals": (None, "interval[0:05:00]"),
+    "run_due_scheduled_publications": ("publish_scheduled_deals", "cron[minute='*/5']"),
+    "run_due_scheduled_posts": ("publish_scheduled_blog_posts", "cron[minute='*/5']"),
+    "run_due_scheduled_tasks": ("run_scheduled_tasks", "interval[1:00:00]"),
+    "run_analytics_cleanup": ("cleanup_analytics", "cron[hour='3', minute='30']"),
+    "run_due_alert_digest": ("nightly_alert_digest", "cron[hour='21', minute='0']"),
+    "run_awin_feed_sync": ("sync_awin_feeds", "cron[hour='5', minute='17']"),
+    "run_weekly_deals_digest": ("weekly_deals_digest", "cron[day_of_week='sun', hour='22', minute='30']"),
+    "run_instagram_queue": ("publish_instagram_queue", "cron[minute='2-59/5']"),
+    "run_whatsapp_queue": ("publish_whatsapp_queue", "cron[minute='4-59/5']"),
+    "run_facebook_queue": ("publish_facebook_queue", "cron[minute='3-59/5']"),
+    "run_relay_watch": ("telegram_relay_watch", "cron[minute='8-59/10']"),
+    "run_doubt_check": ("telegram_doubt_check", "cron[minute='4-59/5']"),
+    "run_category_cover_refresh": ("refresh_category_covers", "cron[minute='23']"),
+    "run_blog_autopublisher": ("blog_autopublisher", "cron[minute='40']"),
+    "run_autopilot_prepare": ("autopilot_prepare", "cron[minute='1-59/5']"),
+    "run_autopilot_discovery": ("autopilot_discovery", "cron[hour='7-23', minute='7,37']"),
+    "run_store_search_cleanup": ("cleanup_store_search", "cron[hour='3', minute='35']"),
+}
+
+
+def test_builder_registra_los_jobs_con_su_horario_sin_arrancar():
     scheduler, cleaner = build_deals_scheduler(Settings())
     jobs = scheduler.get_jobs()
-    assert len(jobs) == 18
-    names = {job.func.__name__ for job in jobs}
-    assert names == {
-        "mark_expired_deals",
-        "run_due_scheduled_publications",
-        "run_due_scheduled_posts",
-        "run_due_scheduled_tasks",
-        "run_analytics_cleanup",
-        "run_due_alert_digest",
-        "run_awin_feed_sync",
-        "run_weekly_deals_digest",
-        "run_instagram_queue",
-        "run_whatsapp_queue",
-        "run_facebook_queue",
-        "run_doubt_check",
-        "run_relay_watch",
-        "run_category_cover_refresh",
-        "run_blog_autopublisher",
-        "run_autopilot_prepare",
-        "run_autopilot_discovery",
-        "run_store_search_cleanup",
-    }
+    assert len(jobs) == len(JOBS)
+    assert {
+        job.func.__name__: (None if job.func.__name__ == "mark_expired_deals" else job.id, str(job.trigger))
+        for job in jobs
+    } == JOBS
     assert scheduler.running is False
-    assert cleaner is not None
     # Catálogo permanente: ningún job borra chollos.
     assert not hasattr(cleaner, "clean_expired_deals")
+
+
+def test_un_arranque_con_retraso_no_salta_el_trabajo_del_dia():
+    """APScheduler descarta por defecto lo que empieza más de 1 s tarde. Los valores
+    por defecto solo se aplican al arrancar, así que se arranca en pausa."""
+    scheduler, _ = build_deals_scheduler(Settings())
+    scheduler.start(paused=True)
+    try:
+        for job in scheduler.get_jobs():
+            grace = 3600 if job.id == "weekly_deals_digest" else 300
+            assert (job.misfire_grace_time, job.coalesce, job.max_instances) == (grace, True, 1), job.func.__name__
+    finally:
+        scheduler.shutdown(wait=False)
 
 
 def test_ningun_job_periodico_baja_de_cinco_minutos():

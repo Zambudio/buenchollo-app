@@ -1,14 +1,14 @@
-"""Construcción del scheduler de mantenimiento de deals.
+"""Montaje de todos los trabajos periódicos del monolito.
 
-Extraído del lifespan de `main.py` (AUDIT_REPORT M-07) para que el mismo
-conjunto de jobs pueda ejecutarse en el proceso web (modo actual, un solo
-worker) o en un proceso dedicado (`python -m app.run_scheduler`) cuando
-uvicorn pase a múltiples workers — sin duplicar jobs por worker.
+Vive fuera de `modules/` porque conoce a casi todos los módulos (ADR-023). El
+mismo conjunto de jobs corre en un proceso dedicado (`python -m app.run_scheduler`,
+producción) o en el proceso web (`SCHEDULER_ENABLED=true`, un solo worker).
 """
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app.core.config import Settings
+from app.core.jobs import SCHEDULER_TIMEZONE
 from app.modules.deals.application.cleaner_service import DealCleanerService
 from app.modules.scheduled_deals.application.publication_worker import run_due_scheduled_publications
 from app.modules.blog.application.scheduler import run_due_scheduled_posts
@@ -26,24 +26,20 @@ from app.modules.categories.application.cover_job import run_category_cover_refr
 from app.modules.blog_autopublish.application.job import run_blog_autopublisher
 from app.modules.deal_autopilot.application.discover import run_autopilot_discovery
 from app.modules.deal_autopilot.application.prepare import run_autopilot_prepare
-
 from app.modules.store_search.application.cleanup import run_store_search_cleanup
 
-from app.core.jobs import SCHEDULER_TIMEZONE
+# Sin margen, APScheduler descarta el trabajo que empieza más de 1 segundo tarde
+# (NAS cargado): los diarios perderían el día.
+JOB_DEFAULTS = {"misfire_grace_time": 300, "coalesce": True, "max_instances": 1}
 
 
 def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, DealCleanerService]:
-    """Crea (sin arrancar) el scheduler con los jobs de mantenimiento.
+    """Crea (sin arrancar) el scheduler con todos los jobs.
 
-    Devuelve también el cleaner (caducidad por fecha y activación de
-    programados). Ningún job borra chollos: catálogo permanente.
-
-    Nota: también registra la publicación programada de artículos del blog.
-    El contenedor `buenchollo-scheduler` es el único proceso dedicado a jobs
-    periódicos del monolito, así que se reutiliza en vez de crear un
-    segundo contenedor/entrypoint solo para el blog.
+    Devuelve también el cleaner (caducidad por fecha). Ningún job borra chollos:
+    catálogo permanente.
     """
-    scheduler = BackgroundScheduler(timezone=SCHEDULER_TIMEZONE)
+    scheduler = BackgroundScheduler(timezone=SCHEDULER_TIMEZONE, job_defaults=JOB_DEFAULTS)
     cleaner = DealCleanerService(settings)
     scheduler.add_job(cleaner.mark_expired_deals, "interval", minutes=5)
     scheduler.add_job(
@@ -52,8 +48,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute="*/5",
         args=[settings],
         id="publish_scheduled_deals",
-        max_instances=1,
-        coalesce=True,
     )
     scheduler.add_job(
         run_due_scheduled_posts,
@@ -61,8 +55,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute="*/5",
         args=[settings],
         id="publish_scheduled_blog_posts",
-        max_instances=1,
-        coalesce=True,
     )
     scheduler.add_job(
         run_due_scheduled_tasks,
@@ -70,8 +62,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         hours=1,
         args=[settings],
         id="run_scheduled_tasks",
-        max_instances=1,
-        coalesce=True,
     )
     scheduler.add_job(
         run_analytics_cleanup,
@@ -80,8 +70,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute=30,
         args=[settings],
         id="cleanup_analytics",
-        max_instances=1,
-        coalesce=True,
     )
     scheduler.add_job(
         run_due_alert_digest,
@@ -90,8 +78,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute=0,
         args=[settings],
         id="nightly_alert_digest",
-        max_instances=1,
-        coalesce=True,
     )
     # Feeds de producto Awin seleccionados: una vez al día (la lista de feeds
     # dice si cambió cada uno; sin credenciales de feeds el job no hace nada).
@@ -102,13 +88,10 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute=17,
         args=[settings],
         id="sync_awin_feeds",
-        max_instances=1,
-        coalesce=True,
     )
-    # «Los chollos de la semana» al canal Admin: domingos a las 22:30. Si el
-    # contenedor estaba parado a esa hora, se envía al arrancar dentro de la
-    # hora siguiente (misfire_grace_time); después ya no, para no mandar un
-    # resumen de domingo el lunes.
+    # «Los chollos de la semana» al canal Admin: domingos a las 22:30, con hasta una
+    # hora de margen si empieza tarde. Los jobs viven en memoria: si el contenedor
+    # está parado a esa hora, el resumen de esa semana no se envía.
     scheduler.add_job(
         run_weekly_deals_digest,
         "cron",
@@ -117,8 +100,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute=30,
         args=[settings],
         id="weekly_deals_digest",
-        max_instances=1,
-        coalesce=True,
         misfire_grace_time=3600,
     )
     # Las colas de redes van cada 5 min y desfasadas 2-4 min respecto a las
@@ -132,8 +113,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute="2-59/5",
         args=[settings],
         id="publish_instagram_queue",
-        max_instances=1,
-        coalesce=True,
     )
     # Cola del Canal de WhatsApp: una publicación como mucho por paso, con
     # intervalo mínimo y tope diario (WHATSAPP_*). Sin WHATSAPP_ENABLED no hace nada.
@@ -143,8 +122,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute="4-59/5",
         args=[settings],
         id="publish_whatsapp_queue",
-        max_instances=1,
-        coalesce=True,
     )
     # Cola de la página de Facebook. Sin FACEBOOK_ENABLED no hace nada.
     scheduler.add_job(
@@ -153,8 +130,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute="3-59/5",
         args=[settings],
         id="publish_facebook_queue",
-        max_instances=1,
-        coalesce=True,
     )
     # Aviso al dueño si se cierra la sesión del mensajero de Telegram. No usa la BD;
     # sin TELEGRAM_RELAY_ENABLED no hace nada.
@@ -164,8 +139,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute="8-59/10",
         args=[settings],
         id="telegram_relay_watch",
-        max_instances=1,
-        coalesce=True,
     )
     # Publicaciones de Telegram que no se sabe si salieron: se resuelven o se avisa.
     scheduler.add_job(
@@ -174,8 +147,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute="4-59/5",
         args=[settings],
         id="telegram_doubt_check",
-        max_instances=1,
-        coalesce=True,
     )
     # Portadas de categorías: la foto del mejor chollo activo, y para las que
     # nunca tuvieron chollos, una imagen representativa de Amazon.
@@ -185,8 +156,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute=23,
         args=[settings],
         id="refresh_category_covers",
-        max_instances=1,
-        coalesce=True,
     )
     # Publicador automático del blog desde Drive: si hoy toca, programa el
     # artículo pendiente más antiguo para las 21:00. Sin BLOG_AUTOPUBLISH_ENABLED no hace nada.
@@ -196,8 +165,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute=40,
         args=[settings],
         id="blog_autopublisher",
-        max_instances=1,
-        coalesce=True,
     )
     # Publicación automática de chollos (ADR-029). Prepara la siguiente 4 min antes
     # de cada paso del worker de programaciones, que es quien la envía. Con el
@@ -208,8 +175,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute="1-59/5",
         args=[settings],
         id="autopilot_prepare",
-        max_instances=1,
-        coalesce=True,
     )
     scheduler.add_job(
         run_autopilot_discovery,
@@ -218,8 +183,6 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute="7,37",
         args=[settings],
         id="autopilot_discovery",
-        max_instances=1,
-        coalesce=True,
     )
     # Caché y clics antiguos del buscador en otras tiendas (ADR-032).
     scheduler.add_job(
@@ -229,7 +192,5 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         minute=35,
         args=[settings],
         id="cleanup_store_search",
-        max_instances=1,
-        coalesce=True,
     )
     return scheduler, cleaner

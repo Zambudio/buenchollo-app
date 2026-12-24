@@ -73,7 +73,7 @@ async def lifespan(app: FastAPI):
         logger.info("Scheduler desactivado en este proceso (SCHEDULER_ENABLED=false).")
     else:
         try:
-            from app.modules.deals.application.scheduler import build_deals_scheduler
+            from app.scheduler import build_deals_scheduler
 
             scheduler, _cleaner = build_deals_scheduler(settings)
             scheduler.start()

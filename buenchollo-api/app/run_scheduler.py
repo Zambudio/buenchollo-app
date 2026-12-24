@@ -16,7 +16,7 @@ from app.core.bootstrap import register_subscribers
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.sentry import init_sentry
-from app.modules.deals.application.scheduler import build_deals_scheduler
+from app.scheduler import build_deals_scheduler
 
 logger = logging.getLogger(__name__)
 
