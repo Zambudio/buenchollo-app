@@ -365,6 +365,11 @@ class DealRepository:
         )
         return list(result.scalars().all())
 
+    async def get_visible_by_ids(self, deal_ids: list[str]) -> list[Deal]:
+        """Los que el público puede ver, en el orden de `deal_ids`."""
+        deals = {deal.id: deal for deal in await self.get_many_by_ids(deal_ids) if deal.status in _VISIBLE}
+        return [deals[deal_id] for deal_id in deal_ids if deal_id in deals]
+
     async def get_sitemap_entries(self, limit: int = 5000) -> list:
         """URLs públicas permanentes (catálogo permanente): ofertas activas y
         chollos sin oferta. Solo las columnas que necesita el sitemap."""

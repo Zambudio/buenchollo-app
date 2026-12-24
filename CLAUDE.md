@@ -39,7 +39,7 @@ Proyecto personal en producción — las decisiones técnicas deben ser defendib
 - **ADR-001**: Monolito Modular con FastAPI y Clean Architecture pragmática
 - **ADR-002**: Migración de BaaS directo a API Gateway — el frontend nunca llama a Supabase DB directamente
 - **ADR-013**: Motor de IA unificado con OmniRoute / OpenCode, fallback de modelos gratuitos
-- **ADR-017 a ADR-019**: catálogo permanente, tops comunitarios (retirados por ADR-026) y redes de afiliación. **ADR-026**: categorías en «pasillos». **ADR-027**: publicador automático del blog desde Drive. **ADR-028**: presupuesto de transferencia de Supabase (reglas para jobs e imágenes nuevas). **ADR-029**: publicación automática de chollos. **ADR-034**: lo programado sale con el precio real y avisa en la web. Índice completo en [`docs/adr/00-index.md`](docs/adr/00-index.md)
+- **ADR-017 a ADR-019**: catálogo permanente, tops comunitarios (retirados por ADR-026) y redes de afiliación. **ADR-026**: categorías en «pasillos». **ADR-027**: publicador automático del blog desde Drive. **ADR-028**: presupuesto de transferencia de Supabase (reglas para jobs e imágenes nuevas). **ADR-029**: publicación automática de chollos. **ADR-034**: lo programado sale con el precio real y avisa en la web. **ADR-035**: tope diario de avisos de alertas y aviso agrupado. Índice completo en [`docs/adr/00-index.md`](docs/adr/00-index.md)
 
 ---
 
@@ -65,7 +65,7 @@ app/
     ├── whatsapp/          # publicación en el Canal de WhatsApp vía whatsapp-gateway (cola con ritmo + job, ADR-024)
     ├── facebook/          # publicación en la página de Facebook (cola + job del scheduler, token de página, ADR-025)
     ├── alerts/            # alertas de usuario y matching puro (`matches_alert`)
-    ├── notifications/     # notificaciones in-app
+    ├── notifications/     # notificaciones in-app; tope de 3 de alertas al día y una agrupada (ADR-035)
     ├── emails/            # SMTP, plantillas Jinja, bienvenida y resumen nocturno de alertas
     ├── comments/          # comentarios de chollos
     ├── blog/ · blog_comments/  # CMS del blog (ADR-011) y sus comentarios

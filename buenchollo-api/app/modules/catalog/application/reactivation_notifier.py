@@ -65,14 +65,16 @@ class ReactivationNotifier:
 
     async def notify(self, events: list[OfferEvent], now: datetime) -> int:
         """Devuelve cuántos han entrado en la cola."""
-        queued = 0
+        queued, to_alert = 0, []
         changed = [event.deal_id for event in events]
         for deal_id in dict.fromkeys([*changed, *await self.queue.pending(now)]):
             deal = await self.deal_repo.get_by_id(deal_id)
             if deal is None or deal.status != "active":
                 continue
-            if deal_id in changed:
-                await self._alert(deal, now)
+            if deal_id in changed and should_notify(
+                deal.admin_notified_at, deal.admin_notified_price, deal.current_price, now
+            ):
+                to_alert.append(deal)
             if getattr(deal, "source", None) == "auto":
                 continue  # lo automático ya vuelve por la búsqueda, con sus reglas
             if await self.queue.propose(deal, now):
@@ -81,12 +83,13 @@ class ReactivationNotifier:
                 deal.admin_notified_price = deal.current_price
                 queued += 1
         await self.queue.keep_alive(now)
+        # Al final: el turno de los avisos se guarda hasta el commit (ADR-035).
+        for deal in to_alert:
+            await self._alert(deal)
         return queued
 
-    async def _alert(self, deal, now: datetime) -> None:
+    async def _alert(self, deal) -> None:
         """Un fallo con las alertas de uno no deja sin cola a los demás."""
-        if not should_notify(deal.admin_notified_at, deal.admin_notified_price, deal.current_price, now):
-            return
         try:
             async with self.deal_repo.savepoint():
                 await self.matcher.notify_matching_alerts(deal)

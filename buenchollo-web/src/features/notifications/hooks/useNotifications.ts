@@ -36,6 +36,18 @@ export function useNotificationsList() {
   });
 }
 
+/** Los chollos de un aviso agrupado de alertas. */
+export function useGroupedDeals(id: string) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: ["notifications", "deals", id] as const,
+    queryFn: () => notificationsApi.groupedDeals(id),
+    enabled: !!user,
+    // El agrupado crece durante el día: al volver a abrirlo tienen que estar los nuevos.
+    staleTime: 0,
+  });
+}
+
 /** Marca todas las notificaciones como leídas y refresca el badge y la lista. */
 export function useMarkNotificationsRead() {
   const qc = useQueryClient();
