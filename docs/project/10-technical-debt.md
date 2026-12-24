@@ -12,12 +12,9 @@
 
 Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle está allí.
 
-- **Avisos de alertas en la web.** Los chollos programados y los automáticos no crean aviso en la web a quien tiene una alerta que coincide; solo
-  salen en el correo de las 21:00. Decidir si deben avisar también en la web.
 - **Revisar en Admin antes de publicar.** Con `main,admin` en `INSTAGRAM_CHANNELS`, `FACEBOOK_CHANNELS` y `WHATSAPP_CHANNELS`, enviar un chollo a Admin para
   revisarlo ya lo publica en las redes. Quitar `admin` lo evita, pero el resumen del domingo dejaría de salir solo en el Canal de WhatsApp.
 - **Retraso máximo de una programada manual.** No tiene tope: tras una caída larga sale igual, si el chollo no ha caducado.
-- **Límite de 24 h en la cola de WhatsApp.** Instagram y Facebook descartan lo que lleva más de 24 h; WhatsApp, no.
 - **Cuánto conservar** en las tablas que crecen sin límite (TD-117).
 - **Otras ya apuntadas**: comportamiento del editor del blog (TD-107), antigüedad del precio «ANTES» (TD-101) y qué herramienta lee `.agents` (TD-112).
 
@@ -251,13 +248,10 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
 
 ## 🟠 Media — revisión general (2026-12-24)
 
-- **TD-104 — Una programación con la web pendiente no actualiza el precio.** Con 70 € en la ficha y 76 € en Amazon sale a 70 € (`publication_worker.py`,
-  condición `web_ready`). Hasta un 10 % más caro: por encima se cancela. Sube de prioridad: las manuales van directas al canal principal y de ahí a las redes.
 - **TD-115 — Esperas con la conexión abierta y ediciones simultáneas.** (a) El envío desde el panel de Telegram, `_process_auto` y volver a la portada
   automática de una categoría retienen la conexión a la base de datos mientras esperan fuera. En los envíos, mover el `commit` afecta a la
   protección contra duplicados. (b) La revisión de precios puede pisar lo que alguien edite en el panel mientras consulta Amazon: releer
-  con bloqueo antes de escribir. (c) `notifications` no tiene índice único por alerta y chollo: hace falta una migración que antes quite los repetidos.
-  (d) Si el panel y la revisión diaria tocan la misma ficha a la vez puede haber un interbloqueo: pierde la revisión, que ese día queda como
+  con bloqueo antes de escribir. (c) Si el panel y la revisión diaria tocan la misma ficha a la vez puede haber un interbloqueo: pierde la revisión, que ese día queda como
   fallida, y el chollo publicado se conserva.
 - **TD-116 — Transferencia de los listados** ([ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md)). Los del blog leen el artículo entero para calcular el
   tiempo de lectura: guardarlo en una columna. Los de chollos traen columnas que no usan.

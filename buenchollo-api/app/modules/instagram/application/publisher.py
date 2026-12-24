@@ -28,7 +28,7 @@ from datetime import datetime, timedelta, timezone
 from app.core import events
 from app.core.config import Settings
 from app.core.jobs import job_session
-from app.core.network_posts import EXPIRED, UNCONFIRMED, being_sent
+from app.core.network_posts import EXPIRED, MAX_AGE, UNCONFIRMED, being_sent
 from app.modules.instagram.domain.models import POST_ERROR, POST_PUBLISHED, InstagramAccount, InstagramPost
 from app.modules.instagram.infrastructure.graph_client import InstagramApiError, InstagramGraphClient
 from app.modules.instagram.infrastructure.repository import InstagramRepository
@@ -36,7 +36,6 @@ from app.modules.instagram.infrastructure.repository import InstagramRepository
 logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 5
-MAX_AGE = timedelta(hours=24)
 REFRESH_EVERY = timedelta(days=7)
 ALERT_EVERY = timedelta(hours=12)
 

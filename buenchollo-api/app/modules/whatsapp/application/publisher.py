@@ -7,7 +7,8 @@ Ritmo, para que el Canal se comporte como una persona y no como un bot:
   · como mucho `WHATSAPP_DAILY_LIMIT` al día (hora de Madrid);
   · cada post espera además un margen aleatorio tras salir en Telegram (cola).
 Lo que no cabe espera al siguiente hueco; con cola acumulada sale primero lo más
-reciente. Lo que es de un chollo ya caducado no se publica: se descarta y se avisa.
+reciente. Lo que es de un chollo ya caducado no se publica: se descarta y se avisa. Lo
+que lleva más de 24 h en la cola también se descarta, pero sin aviso (ADR-034).
 
 Fallos:
   · sin respuesta de la pasarela → solo se repite si no se pudo ni conectar;
@@ -35,7 +36,7 @@ from PIL import Image
 from app.core import events
 from app.core.config import Settings
 from app.core.jobs import job_session
-from app.core.network_posts import EXPIRED, UNCONFIRMED, being_sent, start_of_day
+from app.core.network_posts import EXPIRED, MAX_AGE, TOO_OLD, UNCONFIRMED, being_sent, start_of_day
 from app.modules.whatsapp.domain.models import POST_ERROR, POST_PUBLISHED, WhatsAppPost
 from app.modules.whatsapp.infrastructure.gateway_client import GatewayError, WhatsAppGatewayClient
 from app.modules.whatsapp.infrastructure.repository import WhatsAppRepository
@@ -111,7 +112,10 @@ class WhatsAppPublisher:
         now = now or datetime.now(timezone.utc)
 
         discarded = await self.repo.discard_expired(now, EXPIRED)
+        too_old = await self.repo.discard_older(now - MAX_AGE, TOO_OLD)
         await self.session.commit()
+        for post_id in too_old:
+            logger.warning("WhatsApp: publicación %s descartada: %s", post_id, TOO_OLD)
         if discarded:
             await self._report_expired(discarded)
 

@@ -87,6 +87,21 @@ class WhatsAppRepository:
         )
         return [(str(post_id), text) for post_id, text in rows]
 
+    async def discard_older(self, before: datetime, reason: str) -> list[str]:
+        """Pasa a `error` las pendientes encoladas antes de `before`; sus identificadores."""
+        rows = await self.session.execute(
+            update(WhatsAppPost)
+            .where(
+                WhatsAppPost.status == POST_PENDING,
+                WhatsAppPost.sending_at.is_(None),  # a medias: pudo salir, la cierra el publicador
+                WhatsAppPost.created_at < before,
+            )
+            .values(status=POST_ERROR, image=None, last_error=func.coalesce(WhatsAppPost.last_error, reason))
+            .returning(WhatsAppPost.id)
+            .execution_options(synchronize_session=False)
+        )
+        return [str(post_id) for post_id in rows.scalars()]
+
     async def last_published_at(self) -> datetime | None:
         rows = await self.session.execute(
             select(func.max(WhatsAppPost.published_at)).where(WhatsAppPost.status == POST_PUBLISHED)

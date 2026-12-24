@@ -66,6 +66,7 @@ async def test_sin_suscriptores_no_pasa_nada(clean_bus):
 
 def test_bootstrap_conecta_instagram_whatsapp_facebook_y_los_avisos_al_admin(clean_bus):
     from app.core.bootstrap import register_subscribers
+    from app.modules.alerts.application.subscriber import on_deal_published
     from app.modules.facebook.application.subscriber import on_deal_post_published as queue_for_facebook
     from app.modules.instagram.application.subscriber import on_deal_post_published
     from app.modules.telegram.application.admin_alerts import send_admin_alert
@@ -79,6 +80,7 @@ def test_bootstrap_conecta_instagram_whatsapp_facebook_y_los_avisos_al_admin(cle
 
     assert events.subscribers(events.WhatsAppPostRequested) == [on_whatsapp_post_requested]
     assert events.subscribers(events.AdminAlert) == [send_admin_alert]
+    assert events.subscribers(events.DealPublished) == [on_deal_published]
     from app.modules.analytics.application.search_misses import on_search_missed
 
     assert events.subscribers(events.SearchMissed) == [on_search_missed]
@@ -108,7 +110,7 @@ print(len(events.subscribers(events.DealPostPublished)), len(events.subscribers(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("network", ["instagram", "facebook"])
+@pytest.mark.parametrize("network", ["instagram", "facebook", "whatsapp"])
 @pytest.mark.parametrize("repeat", [False, True])
 async def test_las_redes_saben_si_el_dueno_lo_repite(monkeypatch, network, repeat):
     subscriber = importlib.import_module(f"app.modules.{network}.application.subscriber")
@@ -116,6 +118,7 @@ async def test_las_redes_saben_si_el_dueno_lo_repite(monkeypatch, network, repea
     monkeypatch.setattr(subscriber, f"queue_{network}_post", queue)
     monkeypatch.setattr(subscriber, "get_settings", lambda: Settings(
         telegram_enabled=True, telegram_main_channel_id="-100main", instagram_enabled=True, facebook_enabled=True,
+        whatsapp_enabled=True, whatsapp_channels="main",
     ))
 
     await subscriber.on_deal_post_published(

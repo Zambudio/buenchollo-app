@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from app.modules.alerts.domain.models import Alert
@@ -59,12 +59,20 @@ class AlertRepository:
         de negocio y delega en `matching.matches_alert` (capa application)."""
         result = await self.db.execute(
             select(Alert).where(Alert.is_active.is_(True), Alert.notify_in_app.is_(True))
+            .order_by(Alert.created_at, Alert.id)
         )
         candidates = list(result.scalars().all())
         return [a for a in candidates if matches_alert(a, deal)]
 
+    async def lock_deal(self, deal_id: str) -> None:
+        """Turno para avisar de ese chollo, hasta el fin de la transacción."""
+        await self.db.execute(select(Deal.id).where(Deal.id == deal_id).with_for_update(key_share=True))
+
     async def mark_triggered(self, alerts: list[Alert]) -> None:
-        now = datetime.now(timezone.utc)
-        for alert in alerts:
-            alert.last_triggered_at = now
-        await self.db.flush()
+        """Se salta las que otro proceso está marcando ahora: les pone la misma hora, y
+        esperarlo podría bloquear a los dos."""
+        free = select(Alert.id).where(Alert.id.in_([alert.id for alert in alerts])).with_for_update(skip_locked=True)
+        await self.db.execute(
+            update(Alert).where(Alert.id.in_(free)).values(last_triggered_at=datetime.now(timezone.utc))
+            .execution_options(synchronize_session="fetch")
+        )

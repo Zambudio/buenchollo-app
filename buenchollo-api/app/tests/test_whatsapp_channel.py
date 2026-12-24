@@ -154,6 +154,15 @@ async def test_no_repite_un_chollo_que_ya_esta_en_el_canal():
 
 
 @pytest.mark.asyncio
+async def test_si_el_dueno_lo_publica_otra_vez_si_se_repite():
+    session = _queue_session(existing=True)
+    assert await queue_whatsapp_post(
+        session, _settings(), deal_id="d1", telegram_text=POST, card=b"C", image_url=None, repeat=True
+    )
+    assert session.add.called
+
+
+@pytest.mark.asyncio
 async def test_apagado_no_encola_y_un_fallo_nunca_lanza():
     assert await queue_whatsapp_post(
         _queue_session(), _settings(whatsapp_enabled=False), deal_id="d1", telegram_text=POST, card=b"C", image_url=None
@@ -308,6 +317,12 @@ class _Repo:
                 p.status, p.image, p.last_error = "error", None, p.last_error or reason
                 discarded.append((p.id, p.text))
         return discarded
+
+    async def discard_older(self, before, reason):
+        old = [p for p in self.posts if p.status == "pending" and p.sending_at is None and p.created_at < before]
+        for p in old:
+            p.status, p.image, p.last_error = "error", None, p.last_error or reason
+        return [p.id for p in old]
 
 
 class _Session:
@@ -510,12 +525,18 @@ async def test_no_publica_un_chollo_caducado_y_avisa():
 
 
 @pytest.mark.asyncio
-async def test_sin_corte_por_antiguedad_lo_vigente_sale_aunque_lleve_horas():
-    post = _post(deal_id="d-vigente", created_at=NOW - timedelta(hours=30))
+@pytest.mark.parametrize("deal_id", ["d-vigente", None])
+@pytest.mark.parametrize("age, sent", [(timedelta(hours=24), 1), (timedelta(hours=24, minutes=1), 0)])
+async def test_lo_que_lleva_mas_de_24_horas_se_descarta_sin_avisar_a_admin(deal_id, age, sent, caplog):
+    """Como en Instagram y Facebook, pero solo queda en el estado de la cola y en el registro."""
+    post = _post(deal_id=deal_id, created_at=NOW - age)
     client = _Client()
-    publisher, notices = _publisher(_Repo([post], expired_deals={"otro"}), client)
-    assert await publisher.run(NOW) == 1
-    assert post.status == "published" and notices == []
+    publisher, notices = _publisher(_Repo([post]), client)
+    assert await publisher.run(NOW) == len(client.sent) == sent
+    assert notices == []
+    if not sent:
+        assert (post.status, post.image, post.last_error) == ("error", None, pub.TOO_OLD)
+        assert "p1" in caplog.text and pub.TOO_OLD in caplog.text
 
 
 @pytest.mark.asyncio

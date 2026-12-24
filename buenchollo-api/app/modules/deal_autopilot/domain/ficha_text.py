@@ -1,8 +1,8 @@
 """¿Cita un texto de la ficha un precio, un descuento o un cupón que ya no valen?
 (ADR-033). Solo lo que cita se cambia: «relación calidad-precio» o «100 % algodón» no.
 
-No es `may_quote_old_price`, que es muy amplia a propósito: allí el texto se rehace
-delante del dueño; aquí se sustituiría en su web sin que lo vea."""
+No es `may_quote_old_price`, que es muy amplia a propósito: allí se quita
+una frase de Telegram; aquí se sustituiría en su web sin que lo vea."""
 
 import math
 import re
@@ -29,7 +29,7 @@ _DISCOUNT = re.compile("|".join((
     rf"(?<!\w)(?<!\d\s)-{_PERCENT}{_OF_ANOTHER}",
 )))
 _COUPON = re.compile(r"\bcupon(?:es)?\b|\bcodigos?\s+(?:promo|(?:de\s+)?descuento)")
-_CLAIM = re.compile(
+CLAIM = re.compile(
     r"\bminimos?\s+historicos?|\bprecios?\s+minimos?|\bmitad\s+de(?:l|\s+su)?\s+precio|\bmejor(?:es)?\s+precios?\b"
     r"|\bnunca\b[^.\n]{0,40}\btan\s+barat|\bbarat[oa]s?\s+que\s+nunca|\bprecio\s+mas\s+bajo"
 )
@@ -49,10 +49,10 @@ _NOT_A_UNIT = frozenset(
 
 def quotes_offer(text: str, *, prices: Iterable[Decimal], coupon: str | None) -> bool:
     """`prices`: los que ha tenido la ficha, para reconocerlos aunque no lleven símbolo."""
-    text = _plain(_URL.sub(" ", text))
-    if any(pattern.search(text) for pattern in (_AMOUNT, _DISCOUNT, _COUPON, _CLAIM)):
+    text = plain(_URL.sub(" ", text))
+    if any(pattern.search(text) for pattern in (_AMOUNT, _DISCOUNT, _COUPON, CLAIM)):
         return True
-    code = _plain(coupon or "").strip()
+    code = plain(coupon or "").strip()
     if code and re.search(rf"(?<!\w){re.escape(code)}(?!\w)", text):
         return True
     # También redondeados: «se queda en 70» por 69,99.
@@ -63,7 +63,7 @@ def quotes_offer(text: str, *, prices: Iterable[Decimal], coupon: str | None) ->
     )
 
 
-def _plain(text: str) -> str:
+def plain(text: str) -> str:
     """Sin acentos, en minúsculas y con los signos y espacios corrientes."""
     text = unicodedata.normalize("NFKD", text).translate({0x2212: "-", 0x2013: "-", 0x066A: "%"})
     return "".join(c for c in text if not unicodedata.combining(c)).lower()

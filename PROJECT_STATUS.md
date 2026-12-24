@@ -4,6 +4,18 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-24 · Lo programado, con el precio real y avisando en la web (sin desplegar)
+
+Tres decisiones del dueño ([ADR-034](docs/adr/ADR-034-programados-con-precio-real.md)). Sin migración ni variables nuevas.
+
+- **Precio**: a su hora, una programación de Amazon sale con el precio, el descuento, el ahorro, la tarjeta y los textos de ese momento, también con la web
+  pendiente. Si ya no cumple las reglas no sale, y si Amazon no responde se reintenta 30 minutos y queda en error. Cierra la TD-104.
+- **Textos del dueño**: las cifras claras se ponen al día y las frases que podrían ser falsas se quitan, con una nota en el panel.
+- **Otras tiendas**: siguen saliendo con el precio escrito, porque no hay dónde consultarlo. Es la única excepción.
+- **Alertas**: lo programado y lo automático avisan en la web al publicarse. Un aviso por persona y chollo, también en lo publicado a mano; dos procesos
+  a la vez no lo repiten. Cierra el punto (c) de la TD-115.
+- **WhatsApp**: descarta lo que lleva más de 24 h en la cola, sin aviso a Admin, y «Publicar otra vez» también repite allí.
+
 ## 2026-12-24 · Los chollos que vuelven, a la cola automática (sin desplegar)
 
 - **Problema**: la revisión de madrugada mandaba a Admin los chollos que volvían a estar en oferta, y el dueño los reenviaba a mano.

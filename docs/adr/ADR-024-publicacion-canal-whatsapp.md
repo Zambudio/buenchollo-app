@@ -35,7 +35,7 @@ scheduler cada 5 minutos (cada minuto hasta el [ADR-028](ADR-028-presupuesto-tra
   versiones posteriores). La pasarela lo hace
   como WhatsApp Web (`/newsletter/newsletter-image`, `mediatype="image"`) en código propio, sin bifurcar la
   librería. Si la imagen falla dos veces, el chollo sale solo con texto.
-- **Sin duplicados**: el mismo chollo no se encola dos veces en 24 h; un tiempo agotado tras enviar cuenta como
+- **Sin duplicados**: el mismo chollo no se encola dos veces en 24 h, salvo que el dueño lo repita a propósito ([ADR-034](ADR-034-programados-con-precio-real.md)); un tiempo agotado tras enviar cuenta como
   publicado y se avisa (como en Telegram e Instagram).
 - **Solo cuenta lo que WhatsApp confirma**: la pasarela espera el acuse del mensaje; la subida de la imagen tiene un
   tope (75 s) menor que la espera de la API (120 s), para que un fallo de subida no se confunda con «quizá publicado».

@@ -102,3 +102,21 @@ async def test_dos_ejecuciones_a_la_vez_descartan_cada_caducada_una_sola_vez(eng
             await cleanup.execute(delete(WhatsAppPost).where(WhatsAppPost.id == post.id))
             await cleanup.execute(delete(Deal).where(Deal.id == deal.id))
             await cleanup.commit()
+
+
+async def test_se_descarta_lo_de_mas_de_24_horas_salvo_lo_que_se_estaba_enviando(session):
+    repo = WhatsAppRepository(session)
+    now = datetime.now(timezone.utc)
+    limit = now - timedelta(hours=24)
+    old, recent, halfway = (
+        WhatsAppPost(text=uuid.uuid4().hex, created_at=at, sending_at=sending)
+        for at, sending in ((limit - timedelta(minutes=1), None), (limit, None), (limit - timedelta(hours=1), now))
+    )
+    for post in (old, recent, halfway):
+        await repo.add_post(post)
+
+    assert old.id in (discarded := await repo.discard_older(limit, REASON))
+    assert recent.id not in discarded and halfway.id not in discarded
+    await session.refresh(old)
+    assert (old.status, old.last_error) == ("error", REASON)
+    assert await repo.discard_older(limit, REASON) == []
