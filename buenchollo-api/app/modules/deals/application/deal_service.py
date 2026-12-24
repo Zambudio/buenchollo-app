@@ -162,6 +162,7 @@ class DealService:
             if deal.listing_id is None:
                 await self.catalog.link_new_deal(deal)  # ya apunta el precio en el histórico
             else:
+                await self.catalog.restart_unavailability(deal.listing_id)
                 await self.catalog.record_deal_price(deal)
         logger.info("Chollo %s reactivado por un alta del mismo producto", deal.id)
         return await self.repo.reload(deal.id)
@@ -217,6 +218,8 @@ class DealService:
             # sistema: lo decidido a mano no lo publica la revisión diaria.
             # (Editar otros campos del borrador lo mantiene aparcado.)
             deal.parked_reason = None
+            if self.catalog is not None and previous_status == "expired" and deal.listing_id is not None:
+                await self.catalog.restart_unavailability(deal.listing_id)
         if "affiliate_url" in update_data or "external_id" in update_data:
             deal.canonical_url = self._canonical_url_for(deal.affiliate_url, deal.external_id)
         await self.repo.update(deal)

@@ -142,11 +142,21 @@ class CatalogRepository:
             )
             self.session.add(listing)
             await self.session.flush()
+        else:
+            listing.unavailable_since = None
         deal.product_id = listing.product_id
         deal.listing_id = listing.id
         deal.offer_price = deal.current_price
         await self.session.flush()
         await self.record_deal_price(deal)
+
+    async def restart_unavailability(self, listing_id: str) -> None:
+        """El chollo vuelve a ofrecerse: olvida desde cuándo faltaba. Los automáticos
+        antiguos dejan de revisarse con esa fecha puesta y, si se agotasen otra vez,
+        la revisión daría por cumplido el plazo de borrado."""
+        await self.session.execute(
+            update(ProductListing).where(ProductListing.id == listing_id).values(unavailable_since=None)
+        )
 
     async def record_deal_price(self, deal: Deal, now: datetime | None = None) -> None:
         """Apunta en el histórico el precio con el que se publica o edita un

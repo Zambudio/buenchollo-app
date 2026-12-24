@@ -222,6 +222,10 @@ class PriceCheckHandler:
             return None
         availability = availability_of(obs)
         since = None if availability == AVAILABLE else (check.listing.unavailable_since or now)
+        if since is not None and check.deal is not None and check.deal.published_at > since:
+            # Fecha de la vez anterior que se agotó: se ha vuelto a publicar después
+            # y el plazo de borrado empieza de nuevo.
+            since = now
         purge = since is not None and since <= now - timedelta(days=purge_after_days_from(config))
         transition = reason = None
         if check.deal is not None and not purge and check.deal.status == "draft":

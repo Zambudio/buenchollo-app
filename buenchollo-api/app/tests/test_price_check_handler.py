@@ -42,6 +42,11 @@ def _deal(**overrides):
     return SimpleNamespace(**base)
 
 
+def _old_deal(**overrides):
+    """Publicado antes de que empezara a faltar: el plazo de borrado le corre entero."""
+    return _deal(published_at=NOW - timedelta(days=120), **overrides)
+
+
 def _obs(price="100", *, found=True, in_stock=True, reference=None, discount=None):
     return Observation(
         found=found, in_stock=in_stock,
@@ -274,7 +279,7 @@ async def test_listing_sin_deal_principal_solo_actualiza_listing():
 @pytest.mark.parametrize("days, purged", [(29, False), (30, True)])
 async def test_purga_tras_purge_after_days(days, purged):
     listing = _listing(availability="not_found", unavailable_since=NOW - timedelta(days=days))
-    deal = _deal(status="expired", offer_end_reason="not_found")
+    deal = _old_deal(status="expired", offer_end_reason="not_found")
     repo = FakeCatalogRepo(deleted_ids=["deal-1"])
     applied = await _handler(repo=repo).apply(
         [ListingCheck(listing, deal, _obs(None, found=False, in_stock=False))], CONFIG, NOW
@@ -287,7 +292,7 @@ async def test_purga_tras_purge_after_days(days, purged):
 @pytest.mark.asyncio
 async def test_purga_de_tienda_con_otras_tiendas_no_borra_deal():
     listing = _listing(availability="unavailable", unavailable_since=NOW - timedelta(days=40))
-    deal = _deal(status="expired", offer_end_reason="out_of_stock")
+    deal = _old_deal(status="expired", offer_end_reason="out_of_stock")
     repo = FakeCatalogRepo(deleted_ids=[])
     applied = await _handler(repo=repo).apply(
         [ListingCheck(listing, deal, _obs(in_stock=False))], CONFIG, NOW
@@ -306,7 +311,7 @@ async def test_no_purga_si_la_consulta_de_hoy_fallo():
 @pytest.mark.parametrize("value", [0, "x", 1000])
 def test_purge_after_days_invalido_usa_30(value):
     listing = _listing(availability="not_found", unavailable_since=NOW - timedelta(days=30))
-    deal = _deal(status="expired", offer_end_reason="not_found")
+    deal = _old_deal(status="expired", offer_end_reason="not_found")
     check = ListingCheck(listing, deal, _obs(None, found=False, in_stock=False))
     result = _handler().evaluate([check], {"purge_after_days": value}, NOW)
     assert [c.transition for c in result.candidates] == ["purged"]
@@ -398,7 +403,7 @@ async def test_no_apunta_si_el_listing_se_purga():
     repo = FakeCatalogRepo()
     listing = _listing(unavailable_since=NOW - timedelta(days=40))
     await _handler(repo=repo).apply(
-        [ListingCheck(listing, _deal(), _obs(None, found=False, in_stock=False))], CONFIG, NOW
+        [ListingCheck(listing, _old_deal(), _obs(None, found=False, in_stock=False))], CONFIG, NOW
     )
     assert repo.purged == ["listing-1"] and repo.recorded == []
 
