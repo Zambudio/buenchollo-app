@@ -218,9 +218,28 @@ El porcentaje va siempre solo, igual que en lo manual («-43%»): no lleva «sob
      enviará. Las automáticas pendientes se cancelan: `status = 'cancelado_stock'`. Después,
      borrar desde el panel los chollos nuevos que crearon, que se quedan como «programado».
    - Instagram puede tardar más de 15 min si no contesta. Vale la misma regla.
-   Para volver a un código anterior a la ADR-033, además, con el automático apagado y el código nuevo todavía puesto: `alembic downgrade 20261223180000`. Quita
-   de la cola los que vuelven, que ese código no sabe publicar. Sin esto, la API anterior no arranca, porque no conoce la migración. Solo vale mientras
-   `20261224120000` sea la última (`alembic heads`).
+
+   **Para volver a un código anterior a la ADR-033 (`bf5906a` o antes) hay que deshacer antes su migración**, con el código nuevo todavía en el share, y solo
+   si `20261224120000` sigue siendo la última (`alembic heads`). Volver solo el share **no es una salida de urgencia**: en cuanto la API se reinicia, deja de
+   arrancar (`Can't locate revision`). La salida rápida es «Apagado», que no toca ni el código ni la base. En el NAS:
+   ```bash
+   D="sudo -n /volume1/@appstore/ContainerManager/usr/bin/docker"
+   $D stop buenchollo-scheduler
+   ```
+   - **A. La API funciona**:
+     ```bash
+     $D exec buenchollo-api alembic downgrade 20261223180000
+     ```
+   - **B. La API no arranca**: pararla primero. Con `restart: always` se reinicia sola y volvería a aplicar la migración. El `docker-compose` va con su ruta
+     completa y desde la carpeta del compose:
+     ```bash
+     $D stop buenchollo-api
+     cd <RUTA_SHARE>/BuenCholloTech/buenchollo-api
+     sudo -n /volume1/@appstore/ContainerManager/usr/bin/docker-compose -p buenchollo-api run --rm --no-deps buenchollo-api alembic downgrade 20261223180000
+     ```
+
+   El `downgrade` quita de la cola los que vuelven, que el código anterior no sabe publicar. Después, sin reiniciar nada antes: volver el share al commit
+   anterior desde el PC, arrancar la API (`$D restart buenchollo-api` en A, `$D start buenchollo-api` en B), comprobar `/health/ready` y arrancar el scheduler.
 3. Lo normal es **dejarlo apagado y no quitar el código**: en «Apagado» ni busca, ni programa, ni publica.
 
    No se puede quitar la carpeta `deal_autopilot` tal cual, porque otras partes la usan: `store_search` (reglas de títulos, accesorios y enlaces, y el
