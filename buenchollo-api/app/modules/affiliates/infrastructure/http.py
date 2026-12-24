@@ -12,7 +12,6 @@
 from __future__ import annotations
 
 import logging
-import re
 import threading
 import time
 from collections import deque
@@ -23,6 +22,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 
 from app.core.exceptions import ServiceUnavailableError, TooManyRequestsError, ValidationError
+from app.core.redaction import MASK, redact as redact_secrets
 
 logger = logging.getLogger(__name__)
 
@@ -47,23 +47,13 @@ class NetworkHostNotAllowed(ValidationError):
     """Destino fuera de la allowlist de la integración."""
 
 
-_SECRET_PATTERNS = (
-    re.compile(r"(apikey/)[^/?#\s]+", re.I),
-    re.compile(r"(accessToken=|token=|api_key=|apikey=)[^&#\s]+", re.I),
-    re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]+", re.I),
-    re.compile(r"(/publisher/\d+/)[^/\s]+(/)", re.I),
-)
-
-
 def redact(text: str, secrets: Iterable[str] = ()) -> str:
-    """Quita claves y tokens de URLs/mensajes antes de loguear o devolver."""
+    """Mensaje corto sin claves ni tokens, para el registro, la BD o el panel."""
     out = str(text or "")
     for secret in secrets:
         if secret and len(secret) >= 6:
-            out = out.replace(secret, "***")
-    for pattern in _SECRET_PATTERNS:
-        out = pattern.sub(lambda m: m.group(1) + "***" + (m.group(2) if m.lastindex and m.lastindex >= 2 else ""), out)
-    return out[:300]
+            out = out.replace(secret, MASK)
+    return redact_secrets(out)[:300]
 
 
 class MinuteRateLimiter:

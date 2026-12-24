@@ -1,6 +1,6 @@
 """Usuarios de prueba para el entorno local (y para las pruebas automáticas).
 
-Crea cuentas REALES en Supabase Auth con alias `pjzambudio+local-<n>@gmail.com`
+Crea cuentas REALES en Supabase Auth con alias `admin+local-<n>@example.com`
 (configurable con `sync_email_patterns` / `test_email_template` en
 config.json), ya confirmadas, con contraseña aleatoria. auth_sync.py las
 refleja en la base local en ~3 s. Las credenciales y tokens se guardan en
@@ -76,7 +76,7 @@ async def _wait_local(user_ids: list[str], timeout: float = 30) -> None:
 
 
 async def create(count: int) -> None:
-    template = load_config().get("test_email_template", "pjzambudio+local-{n}@gmail.com")
+    template = load_config().get("test_email_template", "admin+local-{n}@example.com")
     users = _load()
     async with httpx.AsyncClient(timeout=20) as client:
         n = len(users) + 1

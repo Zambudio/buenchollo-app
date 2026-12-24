@@ -23,11 +23,7 @@ Actúas con criterio conservador y operativo:
 * **Flujo de ramas**: `develop` = integración (genera *preview* en Cloudflare) · `main` = **producción** (deploy automático). **Nunca** commits directos a `main`.
 * **Frontend**: TanStack Start SSR desplegado como **Cloudflare Worker** (config en `buenchollo-web/wrangler.jsonc`); deploy automático al hacer push a `main` vía **Workers Builds**.
 * **Backend**: FastAPI en **NAS Synology** vía Docker (`buenchollo-api/Dockerfile`, `buenchollo-api/docker-compose.yml`), expuesto en `api.buenchollotech.com` por **Cloudflare Tunnel** (sin abrir puertos, sin DDNS). `APP_ENV=production`, CORS cerrado al dominio.
-* **CI** (`.github/workflows/ci.yml`), 4 jobs:
-  * `backend`: `pytest -q -m "not integration"` (working-dir `buenchollo-api`) — los tests `integration` (PostgreSQL real) quedan fuera del CI.
-  * `frontend`: `npm run typecheck` + `npm run lint` + `npm run test:coverage`.
-  * `e2e`: `npx playwright install` + `npm run test:e2e`.
-  * `security-audit`: `pip-audit -r requirements.txt --strict` + `npm audit --omit=dev --audit-level=critical`.
+* **CI**: los jobs son los de `.github/workflows/ci.yml` (backend unitario, integración con PostgreSQL, imágenes, web, E2E y auditoría de seguridad) y `telegram-mensajero.yml`. Corre en las PR a `develop` y a `main`.
 * **Hardening Cloudflare**: TLS Full (strict) + HSTS, redirect `www`→raíz, WAF + rate limiting + Bot Fight Mode. Bitácora y guía viva en `docs/guides/Cloudflare.md`. Migraciones en `docs/guides/MIGRATIONS.md`. Despliegue documentado en `docs/project/08-deployment.md`.
 * **Reglas operativas clave**:
   * **Deps/framework solo en `develop` con CI en verde** antes de tocar `main` (un bump a `main` sin verificar puede romper el build de producción).

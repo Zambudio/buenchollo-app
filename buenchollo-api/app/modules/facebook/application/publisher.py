@@ -4,9 +4,10 @@
 Si hay algo pendiente, pide el token de la página con el del usuario del
 sistema (`FACEBOOK_ACCESS_TOKEN`) y sube cada foto con su texto. Los fallos se
 reintentan en los siguientes pasos (hasta 5 intentos y 24 h); después queda en
-error y se avisa al administrador.
+error y se avisa al administrador. Lo de un chollo que ya no está en oferta no se
+publica: se descarta y se avisa.
 
-Si Facebook no responde al publicar, el post pudo salir: se da por publicado y
+Si la conexión se corta al publicar, el post pudo salir: se da por publicado y
 se avisa para revisarlo, en vez de arriesgar un duplicado. Un token inválido o
 sin permisos para la cola y avisa (como mucho cada 12 h).
 """
@@ -22,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from app.core import events
 from app.core.config import Settings
 from app.core.jobs import job_session
-from app.core.network_posts import UNCONFIRMED, being_sent
+from app.core.network_posts import EXPIRED, UNCONFIRMED, being_sent
 from app.modules.facebook.domain.models import POST_ERROR, POST_PUBLISHED, FacebookPost
 from app.modules.facebook.infrastructure.graph_client import FacebookApiError, FacebookGraphClient
 from app.modules.facebook.infrastructure.repository import FacebookRepository
@@ -115,6 +116,10 @@ class FacebookPublisher:
             post.last_error = post.last_error or "Caducada sin publicarse"
             await self._fail(post)
             return 0
+        if await self.repo.deal_expired(post.deal_id, now):
+            post.last_error = EXPIRED
+            await self._fail(post)
+            return 0
         # Confirmado antes de publicar: ni un reinicio ni un fallo de BD la repiten.
         post.sending_at = now
         await self.session.commit()
@@ -125,7 +130,7 @@ class FacebookPublisher:
         except FacebookApiError as exc:
             if exc.unknown:
                 self._published(post, None, now)
-                post.last_error = "Facebook no confirmó la publicación (tiempo agotado); se da por publicada"
+                post.last_error = "Facebook no confirmó la publicación; se da por publicada"
                 await self._notify(f"⚠️ Facebook no confirmó una publicación; revisa la página. {post.message[:80]}")
                 return 1
             post.sending_at = None

@@ -15,14 +15,16 @@ buenchollo-app/
 ├── 🐍 buenchollo-api/         Backend FastAPI · Python
 ├── ⚛️ buenchollo-web/         Frontend React · TypeScript · Vite
 │
+├── 💬 whatsapp-gateway/       Pasarela del Canal de WhatsApp (Node, contenedor propio)
 ├── ✉️ telegram-mensajero/     Mensajero de Telegram con la cuenta del dueño: autorización, prueba y servicio del NAS (Telethon)
+├── 🖥️ local-env/              Entorno local de pruebas (`bct-local.cmd`)
 ├── 📚 docs/                   Documentación
 │   ├── project/               ← Operativa del repo (este árbol)
-│   ├── adr/                   ← Decisiones arquitectónicas (ADR-001 a 019)
-│   └── guides/                ← Runbooks operativos (NAS, Cloudflare, local, afiliación)
+│   ├── adr/                   ← Decisiones arquitectónicas (índice en 00-index.md)
+│   └── guides/                ← Runbooks operativos (NAS, Cloudflare, local, redes, afiliación)
 │
 ├── ⚙️ .github/
-│   ├── workflows/ci.yml       ← CI (backend + frontend + e2e + security-audit)
+│   ├── workflows/             ← ci.yml, telegram-mensajero.yml y uptime.yml
 │   └── dependabot.yml         ← Updates semanales agrupados
 │
 ├── 🪝 .husky/                 Quality gates locales (pre-commit, pre-push)
@@ -43,7 +45,10 @@ buenchollo-app/
 > Una carpeta por módulo de dominio con **4 capas dentro**.
 
 ```
-app/
+buenchollo-api/app/
+├── main.py                        API
+├── scheduler.py · run_scheduler.py Jobs y contenedor del scheduler
+├── 🎨 assets/                     Imágenes y fuentes de la tarjeta de oferta
 ├── 🧠 core/                       Infraestructura compartida
 │   ├── config.py                  Settings (pydantic-settings)
 │   ├── database.py                Engine SQLAlchemy async + get_db
@@ -52,14 +57,18 @@ app/
 │   ├── request_id.py              ContextVar + middleware
 │   ├── rate_limit.py              SlowAPI por CF-Connecting-IP + límite por usuario
 │   ├── ssrf.py                    Comprobación de IP destino (SSRF)
-│   ├── body_limit.py              Límite de cuerpo ASGI por ruta
+│   ├── body_limit.py              Límite de cuerpo ASGI: 1 MB y excepciones por ruta
+│   ├── redaction.py               Quita secretos del registro y de Sentry
 │   ├── security_headers.py        CSP, X-Frame, HSTS en prod
 │   ├── sentry.py                  LoggingIntegration + before_send
-│   ├── audit.py                   Audit log para acciones admin
+│   ├── audit/                     Audit log para acciones admin
 │   ├── events.py                  Bus de eventos en proceso (ADR-023)
 │   ├── bootstrap.py               Registra los suscriptores del bus (API y scheduler)
 │   ├── jobs.py                    Sesión de BD de los jobs de fondo
 │   ├── health.py                  /health y /health/ready
+│   ├── network_posts.py · channels.py  Piezas comunes de las colas de redes
+│   ├── discount.py · text.py · cache_headers.py · personal_data.py
+│   │                              Descuento, texto, caché HTTP y datos personales
 │   └── logging.py                 JSON con request_id
 │
 ├── 🧱 modules/                    1 carpeta por dominio
@@ -69,19 +78,18 @@ app/
 │       ├── 🔌 infrastructure/     Repositorios + clientes externos
 │       └── 🌐 api/                Router FastAPI + schemas Pydantic
 │
+└── 🧪 tests/                      Unitarios + integración (marker)
+
+buenchollo-api/
 ├── 🛠️ alembic/                    Migraciones versionadas
 ├── 📜 supabase/migrations/        Histórico SQL pre-Alembic
-└── 🧪 tests/                      Unitarios + integración (marker)
+└── 🧰 scripts/                    Copia de la BD, blog, afiliación, estrés…
 ```
 
 ### 🧱 Módulos de dominio
 
-```
-affiliates · ai · alerts · analytics · blog · blog_comments · categories ·
-comments · deals · emails · facebook · instagram · notifications · products ·
-scheduled_deals · scheduled_tasks · stores · submissions · telegram · users ·
-whatsapp
-```
+La lista, con lo que hace cada uno, está en
+[`CLAUDE.md`](../../CLAUDE.md#arquitectura-del-backend-buenchollo-api).
 
 ### 🔄 Flujo de dependencias
 
@@ -122,7 +130,7 @@ whatsapp
 src/
 ├── 📁 routes/                     TanStack Router file-based
 │   ├── __root.tsx                 Providers (QueryClient, Auth, Toaster)
-│   ├── index.tsx                  🏠 Home (feed infinito + populares)
+│   ├── index.tsx                  🏠 Home (portada y feed)
 │   ├── chollo.$slug.tsx           📄 Detalle
 │   ├── explorar.tsx               🔍 Búsqueda
 │   ├── alertas.tsx                🔔 Lista
@@ -135,6 +143,11 @@ src/
 │   ├── admin.categorias.tsx       🏷️ CRUD categorías
 │   ├── admin.tiendas.tsx          🏪 CRUD tiendas
 │   ├── admin.propuestas.tsx       🙋 Cola de moderación de propuestas
+│   ├── admin.automatico.tsx       🎯 Publicación automática
+│   ├── admin.afiliacion.tsx       🔗 Awin y Tradedoubler
+│   ├── admin.usuarios.tsx         👤 Usuarios
+│   ├── categorias.tsx · categoria.$slug.tsx  🏷️ Pasillos y categoría
+│   ├── favoritos.tsx · notificaciones.tsx · perfil.tsx
 │   ├── publicar.tsx               ➕ Proponer un chollo (2 pasos)
 │   ├── mis-chollos.tsx            📋 Propuestas del usuario y su estado
 │   ├── blog.tsx / blog_.$slug.tsx 📰 Blog público
@@ -146,8 +159,11 @@ src/
 │   ├── deals/components/          DealCard · Comments · ShareBox
 │   ├── home/                      HomeHero (hero de portada) · HomeSidebar · SiteFaq
 │   ├── campaigns/                 CampaignHero (rótulo de neón de campaña)
-│   ├── catalog/                   TopProducts · votos de producto
-│   ├── admin/hooks/               useAdminStats
+│   ├── categories/                Pasillos, cabecera y editor de categorías
+│   ├── store-search/              «Buscar en otras tiendas»
+│   ├── comments/                  Hilo de comentarios común (chollos y blog)
+│   ├── auth/                      Piezas de acceso y perfil
+│   ├── admin/                     Componentes y hooks del panel
 │   ├── analytics/                 Tracking público + dashboard admin
 │   ├── blog/                      Editor Tiptap + render público
 │   ├── alerts/components/         RecommendedAlertsBlock
@@ -210,7 +226,7 @@ Las **categorías llevan icono dinámico desde la BD** usando
 1. Tabla `categories` guarda un string `icon` (p.ej. "laptop")
         │
         ▼
-2. routes/index.tsx mapea string → componente:
+2. components/layout/CategoriesDrawer.tsx mapea string → componente:
         │
         ▼
    const ICONS: Record<string, LucideIcon> = {
@@ -224,8 +240,7 @@ Las **categorías llevan icono dinámico desde la BD** usando
 3. Render:
         │
         ▼
-   const Icon = ICONS[cat.icon] ?? Sparkles;  // fallback
-   return <Icon className="size-6 text-cyan-glow" />;
+   const Icon = (c.icon ? ICONS[c.icon] : null) ?? Sparkles;  // fallback
 ```
 
 ### 💡 Por qué SVG (Lucide)
@@ -239,7 +254,7 @@ Las **categorías llevan icono dinámico desde la BD** usando
 
 ```
 1. Elegir nombre en lucide.dev
-2. Importar componente en index.tsx
+2. Importar el componente en CategoriesDrawer.tsx
 3. Añadir entrada en ICONS
 4. Actualizar BD con la clave
 ```

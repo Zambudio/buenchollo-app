@@ -49,6 +49,7 @@ SAVE_FAILED = "Salió en Telegram, pero falló al guardarla: puede faltar en otr
 UNCONFIRMED = "No consta que saliera en Telegram. Míralo en el canal antes de repetirlo"
 CHECKING = "Comprobando si salió en Telegram. No lo repitas todavía"
 ALREADY_PUBLISHED = "El chollo acababa de salir en el canal principal"
+EXPIRED = "El chollo caducó antes de publicarse"
 UNCLOSABLE = "A mitad de envío y no se puede cerrar: revisar a mano"
 # Cuánto se espera a que Amazon vuelva a responder antes de dar error.
 AMAZON_RETRY_WINDOW = timedelta(minutes=30)
@@ -217,11 +218,13 @@ class ScheduledPublicationWorker:
         scheduled.status = (
             ScheduledDealStatus.PUBLISHED if sent or _is_auto(scheduled) else ScheduledDealStatus.ERROR
         )
-        scheduled.cancellation_reason = SAVE_FAILED if known else None if sent else UNCONFIRMED
+        # Una en duda ya se anunció a las demás redes al enviarla (`_finish`); el resto, no.
+        unannounced = sent and scheduled.cancellation_reason != CHECKING
+        scheduled.cancellation_reason = SAVE_FAILED if unannounced else None if sent else UNCONFIRMED
         await self.repo.update(scheduled)
         await self.session.commit()
         _outcomes.pop(scheduled_id, None)
-        if known and not _is_auto(scheduled):
+        if unannounced and not _is_auto(scheduled):
             self._notify_admin(f"⚠️ {scheduled.title}: {SAVE_FAILED}. No la repitas.")
 
     async def _close_unsent(self, scheduled: ScheduledDeal, reason: Exception, now: datetime) -> None:
@@ -429,6 +432,8 @@ class ScheduledPublicationWorker:
         await self._mark_published(claimed, self.main_channel_id, price, product, now)
 
     async def _process_one(self, scheduled: ScheduledDeal, now: datetime) -> None:
+        if await self._reject_expired(scheduled, now):
+            return
         # Una ficha web incompleta sigue siendo una programación válida de Telegram.
         # Sin ASIN/precio verificables se conserva el texto aprobado por el admin.
         if not scheduled.asin or scheduled.offer_price <= 0:
@@ -524,6 +529,20 @@ class ScheduledPublicationWorker:
             detail = f": {last_err}" if last_err else ""
             raise RuntimeError(f"Telegram rechazo la publicacion{detail}")
         await self._mark_published(scheduled, destination_channel_id, current_price, product, now)
+
+    async def _reject_expired(self, scheduled: ScheduledDeal, now: datetime) -> bool:
+        """Al programarla era anterior a la caducidad, pero ha salido con retraso o la han
+        cambiado. Como con el descuento, la ficha vuelve a borrador normal."""
+        expires_at = getattr(scheduled.deal, "expires_at", None)
+        if expires_at is None or expires_at > now:
+            return False
+        logger.info("Programación %s cancelada: su chollo ya ha caducado", scheduled.id)
+        scheduled.status = ScheduledDealStatus.CANCELLED_STOCK
+        scheduled.cancellation_reason = EXPIRED
+        self._park_deal(scheduled, None)
+        await self.repo.update(scheduled)
+        self._notify_admin(f"⚠️ Oferta cancelada automáticamente: {scheduled.title}. {EXPIRED}.")
+        return True
 
     async def _reject_low_discount(self, scheduled: ScheduledDeal, price: Decimal) -> bool:
         """Con el precio de ahora no llega al mínimo: se cancela sin salir en ningún sitio.

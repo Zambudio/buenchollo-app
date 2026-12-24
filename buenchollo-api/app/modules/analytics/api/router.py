@@ -24,7 +24,6 @@ def get_analytics_service(
     return AnalyticsService(
         AnalyticsRepository(db),
         hash_secret=settings.effective_analytics_hash_secret,
-        retention_months=settings.analytics_retention_months,
     )
 
 

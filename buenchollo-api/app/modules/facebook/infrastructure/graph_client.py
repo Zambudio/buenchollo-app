@@ -15,6 +15,8 @@ from dataclasses import dataclass
 
 import requests
 
+from app.core.network_posts import never_connected
+
 GRAPH_HOST = "https://graph.facebook.com"
 _TIMEOUT = (10, 60)
 # 190: token caducado/revocado. 10/200/210: sin permiso sobre la página.
@@ -27,7 +29,7 @@ class FacebookApiError(Exception):
         self.code = code
         # Reintentable más tarde (caída, límite, error temporal de Meta).
         self.transient = transient
-        # No se sabe si Facebook lo publicó (tiempo agotado tras enviar): no repetir.
+        # No se sabe si Facebook lo publicó (se cortó tras enviar): no repetir.
         self.unknown = unknown
 
     @property
@@ -63,28 +65,28 @@ class FacebookGraphClient:
             page_token,
             data={"message": message, "published": "true"},
             files={"source": ("chollo.jpg", image, "image/jpeg")},
-            unknown_on_timeout=True,
+            publishing=True,
         )
         return str(data.get("post_id") or data.get("id") or "")
 
     # ── Internos ───────────────────────────────────────────────────────────
 
-    def _request(self, method, url, token, *, params=None, data=None, files=None, unknown_on_timeout=False) -> dict:
+    def _request(self, method, url, token, *, params=None, data=None, files=None, publishing=False) -> dict:
         try:
             resp = self._http.request(
                 method, url, params=params, data=data, files=files, timeout=_TIMEOUT,
                 headers={"Authorization": f"Bearer {token}"},
             )
-        except (requests.ReadTimeout, requests.exceptions.ChunkedEncodingError) as exc:
-            raise FacebookApiError(
-                f"Facebook no respondió ({type(exc).__name__})", transient=not unknown_on_timeout, unknown=unknown_on_timeout
-            ) from None
         except requests.RequestException as exc:
-            raise FacebookApiError(f"Sin conexión con Facebook ({type(exc).__name__})", transient=True) from None
-        return self._json(resp)
+            # Al publicar, si llegó a conectar pudo recibir la foto antes de cortarse: no repetir.
+            unknown = publishing and not never_connected(exc)
+            raise FacebookApiError(
+                f"Sin respuesta de Facebook ({type(exc).__name__})", transient=not unknown, unknown=unknown
+            ) from None
+        return self._json(resp, publishing)
 
     @staticmethod
-    def _json(resp) -> dict:
+    def _json(resp, publishing: bool = False) -> dict:
         try:
             data = resp.json()
         except ValueError:
@@ -92,6 +94,9 @@ class FacebookGraphClient:
         if resp.status_code < 400 and isinstance(data, dict) and "error" not in data:
             return data
         error = data.get("error") if isinstance(data, dict) else None
+        if publishing and resp.status_code >= 500 and not isinstance(error, dict):
+            # Lo contesta un intermediario, no la Graph API: pudo publicarse.
+            raise FacebookApiError(f"HTTP {resp.status_code}", unknown=True)
         error = error if isinstance(error, dict) else {}
         message = str(error.get("message") or f"HTTP {resp.status_code}")[:300]
         code = error.get("code")

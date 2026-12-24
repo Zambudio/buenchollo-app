@@ -14,7 +14,8 @@ bajada de precio ni el resumen semanal (no pasan por la cola).
 
 1. Al publicar un chollo en Telegram (panel o programada), Telegram emite `DealPostPublished` por el bus de eventos
    (`app/core/events.py`). El suscriptor de Instagram (`application/subscriber.py`, conectado en
-   `app/core/bootstrap.py`) comprueba el canal (`INSTAGRAM_CHANNELS`) y deja el post en `instagram_posts` (texto
+   `app/core/bootstrap.py`) comprueba el canal (`INSTAGRAM_CHANNELS`) y que ese chollo no se haya encolado en las últimas 24 h (salvo que se
+   [repita a propósito](#repetir-un-chollo)), y deja el post en `instagram_posts` (texto
    adaptado y JPEG). Nunca bloquea ni hace fallar la publicación de Telegram.
 2. El job `publish_instagram_queue` del contenedor scheduler (cada 5 min) lo publica con la API oficial:
    crea el contenedor con la URL pública de la imagen
@@ -23,8 +24,19 @@ bajada de precio ni el resumen semanal (no pasan por la cola).
 3. Errores: se reintenta hasta 5 veces o 24 h; después queda en `error` (se borra su JPEG) y se avisa al
    administrador con un evento `AdminAlert` (hoy llega al canal Admin de Telegram). Si
    Instagram no confirma la publicación (tiempo agotado), se da por publicada y se avisa para revisar el feed (no se
-   arriesga un duplicado).
+   arriesga un duplicado). Lo de un chollo que ya ha caducado se descarta y se avisa.
 4. La imagen solo se sirve mientras el post está pendiente y como mucho 48 h (id aleatorio, `no-store`, `noindex`).
+
+### Repetir un chollo
+
+Vale también para Facebook. El mismo chollo no se encola dos veces en 24 h, para que no salga repetido al pasarlo del Admin al principal, con una programada o una
+automática, ni tras un corte. Vuelve a salir cuando el dueño lo repite a propósito desde el panel:
+
+- con el botón **Publicar otra vez**, que aparece si acaba de salir en el canal principal;
+- o publicándolo de nuevo en el **mismo canal** cuando han pasado más de 10 minutos. Antes de ese plazo puede ser un corte o un doble clic, y no cuenta. Tampoco si
+  el envío anterior quedó sin confirmar.
+
+El Canal de WhatsApp no cambia: allí nunca se repite el mismo chollo en 24 h.
 
 ### Texto
 
@@ -71,14 +83,15 @@ INSTAGRAM_USER_ID=17841480234900028
 INSTAGRAM_ACCESS_TOKEN=<token>
 ```
 
-y reiniciar: `docker restart buenchollo-api buenchollo-scheduler`. Comprobar con `GET /v1/instagram/status` (admin):
-`connected: true` y el usuario de la cuenta a los 2 min.
+y recrear los contenedores (un `docker restart` **no** recarga el `.env`):
+`docker-compose -p buenchollo-api up -d --force-recreate buenchollo-api buenchollo-scheduler`. Comprobar con `GET /v1/instagram/status` (admin):
+`connected: true` y el usuario de la cuenta a los 5 min.
 
 ### Token
 
 El del `.env` solo **siembra** la tabla `instagram_account`; si se cambia en el `.env`, se detecta (hash) y se usa
-el nuevo. Si deja de valer (revocado, permisos retirados), la cola se para y llega un aviso al canal Admin (como
-mucho cada 12 h): regenerarlo como arriba.
+el nuevo. Si deja de valer (revocado, permisos retirados), la cola se para sin gastar intentos y llega un aviso al canal Admin (como
+mucho cada 12 h): regenerarlo como arriba. Lo pendiente espera al token nuevo, como mucho 24 h.
 
 Las tablas `instagram_posts` e `instagram_account` tienen RLS activado sin políticas: el token nunca es legible por
 PostgREST.

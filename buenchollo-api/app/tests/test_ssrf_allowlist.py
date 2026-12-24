@@ -87,7 +87,7 @@ def test_extract_no_hace_fetch_a_ip_privada():
 
 # ── rangos no globales (CGNAT/Tailscale, multicast, IETF) ────────────────────
 
-@pytest.mark.parametrize("ip", ["100.64.0.1", "100.100.100.100", "224.0.0.1", "192.0.0.8", "::ffff:127.0.0.1", "::ffff:100.64.0.1"])
+@pytest.mark.parametrize("ip", ["100.64.0.1", "100.100.100.100", "224.0.0.1", "192.0.0.8", "::ffff:127.0.0.1", "::ffff:100.64.0.1", "64:ff9b::c0a8:a", "64:ff9b:1::c0a8:a", "2002:c0a8:a::1", "::192.168.0.10"])
 def test_ips_no_globales_bloqueadas(ip):
     host = f"[{ip}]" if ":" in ip else ip
     assert _resolves_to_private_ip(f"http://{host}/x") is True

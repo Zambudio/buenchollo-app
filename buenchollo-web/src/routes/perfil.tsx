@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Layout } from "@/components/layout/Layout";
 import { PasswordInput } from "@/components/ui/PasswordInput";
 import { useAuth } from "@/hooks/useAuth";
@@ -42,9 +42,11 @@ function ProfilePage() {
   const [name, setName] = useState("");
   const [bio, setBio] = useState("");
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [profileStatus, setProfileStatus] = useState<"loading" | "ready" | "error">("loading");
   const [saving, setSaving] = useState(false);
   const [avatarUploading, setAvatarUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const filledForUserId = useRef<string | null>(null);
 
   const [email, setEmail] = useState("");
   const [emailSaving, setEmailSaving] = useState(false);
@@ -63,26 +65,44 @@ function ProfilePage() {
     setEmail(user?.email ?? "");
   }, [user?.email]);
 
+  // Guardar envía el perfil entero: hasta que se carga no se puede editar ni
+  // guardar, o una biografía vacía pisaría la buena.
+  const profileReady = profileStatus === "ready";
+
+  const loadProfile = useCallback(
+    (userId: string) => {
+      setProfileStatus("loading");
+      authApi
+        .getMyProfile()
+        .then((profile) => {
+          if (filledForUserId.current !== userId) return;
+          setName(profile.display_name?.trim() || googleName);
+          setBio(profile.bio ?? "");
+          setAvatarUrl(profile.avatar_url || googleAvatar);
+          setProfileStatus("ready");
+        })
+        .catch(() => {
+          if (filledForUserId.current === userId) setProfileStatus("error");
+        });
+    },
+    [googleAvatar, googleName],
+  );
+
   useEffect(() => {
     // Esperamos a que authLoading sea false: `user` se setea antes de que
     // `me` termine de cargar en useAuth, así que reaccionar solo a `user`
     // seguía pintando el avatar de Google en ese hueco intermedio.
     if (authLoading || !user) return;
+    // Una sola vez por usuario: cada evento de sesión (p. ej. al volver a la
+    // pestaña) puede renovar `me` y `user`, y pisaría lo que se esté editando.
+    if (filledForUserId.current === user.id) return;
+    filledForUserId.current = user.id;
 
+    setBio("");
     setName(me?.display_name?.trim() || googleName);
     setAvatarUrl(me?.avatar_url || googleAvatar);
-
-    authApi
-      .getMyProfile()
-      .then((profile) => {
-        setName(profile.display_name?.trim() || googleName);
-        setBio(profile.bio ?? "");
-        setAvatarUrl(profile.avatar_url || googleAvatar);
-      })
-      .catch(() => {
-        // bio queda vacío si falla; name/avatarUrl ya están bien seteados por `me`.
-      });
-  }, [authLoading, googleAvatar, googleName, me, user]);
+    loadProfile(user.id);
+  }, [authLoading, googleAvatar, googleName, loadProfile, me, user]);
 
   const persistProfile = async (
     nextAvatarUrl = avatarUrl,
@@ -147,6 +167,7 @@ function ProfilePage() {
     setAvatarUrl(null);
     try {
       await persistProfile(null, "Avatar quitado", false);
+      setAvatarUrl(googleAvatar);
       if (previousAvatarUrl) void removeStoredAvatar(previousAvatarUrl);
     } catch (e: unknown) {
       setAvatarUrl(previousAvatarUrl);
@@ -214,6 +235,22 @@ function ProfilePage() {
           <h1 className="text-3xl font-bold tracking-tight">Perfil</h1>
         </div>
 
+        {profileStatus === "error" && user && (
+          <div
+            role="alert"
+            className="mb-6 flex flex-wrap items-center justify-between gap-3 border border-alert-red/40 bg-alert-red/10 px-4 py-3 text-sm"
+          >
+            <span>No se pudo cargar tu perfil. Vuelve a intentarlo para poder editarlo.</span>
+            <button
+              type="button"
+              onClick={() => loadProfile(user.id)}
+              className="rounded-full border border-surface-600 px-4 py-2 font-mono text-xs font-bold transition-colors hover:border-cyan-glow hover:text-cyan-glow"
+            >
+              Reintentar
+            </button>
+          </div>
+        )}
+
         <section className="divide-y divide-surface-700 border-y border-surface-700">
           <div className="grid gap-6 py-8 md:grid-cols-[220px_1fr]">
             <div>
@@ -247,7 +284,7 @@ function ProfilePage() {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  disabled={avatarUploading || saving}
+                  disabled={!profileReady || avatarUploading || saving}
                   className="inline-flex items-center justify-center gap-2 rounded-full border border-surface-600 px-5 py-2.5 font-mono text-xs font-bold transition-colors hover:border-cyan-glow hover:text-cyan-glow disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <Camera className="size-4" />
@@ -256,7 +293,7 @@ function ProfilePage() {
                 <button
                   type="button"
                   onClick={() => void removeAvatar()}
-                  disabled={!avatarUrl || avatarUploading || saving}
+                  disabled={!profileReady || !avatarUrl || avatarUploading || saving}
                   className="inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 font-mono text-xs font-bold text-alert-red transition-colors hover:bg-alert-red/10 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Trash2 className="size-4" />
@@ -276,12 +313,13 @@ function ProfilePage() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 maxLength={50}
-                className="w-full border border-surface-600 bg-surface-900 px-4 py-3 font-mono text-sm text-cyan-glow outline-none transition-colors focus:border-cyan-glow"
+                disabled={!profileReady}
+                className="disabled:opacity-60 w-full border border-surface-600 bg-surface-900 px-4 py-3 font-mono text-sm text-cyan-glow outline-none transition-colors focus:border-cyan-glow"
               />
               <button
                 type="button"
                 onClick={save}
-                disabled={saving}
+                disabled={!profileReady || saving}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-surface-600 px-5 py-3 font-mono text-xs font-bold transition-colors hover:border-cyan-glow hover:text-cyan-glow disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Save className="size-4" />
@@ -300,14 +338,15 @@ function ProfilePage() {
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
                 maxLength={300}
+                disabled={!profileReady}
                 rows={4}
                 placeholder="Cuéntale algo a la comunidad..."
-                className="w-full resize-y border border-surface-600 bg-surface-900 px-4 py-3 text-sm outline-none transition-colors focus:border-cyan-glow"
+                className="disabled:opacity-60 w-full resize-y border border-surface-600 bg-surface-900 px-4 py-3 text-sm outline-none transition-colors focus:border-cyan-glow"
               />
               <button
                 type="button"
                 onClick={save}
-                disabled={saving}
+                disabled={!profileReady || saving}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-full border border-surface-600 px-5 py-3 font-mono text-xs font-bold transition-colors hover:border-cyan-glow hover:text-cyan-glow disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <Save className="size-4" />

@@ -48,7 +48,7 @@ Debes asumir que BuenCholloTech ya tiene:
   * Telegram Bot API.
   * Sentry.
   * Supabase.
-* Scheduler existente en `app/main.py` usando `DealCleanerService` (APScheduler `BackgroundScheduler`: `mark_expired_deals` y `activate_scheduled_deals` cada 5 min; `clean_expired_deals` en cron diario).
+* Scheduler existente en `app/scheduler.py` (APScheduler `BackgroundScheduler`), donde se montan todos los trabajos; en producción corre en `python -m app.run_scheduler`. Ningún trabajo borra chollos por fecha.
 
 # Arquitectura vigente que debes respetar
 

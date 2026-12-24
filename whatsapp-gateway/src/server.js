@@ -31,6 +31,7 @@ import pino from 'pino'
 import QRCode from 'qrcode'
 
 import { isNewsletterJid, sendNewsletterImage, sendNewsletterText } from './newsletter.js'
+import { ackStatuses } from './status.js'
 
 const PORT = Number(process.env.PORT || 3000)
 // Mismo .env que la API (WHATSAPP_*); GATEWAY_TOKEN/PAIRING_PHONE valen para pruebas.
@@ -75,6 +76,7 @@ async function connect() {
     generateHighQualityLinkPreview: false,
   })
   sock.ev.on('creds.update', saveCreds)
+  ackStatuses(sock, (err) => logger.warn({ err: err?.message }, 'No se pudo acusar un estado de WhatsApp'))
 
   if (PAIRING_PHONE && !auth.creds.registered) {
     // Vincular con número de teléfono: el código sale en el log y en /status.

@@ -1,8 +1,8 @@
 # Publicación automática de chollos — diseño y plan
 
-- **Fecha**: 2026-12-22 · **Estado**: aprobado y desarrollado; pendiente de revisión y despliegue
+- **Fecha**: 2026-12-22 · **Estado**: desplegado (#188) y en marcha desde el 2026-12-23
 - **Rama**: `Zambudio/chollos-automaticos`, desde `develop` (`8eec7ff`)
-- **Se instala apagado.** Encenderlo es una acción aparte, desde el panel.
+- **Se instaló apagado.** Se encendió aparte, desde el panel. Cómo funciona hoy: [`PUBLICACION-AUTOMATICA.md`](../../guides/PUBLICACION-AUTOMATICA.md).
 
 En este documento **[V]** es un dato comprobado (código, API o consulta de solo lectura en producción, 2026-12-22), **[C]** un cálculo hecho con datos comprobados y **[S]** una suposición sin demostrar.
 

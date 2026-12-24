@@ -2,7 +2,7 @@
 
 > Guía viva. Decisión de diseño en [ADR-019](../adr/ADR-019-redes-afiliacion-awin-tradedoubler.md).
 > Estado a 2026-11-25: **en producción** desde la PR #78 (merge `c47269c`, migración de la
-> función `20261108120000`; producción va por Alembic `20261124150000`)
+> función `20261108120000`)
 > con las credenciales de ambas redes configuradas en el NAS. **Coolmod (Awin) activo**
 > desde el 2026-11-21: feed 114170 sincronizado (12.995 productos) y contrastado con datos
 > reales. Samsung ES y Carrefour, activos solo en «Buscar en otras tiendas»; el resto, ver la tabla del runbook (2026-12-23).

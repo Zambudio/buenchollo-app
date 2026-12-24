@@ -46,7 +46,7 @@ cambia.
 **Positivas**
 - Cero llamadas a Supabase en el camino caliente de cada request.
 - Supabase Auth deja de ser punto único de fallo para tokens ya emitidos.
-- 9 tests nuevos cubren firma inválida, expiración, audiencia, token sin
+- Hay tests que cubren firma inválida, expiración, audiencia, token sin
   `sub`, token malformado, HS256 con/sin secreto y JWKS caído.
 
 **Negativas / trade-offs asumidos**

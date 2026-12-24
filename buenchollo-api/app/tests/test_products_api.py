@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.core.database import get_db
 from app.core.security import get_current_user, require_admin
 from app.main import app
 from app.modules.deals.api.router import get_deal_repository
@@ -63,6 +64,24 @@ class FakeScheduleRepoEmpty:
 
     async def get_by_deal_id(self, deal_id: str):
         return None
+
+
+class FakeDb:
+    """Sesión de la petición: apunta cuándo se suelta la conexión."""
+
+    def __init__(self, events: list[str]):
+        self.events = events
+
+    async def rollback(self):
+        self.events.append("release")
+
+
+@pytest.fixture(autouse=True)
+def db_events():
+    events: list[str] = []
+    app.dependency_overrides[get_db] = lambda: FakeDb(events)
+    yield events
+    app.dependency_overrides.pop(get_db, None)
 
 
 @pytest.fixture(autouse=True)
@@ -143,6 +162,30 @@ def test_preview_from_url_returns_normalized_response(integration_client, as_adm
     assert body["current_price"] == 10.0
     assert body["store"] == "Amazon"
     assert body["existing_deal_id"] is None
+
+
+def test_preview_from_url_suelta_la_bd_antes_de_llamar_a_amazon(integration_client, as_admin, db_events) -> None:
+    from unittest.mock import MagicMock
+
+    use_case = MagicMock(spec=PreviewProductFromUrlUseCase)
+
+    def execute(url, provider):
+        db_events.append("amazon")
+        return FakeProductProvider().get_product_preview(url)
+
+    use_case.execute.side_effect = execute
+    app.dependency_overrides[get_preview_use_case] = lambda: use_case
+    app.dependency_overrides[get_deal_repository] = lambda: FakeDealRepoNoDuplicate()
+    try:
+        response = integration_client.post(
+            "/v1/products/preview-from-url", json={"url": "https://www.amazon.es/dp/B08TEST123"}
+        )
+    finally:
+        app.dependency_overrides.pop(get_preview_use_case, None)
+        app.dependency_overrides.pop(get_deal_repository, None)
+
+    assert response.status_code == 200, response.text
+    assert db_events == ["release", "amazon"]
 
 
 def test_preview_from_url_duplicate_asin_short_circuits(integration_client, as_admin) -> None:

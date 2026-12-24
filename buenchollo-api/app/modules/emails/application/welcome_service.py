@@ -40,7 +40,7 @@ class WelcomeEmailService:
         Devuelve True si se envió el correo, o False si ya se había enviado o falló.
         """
         if not email or "@" not in email:
-            logger.warning("Intento de envío de bienvenida a email inválido: %s", email)
+            logger.warning("Intento de envío de bienvenida a un email no válido (usuario %s)", user_id)
             return False
 
         # Comprobación de idempotencia vía user_metadata en Supabase si está disponible

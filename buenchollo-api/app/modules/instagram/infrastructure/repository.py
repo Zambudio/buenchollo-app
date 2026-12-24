@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.deals.domain.models import Deal
 from app.modules.instagram.domain.models import POST_ERROR, POST_PENDING, InstagramAccount, InstagramPost
 
 
@@ -25,6 +26,25 @@ class InstagramRepository:
             select(func.count()).select_from(InstagramPost).where(InstagramPost.created_at >= since, InstagramPost.status != POST_ERROR)
         )
         return rows.scalar_one()
+
+    async def has_recent(self, deal_id: str | None, caption: str, since: datetime) -> bool:
+        """Ya hay una publicación (pendiente o hecha) de ese chollo desde `since` o, si
+        no se conoce el chollo, con el mismo texto."""
+        same = InstagramPost.deal_id == deal_id if deal_id else InstagramPost.caption == caption
+        rows = await self.session.execute(
+            select(InstagramPost.id).where(same, InstagramPost.status != POST_ERROR, InstagramPost.created_at >= since).limit(1)
+        )
+        return rows.first() is not None
+
+    async def deal_expired(self, deal_id: str | None, now: datetime) -> bool:
+        """Marcado `expired` o con `expires_at` ya pasado (aunque el job de caducidad
+        aún no lo haya marcado)."""
+        if deal_id is None:
+            return False
+        rows = await self.session.execute(
+            select(Deal.id).where(Deal.id == deal_id, or_(Deal.status == "expired", Deal.expires_at <= now))
+        )
+        return rows.first() is not None
 
     async def pending_ids(self, limit: int = 10) -> list[str]:
         rows = await self.session.execute(

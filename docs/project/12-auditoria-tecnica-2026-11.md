@@ -236,14 +236,14 @@ esfuerzo pequeño.
 - Configuración que existe en `Settings` pero se escribe a mano (`https://buenchollotech.com` en emails y Telegram) y 9 timeouts distintos en el bot de Telegram.
 - Tres pilas HTTP (`requests`, `httpx`, `urllib`): fijar `httpx` como estándar y migrar al tocar cada módulo (relacionado con TD-25).
 - `DealCreate`/`DealUpdate` repiten 28 campos; precios como `float` en schemas frente a `Numeric` en BD.
-- Código muerto: el chatbot de recomendación (ADR-013), `ProductEnricherProtocol`, `get_featured`, `get_purgeable`, `get_username` y `activate_scheduled_deals` (este último, confirmar antes de borrar).
+- Código muerto: el chatbot de recomendación (ADR-013), `ProductEnricherProtocol`, `get_featured`, `get_purgeable`, `get_username` y `activate_scheduled_deals` (este último, ✅ borrado el 2026-12-24).
 - Funciones largas con complejidad alta: `map_td_product` (53), `_tradedoubler` (37), `get_overview` de analítica (129 líneas), `_process_one` del worker (88 líneas).
 - 11 `except` sin log, dos de ellos importantes (reintento sin `response_format` en el LLM y validación del blog).
-- El arranque del scheduler vive en `deals` (crea 6 dependencias circulares entre módulos) y el engine NullPool está copiado en 5 jobs.
+- El arranque del scheduler vive en `deals` (✅ en `app/scheduler.py` desde el 2026-12-24; creaba 6 dependencias circulares entre módulos) y el engine NullPool está copiado en 5 jobs.
 - Fugas de capas puntuales (`application` que importa schemas de `api`, routers que importan factories de otros módulos, router de Telegram con lógica de publicación).
 - Clientes con estado creados por petición (token OAuth de Amazon pedido en cada vista previa).
 - Listados con `selectinload` para relaciones muchos-a-uno (5 consultas) y `/deals/page` fuera de la caché del borde.
-- Ruta antigua `/telegram/notify` sin `text` con MarkdownV2 mal escapado (◐ el frontend no la usa).
+- ✅ Ruta antigua `/telegram/notify` sin `text` con MarkdownV2 mal escapado: retirada el 2026-12-24; `text` es obligatorio (422 si falta).
 - Caracteres de control Unicode sin escapar en una expresión regular de `affiliates/domain/offers.py:170` (intencionados, pero conviene escribirlos como `​`).
 
 **Frontend**

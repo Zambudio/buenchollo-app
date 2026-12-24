@@ -219,7 +219,7 @@ def main() -> None:
     _load_env_file()
     parser = argparse.ArgumentParser(description="Envía correos de prueba")
     parser.add_argument("--type", default="all", choices=["all", "welcome", "alert_digest", "confirmation", "recovery", "reauthentication", "submission_admin", "submission_approved", "submission_rejected"])
-    parser.add_argument("--to", default=os.environ.get("TEST_RECIPIENT", "pjzambudio@gmail.com"))
+    parser.add_argument("--to", default=os.environ.get("TEST_RECIPIENT", "admin@example.com"))
     parser.add_argument("--name", default="Pedro")
     args = parser.parse_args()
 

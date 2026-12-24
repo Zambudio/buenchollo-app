@@ -64,8 +64,9 @@ from app.modules.blog_autopublish.domain.ports import (
     FolderRef,
     ImageStore,
     ProductCatalog,
+    ServiceUnavailableError,
 )
-from app.modules.blog_autopublish.infrastructure.image_tools import product_canvas, to_cover_webp
+from app.modules.blog_autopublish.infrastructure.image_tools import is_readable, product_canvas, to_cover_webp
 
 logger = logging.getLogger(__name__)
 
@@ -162,6 +163,7 @@ class ArticleBuilder:
 
     def build(self, folder: FolderRef, categories: list[Category]) -> BuiltArticle:
         article, files = self.read_article(folder)
+        self._catalog.check()  # como el quitafondos: se sabe antes de gastar nada
         self._check_cutouts()
         self._reasons = [p.reason for p in article.products if p.reason]
         slug = slugify(article.meta.slug or article.title)
@@ -234,8 +236,18 @@ class ArticleBuilder:
         """URL de la portada y, si se generó, su alt. Solo fotos: sin ninguna en
         la carpeta (o si la IA ve que todas son ilustraciones) se genera una;
         si eso falla, no hay portada y el artículo se queda en borrador."""
-        candidates = cover_files(files)
-        images = [self._source.download(candidate.id) for candidate in candidates]
+        candidates, images, damaged = [], [], []
+        for candidate in cover_files(files):
+            image = self._source.download(candidate.id)
+            if is_readable(image):
+                candidates.append(candidate)
+                images.append(image)
+            else:
+                damaged.append(candidate.name)
+        if damaged and not images:
+            raise ArticleBuildError(f"No se puede abrir ninguna foto de portada: {', '.join(damaged)}")
+        if damaged:
+            built.notes.append(f"Portadas descartadas porque no se pueden abrir: {', '.join(damaged)}")
         index = None
         if images and self._assistant:
             index = self._assistant.choose_cover(article.title, images)
@@ -343,6 +355,8 @@ class ArticleBuilder:
         topic = article_topic(title)
         try:
             return infer_type(topic, self._catalog.search(topic))
+        except ServiceUnavailableError:
+            raise
         except Exception:
             logger.exception("Búsqueda del tipo de producto fallida para «%s»", topic)
             return None
@@ -394,6 +408,8 @@ class ArticleBuilder:
                 for f in self._catalog.facts([c.asin for c in results])
                 if f.in_stock
             ]
+        except ServiceUnavailableError:
+            raise
         except Exception:
             logger.exception("Búsqueda de sustituto fallida para %s", product.name)
             return None
@@ -467,6 +483,8 @@ class ArticleBuilder:
                 self._reasons.append(reason)
         try:
             passing = self._find_candidates(product.name, title)
+        except ServiceUnavailableError:
+            raise
         except Exception:
             logger.exception("Búsqueda en Amazon fallida para %s", product.name)
             report.problem = "la búsqueda en Amazon falló"
@@ -514,6 +532,8 @@ class ArticleBuilder:
             logger.info("Foto de %s: %s", name, cutout.method.value)
         except CutoutUnavailableError as exc:
             raise CutoutUnavailableError(f"foto de «{name}», {exc}") from exc
+        except ServiceUnavailableError:
+            raise
         except Exception:
             logger.exception("Foto sin fondo fallida para %s", name)
             return None

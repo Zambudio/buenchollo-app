@@ -28,6 +28,14 @@ _Evitar_: Borrador, a secas, cuando se hable de este caso.
 Publicación futura de un chollo, con fecha, canal de Telegram y contenido editable antes de ejecutarse. Un chollo tiene como mucho una pendiente. Si el chollo ya está publicado, programarlo de nuevo no lo saca de la web: solo lo relanza a las redes y renueva su fecha de publicación.
 _Evitar_: Tarea programada, cron, anuncio programado.
 
+**Publicación automática**:
+Chollo que el sistema busca en Amazon, filtra, redacta y publica solo, según el modo elegido en el panel: apagado, prueba (muestras al canal Admin) o en marcha. Lo contrario es una publicación **manual**, la que prepara el administrador; una manual nunca se frena ni se mueve por una automática.
+_Evitar_: Publicación programada, que es la que tiene fecha y hora, sea manual o automática.
+
+**Mensajero**:
+Servicio que escribe en el canal principal de Telegram con la cuenta del dueño para conservar los iconos animados. Si no puede, publica el bot; nunca los dos.
+_Evitar_: Bot.
+
 **Cola del Canal de WhatsApp**:
 Chollos difundidos en Telegram que esperan su turno para salir en el Canal de WhatsApp, que publica a ritmo de persona (uno cada 20 min como mínimo y un tope diario). Si se acumulan, sale primero el más reciente. Un chollo que pasa a «Sin oferta» o cuya fecha de fin ya pasó mientras espera no se publica: se descarta y se avisa al canal Admin. Lo que no es de un chollo, como el resumen semanal, no se descarta.
 _Evitar_: Cola de Telegram, programación.
@@ -39,6 +47,10 @@ _Evitar_: Publicación programada, cron cuando se hable del concepto funcional.
 **Tienda**:
 Comercio de procedencia del chollo.
 _Evitar_: Vendedor, proveedor.
+
+**Buscar en otras tiendas**:
+Consulta que hace el visitante, al pulsar un botón en la búsqueda, a Amazon y a los catálogos de otras tiendas. Sus resultados son ofertas ajenas: no son chollos, no se guardan como tales ni tienen ficha.
+_Evitar_: Comparador, chollo.
 
 **Categoría**:
 Clasificación principal de un chollo.

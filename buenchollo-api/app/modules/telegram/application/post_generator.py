@@ -105,9 +105,6 @@ from app.modules.ai.infrastructure.telegram_ai_service import TelegramAIService
 
 # ── Líneas de precio ──────────────────────────────────────────────────────────
 
-PRICE_EMOJIS = ("💶", "💰")
-
-
 def card_shows_price(current_price: float | None, previous_price: float | None) -> bool:
     """La tarjeta de oferta (imagen) muestra el precio: hay rebaja y está activa."""
     from app.core.config import get_settings

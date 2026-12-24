@@ -22,7 +22,8 @@ class FileRef:
 
 
 class ArticleSource(Protocol):
-    """Carpetas de «Sin publicar» (Google Drive o una carpeta local)."""
+    """Carpetas de «Sin publicar» (Google Drive o una carpeta local). Lanza
+    `SourceUnavailableError` si el origen no funciona; otro error es de ese archivo."""
 
     def list_pending_folders(self) -> list[FolderRef]: ...
 
@@ -56,6 +57,12 @@ class ProductFacts:
 
 
 class ProductCatalog(Protocol):
+    """Cualquier método lanza `CatalogUnavailableError` si Amazon no funciona."""
+
+    def check(self) -> None:
+        """Una búsqueda de prueba."""
+        ...
+
     def search(self, keywords: str) -> list[AmazonCandidate]: ...
 
     def facts(self, asins: list[str]) -> list[ProductFacts]: ...
@@ -76,7 +83,7 @@ class BackgroundRemover(Protocol):
 
 class ImageStore(Protocol):
     def upload(self, path: str, data: bytes, content_type: str) -> str:
-        """Sube y devuelve la URL pública."""
+        """Sube y devuelve la URL pública. Lanza `StorageUnavailableError` si no se pudo."""
         ...
 
 
@@ -94,15 +101,39 @@ class ServiceUnavailableError(Exception):
     """Falta algo que necesitan todos los artículos: se para la pasada en vez de
     dejarlos en borrador. El mensaje es el motivo, sin secretos."""
 
+    what: str  # cómo se llama en el aviso
+
 
 class CutoutUnavailableError(ServiceUnavailableError):
     """El quitafondos no funciona para ninguna foto (caído, sin memoria, lento)."""
+
+    what = "el quitafondos"
+
+
+class CatalogUnavailableError(ServiceUnavailableError):
+    """Amazon no responde o rechaza la cuenta; no dice nada de si el producto existe."""
+
+    what = "Amazon"
+
+
+class SourceUnavailableError(ServiceUnavailableError):
+    """Google Drive no responde o ha retirado el permiso."""
+
+    what = "Google Drive"
+
+
+class StorageUnavailableError(ServiceUnavailableError):
+    """No se pueden subir imágenes."""
+
+    what = "Supabase Storage"
 
 
 class AIUnavailableError(ServiceUnavailableError):
     """La IA no funciona para ningún artículo (modelo retirado, clave, cuota,
     servicio caído); el mensaje es el motivo, sin secretos. No dice nada del
     artículo: se para la pasada en vez de dejarlo en borrador."""
+
+    what = "la IA"
 
 
 class CoverGenerator(Protocol):

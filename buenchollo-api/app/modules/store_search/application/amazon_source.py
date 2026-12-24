@@ -14,7 +14,13 @@ from app.modules.products.application.preview_product_from_url import (
     ProductProviderUnavailableError,
 )
 from app.modules.store_search.domain import ports
-from app.modules.store_search.domain.matching import is_console, matching_articles, relaxations, words_of
+from app.modules.store_search.domain.matching import (
+    is_console,
+    matching_articles,
+    relaxations,
+    wants_console,
+    words_of,
+)
 from app.modules.store_search.domain.ports import StoreOffer, StoreResult
 from app.modules.store_search.infrastructure.repository import BUSY, OVER_LIMIT, PAUSED, StoreSearchRepository
 
@@ -26,8 +32,8 @@ SECONDS_BETWEEN_ATTEMPTS = 0.4
 
 
 def select_offers(query: str, found: list) -> list[StoreOffer]:
-    """Los que son lo que se busca, en el orden de Amazon, con las consolas delante. De
-    los que solo cambian de color quedan el nuevo más barato y, si es de otro, el usado."""
+    """Los que son lo que se busca, en el orden de Amazon, con las consolas delante si se
+    busca una. De los que solo cambian de color quedan el nuevo más barato y, si es de otro, el usado."""
     articles = [article for article, _ in found]
     accepted = set(map(id, matching_articles(query, articles, *relaxations(query, words_of(articles)))))
     groups: dict[tuple[str, bool], list[StoreOffer]] = {}
@@ -36,6 +42,8 @@ def select_offers(query: str, found: list) -> list[StoreOffer]:
             key = title_key(article.brand, article.title) or article.title
             groups.setdefault((key, offer.refurbished), []).append(offer)
     offers = [offer for group in groups.values() for offer in _cheapest(group)]
+    if not wants_console(query):
+        return offers[:MAX_OFFERS]
     return sorted(offers, key=lambda o: not is_console(o.title, o.price or o.used_price))[:MAX_OFFERS]
 
 

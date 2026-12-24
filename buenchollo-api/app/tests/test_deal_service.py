@@ -419,12 +419,14 @@ async def test_reactivar_deal_con_listing_apunta_el_precio_en_el_historico():
     repo.reload = AsyncMock(return_value=existing)
     catalog = MagicMock()
     catalog.link_new_deal = AsyncMock()
+    catalog.restart_unavailability = AsyncMock()
     catalog.record_deal_price = AsyncMock()
     service = DealService(repo, None, catalog)
 
     await service.create_deal({"title": "X", "current_price": 5.0, "external_id": "B0DABC1234"}, "user-1")
 
     catalog.link_new_deal.assert_not_awaited()
+    catalog.restart_unavailability.assert_awaited_once_with("listing-1")
     catalog.record_deal_price.assert_awaited_once_with(existing)
 
 

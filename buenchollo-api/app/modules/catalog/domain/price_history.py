@@ -12,10 +12,9 @@ from zoneinfo import ZoneInfo
 
 MADRID = ZoneInfo("Europe/Madrid")
 
-# Origen de cada observación.
+# Origen de cada observación (las sembradas por la migración llevan "backfill").
 SOURCE_PRICE_CHECK = "price_check"  # revisión diaria automática
 SOURCE_DEAL = "deal"  # alta, reactivación o edición de un chollo
-SOURCE_BACKFILL = "backfill"  # semilla inicial desde los listings existentes
 
 DEFAULT_WINDOW_DAYS = 90
 

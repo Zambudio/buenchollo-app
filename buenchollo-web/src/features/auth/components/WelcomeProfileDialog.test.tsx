@@ -23,6 +23,7 @@ vi.mock("@/services/api/auth", () => ({
 }));
 
 beforeEach(() => {
+  vi.clearAllMocks();
   mocks.refreshMe.mockResolvedValue(undefined);
   mocks.sendWelcomeEmail.mockResolvedValue({ success: true, sent: true });
   mocks.getMyProfile.mockResolvedValue({
@@ -84,5 +85,36 @@ describe("WelcomeProfileDialog", () => {
       expect(mocks.sendWelcomeEmail).toHaveBeenCalledWith("Pedro Google");
     });
     expect(mocks.refreshMe).toHaveBeenCalledOnce();
+  });
+
+  it("un evento de sesión del mismo usuario no pisa lo que está escribiendo", async () => {
+    const { rerender } = renderWithProviders(<WelcomeProfileDialog />);
+    const input = await screen.findByLabelText(/nombre visible/i);
+    await waitFor(() => expect(input).toHaveValue("Pedro Google"));
+    await userEvent.clear(input);
+    await userEvent.type(input, "Mi apodo");
+
+    const auth = mocks.useAuth();
+    mocks.useAuth.mockReturnValue({ ...auth, user: { ...auth.user }, me: { ...auth.me } });
+    rerender(<WelcomeProfileDialog />);
+
+    expect(input).toHaveValue("Mi apodo");
+    expect(mocks.getMyProfile).toHaveBeenCalledOnce();
+  });
+
+  it("aplica el perfil aunque `me` llegue mientras se está pidiendo", async () => {
+    let respond!: (profile: unknown) => void;
+    mocks.getMyProfile.mockReturnValue(new Promise((resolve) => (respond = resolve)));
+    const auth = mocks.useAuth();
+    mocks.useAuth.mockReturnValue({ ...auth, me: null });
+    const { rerender } = renderWithProviders(<WelcomeProfileDialog />);
+    mocks.useAuth.mockReturnValue({
+      ...auth,
+      me: { ...auth.me, avatar_url: "https://example.com/otro.png" },
+    });
+    rerender(<WelcomeProfileDialog />);
+    respond({ user_id: "u-1", display_name: "Guardado", bio: "", avatar_url: null });
+
+    await waitFor(() => expect(screen.getByLabelText(/nombre visible/i)).toHaveValue("Guardado"));
   });
 });

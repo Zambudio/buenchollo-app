@@ -1,7 +1,7 @@
 """Registro de publicaciones de Telegram (panel y chollos programados)."""
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from app.modules.affiliates.domain.links import InvalidLinkError, canonicalize
@@ -10,6 +10,9 @@ from app.modules.telegram.application.reprice import reprice_publication_text
 from app.modules.telegram.domain.models import TelegramPublication
 
 logger = logging.getLogger(__name__)
+
+# Publicar lo mismo en el mismo canal antes de este plazo puede ser un corte o un doble clic.
+MAYBE_A_RETRY = timedelta(minutes=10)
 
 
 def channel_kind(channel_id: str, settings) -> str:
@@ -76,6 +79,19 @@ async def record_safely(session, repo, deal_repo, **kwargs) -> bool:
         return True
     except Exception:
         logger.exception("No se pudo registrar la publicación de Telegram (ya enviada)")
+        return False
+
+
+async def repeated_on_purpose(session, repo, *, deal_id: str, channel_id: str, now: datetime) -> bool:
+    """El chollo ya salió en ese canal hace un rato: quien lo publica a mano quiere
+    repetirlo. Pasarlo del Admin al principal no es repetirlo, y tras un envío en duda
+    (sin `telegram_message_id`) no se da por hecho. Nunca lanza: no puede impedir publicar."""
+    try:
+        async with session.begin_nested():
+            last = await repo.latest_in_channel(deal_id, channel_id)
+        return last is not None and bool(last.telegram_message_id) and last.sent_at <= now - MAYBE_A_RETRY
+    except Exception:
+        logger.warning("No se pudo mirar si el chollo ya había salido en el canal", exc_info=True)
         return False
 
 

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="buenchollo-web/src/assets/logo-bctech.png" alt="BuenCholloTech Logo" height="140">
+  <img src="buenchollo-api/app/assets/images/logo-bctech.png" alt="BuenCholloTech Logo" height="140">
 </p>
 
 <h1 align="center">BuenCholloTech</h1>
@@ -14,9 +14,8 @@
     <img alt="Production Web" src="https://img.shields.io/badge/Production-buenchollotech.com-0055FF?style=for-the-badge&logo=cloudflare&logoColor=white">
   </a>
   <a href="https://github.com/Zambudio/buenchollo-app/actions/workflows/ci.yml">
-    <img alt="CI Status" src="https://img.shields.io/badge/CI%2FCD-Passing-22c55e?style=for-the-badge&logo=githubactions&logoColor=white">
+    <img alt="Estado de la CI" src="https://github.com/Zambudio/buenchollo-app/actions/workflows/ci.yml/badge.svg" height="28">
   </a>
-  <img alt="Tests" src="https://img.shields.io/badge/Tests-1440%20Passing-22c55e?style=for-the-badge&logo=vitest&logoColor=white">
   <img alt="Security" src="https://img.shields.io/badge/Security-OWASP%20Audited-059669?style=for-the-badge&logo=shieldsdotio&logoColor=white">
 </p>
 
@@ -36,10 +35,10 @@
 
 **BuenCholloTech** es una plataforma web en producción de alta tecnología diseñada para la agregación, curación y automatización comunitaria de **ofertas y productos tecnológicos**.
 
-Construida con un nivel de rigor de ingeniería de software senior, combina la curación experta con **enriquecimiento inteligente mediante Inteligencia Artificial (OmniRoute / OpenAI)**, **alertas en tiempo real**, **scraping automatizado de precios (Amazon / Keepa)**, **difusión multicanal a Telegram** y un **módulo editorial de Blog con editor Tiptap**.
+Construida con un nivel de rigor de ingeniería de software senior, combina la curación experta con **enriquecimiento inteligente mediante Inteligencia Artificial (OmniRoute / OpenAI)**, **alertas en tiempo real**, **revisión automática de precios con la API oficial de Amazon**, **difusión en Telegram, Instagram, Facebook y WhatsApp** y un **módulo editorial de Blog con editor Tiptap**.
 
-> ⚡ **Live Demo**: [buenchollotech.com](https://buenchollotech.com)  
-> 🔗 **API Gateway Docs**: [api.buenchollotech.com/docs](https://api.buenchollotech.com/docs)
+> ⚡ **Web**: [buenchollotech.com](https://buenchollotech.com)  
+> 🔗 **Documentación interactiva de la API**: `http://localhost:8000/docs`, solo en local (en producción está desactivada)
 
 ---
 
@@ -50,13 +49,13 @@ Construida con un nivel de rigor de ingeniería de software senior, combina la c
 <td width="50%">
 
 ### 🤖 Motor de IA Unificado (OmniRoute)
-Extracción de atributos, generación de copies persuasivos para Telegram y categorización automática. Integrado con fallback a modelos gratuitos y arquitectura extensible para asistentes conversacionales.
+Extracción de atributos, generación de copies persuasivos para Telegram y categorización automática. Prueba varios modelos gratuitos en cascada y, si fallan, la API oficial de OpenAI.
 
 </td>
 <td width="50%">
 
 ### 🛒 Autocompletado Amazon & Keepa
-Pega una URL de Amazon —incluidos los nuevos enlaces **`link.amazon`**— y el sistema extrae automáticamente el **ASIN, título, precio, descuento, imágenes** e integra la **gráfica de historial de precios de Keepa** en tiempo real. Las tiendas de **Awin / Tradedoubler** (hoy Coolmod) se importan desde su catálogo oficial con enlace afiliado y textos generados por IA.
+Pega una URL de Amazon —incluidos los nuevos enlaces **`link.amazon`**— y el sistema extrae automáticamente el **ASIN, título, precio, descuento, imágenes** y enlaza la **gráfica de precios de Keepa**. Las tiendas de **Awin / Tradedoubler** (hoy Coolmod) se importan desde su catálogo oficial con enlace afiliado y textos generados por IA.
 
 </td>
 </tr>
@@ -155,8 +154,8 @@ flowchart LR
     Workers -. "Auth & Assets" .-> Auth & Storage
 
     API -- "SQLAlchemy Async" --> DB
-    API -- "Valida JWT" --> Auth
-    API -- "Scraping & Precios" --> Amazon
+    API -- "Claves públicas (JWKS) para validar el JWT" --> Auth
+    API -- "Productos y precios" --> Amazon
     API -- "Generación & Copy" --> AI
     API -- "Publicación" --> Telegram
     API -- "Observabilidad" --> Sentry
@@ -196,34 +195,11 @@ buenchollo-api/app/modules/<dominio>/
 
 ## 📋 ADRs (Architecture Decision Records)
 
-El proyecto cuenta con **22 ADRs formalizados** que documentan el contexto y la justificación de cada hito técnico:
-
-| # | Título | Decisión | Estado |
-|---|---|---|---|
-| [ADR-001](docs/adr/ADR-001-monolito-modular-fastapi.md) | Monolito Modular con FastAPI | Clean Architecture pragmática por dominios | 🔄 Superado parcialmente (ADR-002) |
-| [ADR-002](docs/adr/ADR-002-migracion-baas-a-api-gateway.md) | Eliminación de llamadas BaaS directas | Frontend habla únicamente con FastAPI Gateway | ✅ Cumplido |
-| [ADR-003](docs/adr/ADR-003-autenticacion-supabase-jwt.md) | Autenticación basada en Supabase Auth | Validación de tokens JWT en backend server-side | ✅ Aceptado |
-| [ADR-004](docs/adr/ADR-004-persistencia-sqlalchemy-pgbouncer.md) | Persistencia Asíncrona | SQLAlchemy 2 async + asyncpg + PgBouncer pooler | ✅ Aceptado |
-| [ADR-005](docs/adr/ADR-005-validacion-doble-frontera.md) | Validación en Doble Frontera | Zod en cliente (UX) + Pydantic v2 en servidor (Seguridad) | ✅ Aceptado |
-| [ADR-006](docs/adr/ADR-006-rls-service-role.md) | Hardening de Base de Datos | RLS obligatorio en tablas públicas + service_role key | ✅ Aceptado |
-| [ADR-007](docs/adr/ADR-007-di-fastapi-depends.md) | Inyección de Dependencias | Inyección nativa con `Depends` de FastAPI | ✅ Aceptado |
-| [ADR-008](docs/adr/ADR-008-estrategia-calidad-testing.md) | Estrategia de Calidad y Testing | Pirámide de testing 100/80/0 + Quality Gates | ✅ Aceptado |
-| [ADR-009](docs/adr/ADR-009-uso-de-ia-en-desarrollo.md) | Desarrollo Asistido por IA | Uso supervisado de Claude Code con reglas en `CLAUDE.md` | ✅ Aceptado |
-| [ADR-010](docs/adr/ADR-010-validacion-jwt-local.md) | Optimización de Verificación JWT | Decodificación local mediante claves públicas de Supabase | ✅ Aceptado |
-| [ADR-011](docs/adr/ADR-011-blog-tiptap-editor.md) | Motor de Contenido y Blog | Integración de editor WYSIWYG Tiptap + comentarios | ✅ Aceptado |
-| [ADR-012](docs/adr/ADR-012-motor-tareas-programadas.md) | Motor Asíncrono de Crons | Scheduled tasks engine en background sin dependencias pesadas | ✅ Aceptado |
-| [ADR-013](docs/adr/ADR-013-motor-ia-unificado-omniroute-modelos-gratuitos.md) | OmniRoute AI Engine | Router unificado de modelos LLM con fallback resiliente | ✅ Aceptado |
-| [ADR-014](docs/adr/ADR-014-analitica-first-party-atribucion-sesiones.md) | Analítica first-party | Atribución por sesión, privacidad y contador público del blog | ✅ Aceptado |
-| [ADR-015](docs/adr/ADR-015-ingesta-imagenes-backend.md) | Ingesta de imágenes de usuarios | Pillow → WebP → Storage, fetcher anti-SSRF | ✅ Aceptado |
-| [ADR-016](docs/adr/ADR-016-propuestas-comunidad-y-afiliados.md) | Propuestas de comunidad | Tabla separada, reescritores de afiliado, acortadores bloqueados | ✅ Aceptado |
-| [ADR-017](docs/adr/ADR-017-catalogo-permanente.md) | Catálogo permanente | Los chollos ya no se borran; productos, listings y ofertas | ✅ Aceptado |
-| [ADR-018](docs/adr/ADR-018-tops-comunitarios-productos.md) | Tops comunitarios | Votos de producto y clasificación por categoría | ⛔ Sustituido por ADR-026 |
-| [ADR-019](docs/adr/ADR-019-redes-afiliacion-awin-tradedoubler.md) | Redes de afiliación | Awin y Tradedoubler en el editor de chollos | ✅ Aceptado |
-| [ADR-020](docs/adr/ADR-020-historico-de-precios.md) | Histórico de precios | Histórico propio para todas las tiendas | ✅ Aceptado |
-| [ADR-021](docs/adr/ADR-021-tarjeta-oferta-telegram.md) | Tarjeta de oferta en Telegram | Imagen de cada chollo generada con Pillow | ✅ Aceptado |
-| [ADR-022](docs/adr/ADR-022-publicacion-instagram.md) | Publicación en Instagram | Los chollos del canal salen también en el feed (API oficial) | ✅ Aceptado |
-| [ADR-026](docs/adr/ADR-026-categorias-pasillos.md) | Categorías en «pasillos» | Resumen agregado, portada persistente e intro SEO; retirada de los tops | ✅ Aceptado |
-| [ADR-027](docs/adr/ADR-027-publicador-automatico-blog.md) | Publicador automático del blog | Artículos desde Drive, quitafondos rembg y portada fotográfica | 📝 Propuesta |
+Cada decisión técnica relevante tiene su ADR, con el contexto y la justificación.
+La lista completa, con el estado de cada uno, está en
+[`docs/adr/00-index.md`](docs/adr/00-index.md). Para empezar:
+[ADR-001](docs/adr/ADR-001-monolito-modular-fastapi.md) (monolito modular) y
+[ADR-002](docs/adr/ADR-002-migracion-baas-a-api-gateway.md) (el frontend solo habla con la API).
 
 ---
 
@@ -242,8 +218,10 @@ El proyecto cuenta con **22 ADRs formalizados** que documentan el contexto y la 
 
 ## 🧪 Estrategia de Testing & Calidad
 
-> 📊 **1 903 tests automatizados**, recontados el 2026-12-03: 1 282 Pytest
-> (1 216 unitarios + 66 de integración), 584 Vitest y 37 E2E Playwright.
+Pytest (unitarios y de integración con Postgres), Vitest y Playwright. La
+referencia de qué se ejecuta y si pasa es la CI:
+[`ci.yml`](.github/workflows/ci.yml). Detalle en
+[`06-testing-and-quality.md`](docs/project/06-testing-and-quality.md).
 
 ```bash
 # 🐍 Ejecución de Suite Backend (Unitarios + Seguridad)
@@ -308,8 +286,8 @@ npm run dev
 | [`docs/project/00-index.md`](docs/project/00-index.md) | Operativa numerada: instalación, estructura, configuración, flujo, testing, seguridad, despliegue, troubleshooting |
 | [`docs/project/11-current-state.md`](docs/project/11-current-state.md) | Estado actual verificado |
 | [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md) | Deuda técnica abierta |
-| [`docs/adr/00-index.md`](docs/adr/00-index.md) | Architecture Decision Records (ADR-001 a ADR-019) |
-| [`docs/guides/README.md`](docs/guides/README.md) | Runbooks: entorno local, NAS-SSH, Cloudflare, migraciones, smoke test, redes de afiliación |
+| [`docs/adr/00-index.md`](docs/adr/00-index.md) | Architecture Decision Records: índice y estado de cada uno |
+| [`docs/guides/README.md`](docs/guides/README.md) | Runbooks: entorno local, NAS-SSH, Cloudflare, migraciones, smoke test, redes sociales, publicación automática y afiliación |
 | [`PROJECT_STATUS.md`](PROJECT_STATUS.md) | Bitácora de cambios |
 | [`CONTEXT.md`](CONTEXT.md) · [`PRODUCT.md`](PRODUCT.md) | Glosario de dominio y contexto de producto |
 | [`SECURITY.md`](SECURITY.md) | Política de seguridad |

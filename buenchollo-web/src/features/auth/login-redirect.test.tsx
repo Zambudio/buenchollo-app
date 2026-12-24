@@ -2,6 +2,7 @@ import { fireEvent, render, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
+import { authApi } from "@/services/api/auth";
 
 const mocks = vi.hoisted(() => ({
   replace: vi.fn(),
@@ -55,6 +56,13 @@ describe("login/registro tras autenticarse", () => {
     rerender(<LoginPage />);
     expect(mocks.replace).toHaveBeenCalledTimes(1);
     expect(mocks.push).not.toHaveBeenCalled();
+  });
+
+  it("login con sesión activa navega sin pedir la bienvenida, que ya pide AuthProvider", () => {
+    mocks.auth = { user: fakeUser, loading: false };
+    render(<LoginPage />);
+    expect(mocks.replace).toHaveBeenCalledWith("/publicar");
+    expect(authApi.sendWelcomeEmail).not.toHaveBeenCalled();
   });
 
   it("registro con sesión activa navega una sola vez con replace", () => {

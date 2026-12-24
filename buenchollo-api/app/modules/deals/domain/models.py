@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, Computed, String, Integer, Numeric, ForeignKey, DateTime, JSON, Uuid, SmallInteger, UniqueConstraint, Index
+from sqlalchemy import Boolean, Computed, String, Integer, Numeric, ForeignKey, DateTime, JSON, Uuid, SmallInteger, UniqueConstraint, Index, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import func
 from app.core.database import Base
@@ -19,6 +19,7 @@ class Deal(Base):
         Index("ix_deals_status_published_at", "status", "published_at"),
         Index("ix_deals_status_temperature", "status", "temperature"),
         Index("ix_deals_status_first_published_at", "status", "first_published_at"),
+        Index("uq_deals_external_id", "external_id", unique=True, postgresql_where=text("external_id IS NOT NULL")),
     )
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, default=lambda: str(uuid.uuid4()))

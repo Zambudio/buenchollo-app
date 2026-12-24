@@ -35,7 +35,6 @@ logger = logging.getLogger(__name__)
 
 WIDTH, HEIGHT = 1200, 800
 PADDING = 32
-COLUMN_GAP = 40
 
 _BG = (226, 232, 240)  # #e2e8f0
 _WHITE = (255, 255, 255)

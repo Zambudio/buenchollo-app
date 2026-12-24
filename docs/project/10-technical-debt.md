@@ -4,11 +4,31 @@
 > Solo items **abiertos**: cuando uno se cierra, se elimina de aquí (el histórico
 > resuelto vive en [`PROJECT_STATUS.md`](../../PROJECT_STATUS.md)). Para consultar las decisiones de arquitectura, ver [`docs/adr/`](../adr/00-index.md).
 
-Última revisión: **2026-12-24** (PR #232: nueva TD-106). Anterior: **2026-12-23** (TD-96 cerrada: las manuales van al canal principal; nuevas TD-104 y TD-105; TD-102 y TD-103 cerradas; PR #204, mensajero de Telegram: TD-84 cerrada y nuevas TD-94, TD-97, TD-98 y TD-100; TD-93, fechas de modificación; TD-92 cerrada; PR #188, publicación automática de chollos: TD-56 cerrada, y nuevas TD-84 y TD-85; PR #197 desplegada: TD-75 cerrada y nuevas TD-87 a TD-89; recortes del blog desplegados: se cierra TD-77 y se abren TD-82 y TD-83). Anterior: **2026-12-22** (TD-75, TD-76 y TD-78). Anterior: **2026-12-13** (transferencia de Supabase: TD-74). Anterior: **2026-12-10** (scheduler colgado: TD-72 y TD-73). Anterior: **2026-12-06** (categorías en «pasillos»: TD-68 a TD-71; TD-71 cerrada el mismo día). Anterior: **2026-11-18** (auditoría técnica: lo corregido se cierra en `PROJECT_STATUS.md` y en el § 9 de [`12-auditoria-tecnica-2026-11.md`](12-auditoria-tecnica-2026-11.md); lo pendiente entra aquí como TD-52 a TD-62). Anteriores: catálogo permanente, Fase 1: TD-39 a TD-45; chollos de usuarios: TD-24 a TD-35; entorno local: TD-36 a TD-38.
+Última revisión: **2026-12-24**.
+
+---
+
+## Decisiones pendientes del dueño
+
+Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle está allí.
+
+- **Avisos de alertas en la web.** Los chollos programados y los automáticos no crean aviso en la web a quien tiene una alerta que coincide; solo
+  salen en el correo de las 21:00. Decidir si deben avisar también en la web.
+- **Revisar en Admin antes de publicar.** Con `main,admin` en `INSTAGRAM_CHANNELS`, `FACEBOOK_CHANNELS` y `WHATSAPP_CHANNELS`, enviar un chollo a Admin para
+  revisarlo ya lo publica en las redes. Quitar `admin` lo evita, pero el resumen del domingo dejaría de salir solo en el Canal de WhatsApp.
+- **Retraso máximo de una programada manual.** No tiene tope: tras una caída larga sale igual, si el chollo no ha caducado.
+- **Límite de 24 h en la cola de WhatsApp.** Instagram y Facebook descartan lo que lleva más de 24 h; WhatsApp, no.
+- **Cuánto conservar** en las tablas que crecen sin límite (TD-117).
+- **Otras ya apuntadas**: comportamiento del editor del blog (TD-107), antigüedad del precio «ANTES» (TD-101) y qué herramienta lee `.agents` (TD-112).
 
 ---
 
 ## 🔴 Alta — secretos de infraestructura
+
+- **TD-114 — Regenerar claves tras desplegar la revisión general.** Versiones anteriores podían escribirlas en los registros. Lo hace el dueño, **después**
+  del despliegue y no antes, porque la versión antigua volvería a escribir la clave nueva: la de catálogos de Awin (`AWIN_FEED_API_KEY`); el token de Tradedoubler
+  (`TRADEDOUBLER_PRODUCTS_TOKEN`), si está puesto; y el del bot de Telegram, si `SENTRY_DSN` está puesto. Ponerlas en el `.env` del NAS y recrear
+  `buenchollo-api` y `buenchollo-scheduler`, que además elimina los registros antiguos.
 
 - **TD-21 — Rotar y verificar el token de Cloudflare Tunnel.** La guía operativa
   registra que `TUNNEL_TOKEN` quedó visible en una conversación y no contiene
@@ -36,22 +56,32 @@
   de gracia y no se repite. Mirar *Usage → Egress* en el panel de la organización unos días
   después de las optimizaciones del 2026-12-13: con los dos proyectos debe quedar por debajo de
   ~150 MB/día (5 GB al mes). Si no, siguiente paso acordado con el propietario: mover la base de
-  datos al NAS. La publicación automática (PR #188) sumará hasta ~26 MB/día cuando se encienda: volver a mirar entonces. Ver [ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md).
+  datos al NAS. La publicación automática (PR #188) sumará hasta ~26 MB/día y está en marcha desde el 2026-12-23: tenerla en cuenta al mirar. Ver [ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md).
 
 ## 🟠 Media — auditoría técnica 2026-11-18 (pendiente)
 
-- **TD-54 — Transacciones confirmadas en varios sitios (AUD-11).** `get_db`, algunos routers
-  (`submissions`, `scheduled_tasks`) y repositorios (`catalog/top_repository`,
-  `affiliates/repository`) hacen `commit()`; el de `get_db` ocurre tras enviar la respuesta.
-  Unificar la unidad de trabajo antes de responder y prohibir `commit()` en repositorios.
+- **TD-54 — Transacciones confirmadas en varios sitios (AUD-11).** Hacen `commit()` `get_db`,
+  algunos routers (`submissions`, `scheduled_tasks`, `telegram`) y repositorios (`affiliates`,
+  `blog_autopublish`, `deal_autopilot` y `telegram/relay_repository`); el de `get_db` ocurre tras
+  enviar la respuesta. Unificar la unidad de trabajo antes de responder y prohibir `commit()` en
+  repositorios. Los jobs y workers, que abren su propia sesión, sí deben confirmar. Arreglo comprobado (2026-12-24) para confirmar antes de responder:
+  `Depends(get_db, scope="function")` en toda la API a la vez, no ruta a ruta, y en una PR propia. Hoy solo lo usa el listado paginado de chollos.
 - **TD-55 — `GET /deals/{slug}` devuelve borradores y programados (AUD-12)** y campos internos
   (`import_snapshot`, `price_reference_evidence`). La ficha pública ya los marca `noindex`,
   pero la API los sirve a quien adivine el slug. Requiere mover la vista previa de borradores
   del admin a un endpoint de admin antes de filtrar el público.
-- **TD-57 — Frontend: bundle inicial de 776 kB y componentes grandes (AUD-17, AUD-18).**
-  Analizar el chunk inicial y separar por ruta; extraer hooks y subcomponentes de
+- **TD-57 — Frontend: bundle inicial de 790 kB y componentes grandes (AUD-17, AUD-18).**
+  Medido el 2026-12-24: 789.782 bytes (235 kB comprimidos) antes del código de la página. Lo que
+  más pesa: Supabase, unos 200 kB (~88 de *realtime*, además de Storage y PostgREST, que la web pública
+  no usa); `react-dom`, 177 kB; `zod`, 85 kB; `sonner`, 33 kB. La ficha del chollo añade 327 kB (111
+  comprimidos), casi todo `react-markdown`. El panel va aparte y no afecta a la web pública (editor,
+  504 kB; analítica, 427; `admin.chollos`, 323). Arreglo: cargar al inicio solo el cliente de
+  autenticación (`src/integrations/supabase/client.ts`), Storage al subir una imagen, y quitar `zod` de
+  los parámetros de ruta. Es delicado porque toca el inicio de sesión (`src/routes/__root.tsx`).
+  Además: extraer hooks y subcomponentes de
   `chollo.$slug.tsx`, `RecommendedAlertsBlock`, `TelegramPanel`, `admin.chollos.tsx` y
-  `ScheduledDealsCalendar`; un único patrón de carga de datos (TanStack Query).
+  `ScheduledDealsCalendar`; un único patrón de carga de datos (TanStack Query); `/blog` puede pedir el
+  listado dos veces.
 - **TD-58 — Accesibilidad (AUD-19).** Lightbox de la ficha y panel de Telegram con diálogos
   hechos a mano (sin foco ni Escape); ≈ 80 controles sin etiqueta asociada; textos de 10 px.
 - **TD-59 — Huecos de test (AUD-22).** Tests de contrato con respuestas grabadas de Amazon y
@@ -64,15 +94,15 @@
 
 ## 🟡 Baja — auditoría técnica 2026-11-18 (higiene)
 
-- **TD-62 — Menores de la auditoría.** Utilidades repetidas (formato de precio, slug,
+- **TD-62 — Menores de la auditoría.** Utilidades repetidas (formato de precio y de fecha, slug,
   paginación, `amazon.es/dp/…`); tres pilas HTTP (`requests`, `httpx`, `urllib`, relacionado
   con TD-25); `DealCreate`/`DealUpdate` con 28 campos duplicados; funciones de complejidad
   alta en afiliación y analítica; fugas de capas puntuales (router de Telegram con lógica de
-  publicación); clientes con estado creados por petición; `selectinload` en relaciones
+  publicación; dos casos de uso de `submissions` que importan de `api`); dependencias de ida y vuelta entre módulos (p. ej. `alerts` y
+  `notifications`, `categories` y `submissions`); clientes con estado creados por petición; `selectinload` en relaciones
   muchos-a-uno; `avatar_url` sin lista de hosts; `X-Request-Id` sin límite; IDs no UUID que
-  dan 500; `ilike` sin escapar; correo del destinatario en logs INFO; `cloudflared` recibe
-  todo el `.env`; logos de marca enlazados desde Wikimedia; tipos de la API escritos a mano;
-  componentes de `components/ui` sin uso. Detalle en el § 5.3 del informe de auditoría.
+  dan 500; `ilike` sin escapar; `cloudflared` recibe
+  todo el `.env`; logos de marca enlazados desde Wikimedia; tipos de la API escritos a mano. Detalle en el § 5.3 del informe de auditoría.
 
 ## 🟡 Baja — responsive (2026-11-21)
 
@@ -98,7 +128,8 @@
 - **TD-67 — Los tests leen el `.env` real.** `Settings` carga `buenchollo-api/.env`, que en el share es el de
   producción: un test que construya `Settings()` sin fijar un valor hereda el de prod (p. ej. `INSTAGRAM_*`,
   `APP_ENV`; por eso fallan en local `test_config_cors.py::test_asterisco` y `test_robots_txt`). Los tests de
-  Instagram fijan sus valores; lo correcto sería un `env_file` vacío en tests (2026-11-24).
+  Instagram fijan sus valores; lo correcto sería un `env_file` vacío en tests (2026-11-24). Los de integración
+  ya no corren peligro: se saltan si `DATABASE_URL` no es local (`conftest.py`, 2026-12-24).
 
 ## 🟡 Baja — dependencias (2026-11-18)
 
@@ -121,14 +152,6 @@
   sin chollos recibe portada de Amazon (`deal-images/categories/`) y después la sustituye
   la de un chollo, el fichero anterior queda huérfano. Volumen pequeño (solo categorías que
   nunca tuvieron chollos); limpiar a mano o al sustituir.
-- **TD-70 — El límite de 1 búsqueda/s de Amazon es por proceso.** El refresco de portadas
-  espera `AMAZON_PAUSE_SECONDS` (1,2 s) entre búsquedas, pero esa pausa vive en cada proceso:
-  el job horario corre en `buenchollo-scheduler` y «Actualizar portadas» del panel en
-  `buenchollo-api`. Si coinciden, juntos pueden superar el 1 TPS de la Creators API y recibir
-  429 (las categorías afectadas quedan en `still_missing` hasta el siguiente refresco; no se
-  pierde nada). Riesgo bajo: solo buscan en Amazon las categorías que nunca tuvieron foto.
-  Opciones: un `pg_advisory_lock` alrededor del refresco o que el panel solo encole el job
-  del scheduler. Detectado en la revisión de Codex del PR #144.
 
 ## 🟠 Media — excepción en la auditoría de dependencias (2026-12-22)
 
@@ -151,17 +174,27 @@
 
 ## 🟢 Baja — buscar en otras tiendas (2026-12-23)
 
-- **TD-99 — Límites conocidos de «Buscar en otras tiendas».** Ninguno enseña un precio equivocado:
+- **TD-99 — Límites conocidos de «Buscar en otras tiendas».** El precio es el del último catálogo de cada tienda y puede
+  haber cambiado en su web:
   - Los lotes («7800X3D + placa») salen con su título, y también algún accesorio de marca poco conocida que no diga qué es.
-  - La consola solo va delante si el título empieza por su nombre y cuesta 150 € o más (`is_console`). Si la tienda no la tiene, salen
-    sus juegos y mandos.
+  - La consola solo va delante si se busca ella o su marca, y si el título empieza por su nombre y cuesta 150 € o más (`wants_console`,
+    `is_console`). «switch» a secas no cuenta: también es un conmutador de red. Si la tienda no la tiene, salen sus juegos y mandos.
+  - Con «ps5», una consola agotada sale antes que un juego disponible: decidir si se deja así.
   - Con más de 2.000 artículos que no valen por delante, una búsqueda no llega al que sí vale: es el tope de lecturas. La pantalla lo dice.
   - El orden de las genéricas falla en casos sueltos: un cargador llamado «Portátil y Móvil Tipo C» sale como portátil, y las lavadoras de
-    juguete o de camping, por baratas, van delante. «xbox» sigue enseñando antes mandos que consolas.
+    juguete o de camping, por baratas, van delante. Falta comprobar «xbox» con el catálogo real: ya adelanta las
+    consolas de 150 € o más.
     «ordenador» en Carrefour empieza por accesorios titulados «Ordenadores…». «intel» puede empezar por algo «Inteligente», y «coolmod», por
     un lote, porque sus artículos no llevan la marca en el título.
     En Carrefour, «playstation» empieza por una estación de recarga y juegos, y «roomba», por una batería: también son nombres de marca.
-  - Quien busca un juego de consola («mario kart 8 switch») ve antes la consola.
+  - Cada tienda aporta hasta 12 artículos y la lista común se corta en 20, así que una tienda puede quedar en `ok` sin ninguna fila. Subir
+    `MAX_OFFERS` a 36 o avisarlo en `storeNotice` (lo decide el dueño).
+  - Buscar un procesador también enseña equipos completos que lo llevan en el nombre. Descartarlos si la búsqueda empieza por un componente
+    y el título por un equipo, tras probarlo con el catálogo real.
+  - Si lo único que coincide tiene más de 72 h, la tienda responde `empty` y la web afirma que no lo tiene. Contar cuántas filas activas hay
+    así en producción y, si las hay, responder `incomplete`.
+  - Los catálogos se guardan 15 minutos en memoria por proceso: desactivar una tienda o sincronizarla puede tardar ese rato en notarse. La
+    primera lectura es de 200 filas; bajarla ahorraría transferencia, pero añadiría lecturas. Medirlo antes.
   - Un envío que la tienda no indica cuenta como 0 al ordenar, y los 12 artículos de cada tienda se eligen por precio sin envío.
   - Los avisos «Disponible» y el precio son los del catálogo diario. En Carrefour, 2 de 14 fichas miradas estaban agotadas, y
     el 2026-12-23 una lavadora costaba 35 € más en su web. En Coolmod, cuyo catálogo era del día anterior, un Galaxy S26 costaba 23 € más.
@@ -186,11 +219,10 @@
   Los chollos salen igual por el bot y el motivo queda en el log. Se dejó así porque el dueño pidió avisos solo por la sesión y por lo que no
   sale. Si molesta, un aviso tras varias horas seguidas sin animación.
 - **TD-98 — `cloudflared` y `db-backup` cargan el `.env` entero**, también `TELEGRAM_RELAY_TOKEN`, que con acceso a la red interna deja publicar en
-  el canal. Ya pasaba con las demás claves. Es un cambio del compose de producción: hacerlo aparte, dando a cada uno solo sus variables.
+  el canal. Ya pasaba con las demás claves. Es un cambio del compose de producción: hacerlo aparte, dando a cada uno solo sus variables. Con él,
+  revisar el aislamiento de los contenedores: usuario de la pasarela de WhatsApp, puerto de la API en la red local y carpeta de las copias.
 - **TD-100 — El número de mensaje de un envío resuelto más tarde no llega a `telegram_publications`**, solo a `telegram_relays`. Y si alguien copia a
   mano el mismo texto en el canal, puede apuntarse el suyo. Hoy nada lee ese número: hacerlo cuando haga falta.
-- **TD-104 — Una programación con la web pendiente no actualiza el precio.** Con 70 € en la ficha y 76 € en Amazon sale a 70 € (`publication_worker.py`,
-  condición `web_ready`). Ya pasaba, pero ahora puede ir directa al canal principal. Hasta un 10 % más caro: por encima se cancela.
 - **TD-105 — Detalles del panel de Telegram** (revisión de la PR #230): los 1024 caracteres se cuentan en UTF-16, así que un texto al límite con muchos
   emojis puede bloquearse de más, y uno de 950 a 1024 puede pasarse si falla la tarjeta y hay que añadir el precio; publicar un `link.amazon` sin ficha
   guardada no reconoce el producto al evitar repeticiones. La manual más larga tiene 495 caracteres.
@@ -209,6 +241,49 @@
 - **TD-83 — Hilo gris en las esquinas de la tarjeta clara, en tema claro.** El color se atenúa con la transparencia para que el recorte no
   deje un hilo blanco sobre la web oscura; en la tarjeta, sobre fondo claro, se ve una línea gris muy fina en las esquinas. En tema oscuro
   no se nota. Afecta a QNAP TS-233, Deco BE65 y Thunrlge. Arreglo: no atenuar el color en `_framed` ni en el lienzo cuando es una tarjeta.
+
+## 🟠 Media — revisión general (2026-12-24)
+
+- **TD-104 — Una programación con la web pendiente no actualiza el precio.** Con 70 € en la ficha y 76 € en Amazon sale a 70 € (`publication_worker.py`,
+  condición `web_ready`). Hasta un 10 % más caro: por encima se cancela. Sube de prioridad: las manuales van directas al canal principal y de ahí a las redes.
+- **TD-115 — Esperas con la conexión abierta y ediciones simultáneas.** (a) El envío desde el panel de Telegram, `_process_auto` y volver a la portada
+  automática de una categoría retienen la conexión a la base de datos mientras esperan fuera. En los envíos, mover el `commit` afecta a la
+  protección contra duplicados. (b) La revisión de precios puede pisar lo que alguien edite en el panel mientras consulta Amazon: releer
+  con bloqueo antes de escribir. (c) `notifications` no tiene índice único por alerta y chollo: hace falta una migración que antes quite los repetidos.
+- **TD-116 — Transferencia de los listados** ([ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md)). Los del blog leen el artículo entero para calcular el
+  tiempo de lectura: guardarlo en una columna. Los de chollos traen columnas que no usan.
+- **TD-117 — Tablas sin límite y lista de usuarios.** `notifications`, `admin_audit_log`, `telegram_relays` y el historial de tareas no se limpian nunca;
+  falta que el dueño fije cuánto conservar. El panel enseña como mucho 200 usuarios y no lo avisa.
+- **TD-118 — Colas de redes.** (a) Lo que salió en Telegram y se perdió para las redes por una caída solo se avisa: falta poder volver a encolarlo. (b) En
+  Facebook, los errores de permisos (10, 200 y 210) gastan los 5 intentos, a diferencia de Instagram. (c) Instagram, al agotar los intentos, no
+  pregunta si el contenedor llegó a publicarse. (d) Código parecido entre redes: `to_jpeg`/`fit_photo` y `channel_kind`. (e) Un 500 de Facebook con el error
+  en JSON se reintenta y podría duplicar si llegó a publicarse. (f) Un fallo de TLS al conectar con Facebook se da por publicado, con aviso, aunque no
+  salió: `requests` no distingue si falló al conectar o después. (g) La ventana de 24 h no es atómica en ninguna red: dos publicaciones simultáneas del
+  mismo chollo dejan dos en la cola. (h) Un chollo sin guardar en la web solo se repite en redes con el botón «Publicar otra vez».
+
+- **TD-107 — Publicador y editor del blog.** (a) Un artículo programado al que se le vacía algo obligatorio se publica igual, y el
+  autoguardado escribe directamente en el artículo ya publicado: el dueño decide cómo debe comportarse el editor. (b) Un fallo al bajar una foto o al
+  subirla a Storage para toda la pasada y se reintenta cada hora, repitiendo portada y subidas. (c) Si las tres carpetas más
+  antiguas fallan por algo que no es de ningún servicio, ocupan los tres intentos de cada pasada.
+- **TD-109 — Entrada y bienvenida en la web.** (a) Un admin que entra por `/login?redirect=/admin` acaba en la portada, porque `/admin` se
+  monta antes de que responda `/auth/me`: `admin.tsx` debe esperarla. (b) `registro.tsx` repite la petición de bienvenida que ya hace
+  `AuthProvider`, y la marca de «enviada» de la API no es atómica: dos peticiones a la vez pueden enviar dos correos.
+- **TD-110 — Pruebas y CI.** (a) Marcar como obligatorios en `main` los checks de la pasarela de WhatsApp y del mensajero (ajuste del dueño en
+  GitHub). (b) La mitad del tiempo de las unitarias es codificar WebP en las pruebas del publicador del blog: usar fotos pequeñas o dobles.
+  (c) Faltan pruebas del latido, de los límites diarios de `store_search`, del montaje de `deal_autopilot/factory.py` y de `server.js`, y un
+  humo de rembg. (d) `TelegramPanel.test.tsx` espera 700 ms reales. (e) Acciones de GitHub y Node 20 sin soporte; `pytest-asyncio` y `pip-audit`
+  sin fijar. (f) `uptime.yml` pide cada 15 min y GitHub lo ejecuta cada 3-10 h. (g) `test_scheduled_tasks_api.py` necesita un perfil que crea
+  `test_blog_api.py`: que cree el suyo.
+- **TD-111 — Subir Baileys a 7.0.2 o posterior.** En `develop` y probado contra WhatsApp; al hacerlo, quitar el acuse propio
+  (`whatsapp-gateway/src/status.js`) y ver si sobra el envío propio de imágenes. Guía: [`WHATSAPP.md`](../guides/WHATSAPP.md#cortes-cada-50-minutos).
+- **TD-112 — Archivos por quitar o mover.** `buenchollo-api/data/categories.json` lo escribe la aplicación en marcha y está versionado: pasarlo a la
+  base de datos. `.claude/skills` y `.agents/skills` son idénticas (8,7 MB cada una): dejar una cuando el dueño confirme qué herramienta lee
+  `.agents`. `scripts/manuals_to_main.py` y su prueba: borrar después del 2026-12-25 a las 14:00, cuando hayan salido las manuales pasadas al
+  canal principal. `scripts/backfill_canonical_urls.py`: borrar cuando se confirme que se ejecutó en producción (con TD-32). `public/email/` (5
+  imágenes) no se usa en el repositorio, pero puede estar enlazada desde correos enviados o plantillas de Supabase: comprobarlo y borrar.
+  `home-hero-neon.jpg` (544 KB): pasar a WebP.
+- **TD-113 — Revisiones de seguridad periódicas.** gitleaks solo mira los commits de cada push o PR: añadir una pasada semanal de todo el
+  historial. Repasar la configuración de producción con el informe de la revisión general, que tiene el dueño.
 
 ## 🟢 Baja — descarte de libros en el publicador del blog (2026-12-22)
 
@@ -250,11 +325,22 @@
   PVP). Queda Tradedoubler (MediaMarkt sigue sin feeds) para cerrarla.
 - **TD-47 — Deeplink de Tradedoubler sin ficha no documentado públicamente.** Solo se usa
   si el propietario lo confirma por programa («Deeplink verificado»).
-- **TD-48 — Programar publicaciones exige ASIN.** Los chollos de redes no se pueden
-  programar todavía (`scheduled_deals`); se publican a mano tras revisar.
-- **TD-49 — Catálogo local de feeds sin purga por desuso.** Una sincronización sustituye
-  la generación anterior, pero un feed deseleccionado conserva sus filas hasta borrarlo.
-  Añadir borrado al deseleccionar o a los N días según las condiciones de cada programa.
+- **TD-48 — Los chollos de redes no se pueden programar desde el panel.** El panel oculta la
+  programación en esos chollos, y el formulario con estado «programado» y el calendario piden un
+  ASIN válido. La API sí acepta una programación sin ASIN, pero el worker solo la envía a Telegram: la parte
+  web exige ASIN y falla sin él. Hoy se publican a mano tras revisar.
+- **TD-49 — Catálogo local de feeds sin purga por desuso.** Una sincronización sustituye la
+  generación anterior, pero un feed deseleccionado o un programa deshabilitado conservan sus
+  filas. Pesa más desde Carrefour: unos 117 MB de los 500 del plan gratuito. Borrarlas al
+  sincronizar y quitar a la vez `generation` y `last_synced_remote`; si no, al volver a marcar el
+  feed saldría «sin cambios» con el catálogo vacío.
+- **TD-108 — Afiliación y «Buscar en otras tiendas»: dos arreglos y una limpieza.** (a) Importar una
+  oferta o comprobar la adhesión retiene una conexión de la base de datos mientras responde la red
+  (3 intentos de 15 s; hay 5 conexiones por proceso): cerrar la transacción antes. (b) La
+  comprobación previa a publicar solo mira el dominio del enlace: comparar también el identificador
+  de afiliado de Awin con `AWIN_PUBLISHER_ID`. (c) `store_search` usa reglas internas de
+  `deal_autopilot`, `deals`, `blog_autopublish` y `products`: mover lo común a un sitio neutral cuando
+  la publicación automática esté asentada.
 
 ## 🟠 Media — catálogo permanente (Fase 1, 2026-11-06)
 
@@ -288,8 +374,7 @@
   dos líneas de precio o «⚠» sin selector de variante queda a medias) y no añade la fecha de
   fin si la publicación original no la tenía. (2) El panel registra los precios del chollo
   guardado, no los del texto editado si el formulario estaba sin guardar. (3) El panel no
-  descarta respuestas tardías al cargar la última publicación. (4) El flujo rápido heredado
-  (`/telegram/notify` sin `text`) no se registra ni pasa por el mensajero; no lo usa el frontend. (5) Reenviar a mano
+  descarta respuestas tardías al cargar la última publicación. (4) Cerrado el 2026-12-24. (5) Reenviar a mano
   desde el canal Admin al oficial no queda registrado.
 - **TD-40 — Columnas `restored_at`/`restored_deal_id` sin uso** en
   `scheduled_task_run_items` desde que no hay nada que restaurar. Se conservaron para no
@@ -354,19 +439,21 @@
   `process_deal_statuses`, pg_cron). Reproducir esas migraciones da otro esquema. El
   entorno local usa `pg_dump --schema-only` de producción (ver `docs/guides/LOCAL-ENV.md`).
   Proponer: generar una migración *baseline* SQL a partir del volcado real y archivar las
-  antiguas, para que un proyecto Supabase nuevo salga igual que producción.
+  antiguas, para que un proyecto Supabase nuevo salga igual que producción. `ix_deals_title_trgm` y los `idx_*` de Supabase tampoco están en los
+  modelos: `alembic revision --autogenerate` puede proponer borrarlos, así que hay que revisarlo a mano.
 
 - **TD-37 — Los clientes Supabase REST del backend ignoran `DATABASE_URL`.**
   `DealCleanerService` (scheduler), `SupabaseCategoryClient` (preview con IA) y la
   borrada de cuenta hablan con Supabase por REST/Admin API, no con la base configurada.
-  En producción da igual, pero en local obliga a mantener el scheduler apagado (su
-  limpieza borraría chollos de PRODUCCIÓN). Proponer: pasar la limpieza a SQLAlchemy.
+  En producción da igual, pero en local obliga a mantener el scheduler apagado: marcaría como
+  caducados chollos de PRODUCCIÓN (`mark_expired_deals`; ya no
+  borra ninguno). Proponer: pasar los dos a SQLAlchemy.
 
 ## 🟠 Media — scheduler colgado (incidente 2026-12-10)
 
 Arreglado en el PR #175 (desplegado el 2026-12-10): logs en `json-file` con rotación, logging por cola que no bloquea, `apscheduler` en `WARNING`, `command_timeout` de asyncpg y aviso de las programaciones con más de 15 min de retraso al chat privado `TELEGRAM_OPS_CHAT_ID`, nunca al canal Admin. A 2026-12-13 esa variable no está configurada en producción, así que el aviso queda solo en el log de la API ([pasos](08-deployment.md#-variables-clave-del-env-del-nas)). Queda:
 
-- **TD-72 — Sin vigilancia del scheduler en sí.** El aviso solo salta si hay programaciones pendientes: si el scheduler se para un día sin programaciones, nadie se entera (revisión de precios, colas de redes, resúmenes). Opción: latido del scheduler (fichero o fila en la BD) y `healthcheck` del contenedor o aviso desde la API si no avanza.
+- **TD-72 — Sin vigilancia del scheduler en sí.** El aviso solo salta si hay programaciones pendientes: si el scheduler se para un día sin programaciones, nadie se entera (revisión de precios, colas de redes, resúmenes). Opción: latido del scheduler (fichero o fila en la BD) y `healthcheck` del contenedor o aviso desde la API si no avanza. Además, los trabajos viven en memoria: lo que toque con el contenedor parado se pierde (el correo de las 21:00, el resumen del domingo, los catálogos de Awin). Guardar la última ejecución de cada uno permitiría recuperarlo y serviría de latido.
 - **TD-73 — Timeouts por lectura, no totales.** `requests` aplica el timeout a cada lectura: un servidor que manda datos muy despacio puede alargar una llamada (Amazon, descargas de imágenes) mucho más que el timeout nominal. Los clientes de supabase-py (portadas, blog) van con el timeout por defecto de su versión. Fijar plazos totales donde importe.
 
 ## 🟡 Baja — observabilidad y hardening de cuenta
@@ -376,20 +463,23 @@ Arreglado en el PR #175 (desplegado el 2026-12-10): logs en `json-file` con rota
   panel y fijarlo con una comprobación a 375 px en el E2E.
 
 - **TD-38 — Menores vistos en la prueba exhaustiva en local (2026-11-04).**
-  (a) `AppearanceToggle` (menú lateral) provoca un *hydration mismatch* en consola
-  (el tema se lee de `localStorage` solo en cliente). (c) Una subida de
+  Queda (c): una subida de
   más de 5 MB que se salta la validación del cliente recibe la conexión cerrada en vez del
   413 (la web ya valida antes de subir).
 
-- **TD-22 — Retirar los overrides npm temporales de `buenchollo-web`.**
+- **TD-22 — Retirar los overrides npm temporales de `buenchollo-web`.** `npm audit` completo no sale
+  limpio: quedan `jsdom`/`parse5` (salto de versión mayor), `minimatch` por typescript-eslint y
+  `postcss-selector-parser`, todo de desarrollo. `npm run audit:prod` sale limpio.
   `overrides.miniflare.undici = 7.30.1` existe porque `@cloudflare/vite-plugin`
   1.65.0 arrastra `undici` 7.29.1 vía `miniflare` (GHSA-4qv8-2p9j-2685,
   GHSA-f72v-6w45-q472, GHSA-xjj6-f33q-929c): quitarlo cuando una versión
   estable del plugin traiga `undici >= 7.30.1`.
   `overrides["@tailwindcss/typography"]["postcss-selector-parser"] = 6.1.5`
   (GHSA-rj75-hqrm-r3gf): quitarlo cuando `@tailwindcss/typography` deje de
-  fijar 6.0.10. Al retirar cada uno, `npm ls undici` /
-  `npm ls postcss-selector-parser` y `npm audit` deben seguir limpios.
+  fijar 6.0.10.
+  `overrides.ws = 8.23.1`: `@cloudflare/vite-plugin` 1.65.0 pide 8.22.0 y `miniflare`, 8.21.0; quitarlo
+  cuando ambos pidan 8.23.1 o posterior. Al retirar cada uno, `npm ls undici` /
+  `npm ls postcss-selector-parser` / `npm ls ws` y `npm run audit:prod` deben seguir limpios.
   Impacto bajo: son parches de la misma línea mayor, pero un override olvidado
   puede bloquear actualizaciones futuras.
 

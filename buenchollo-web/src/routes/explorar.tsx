@@ -7,7 +7,10 @@ import { DealResults } from "@/features/deals/components/DealResults";
 import { includesNoOffer } from "@/features/deals/lib/search";
 import { DealPagination } from "@/features/deals/components/DealPagination";
 import { StoreSearch } from "@/features/store-search/StoreSearch";
+import { NumberFilter } from "@/features/deals/components/NumberFilter";
 import { useAuth } from "@/hooks/useAuth";
+import { textParam } from "@/lib/search-params";
+import { SITE_URL } from "@/lib/site";
 import { z } from "zod";
 import { dealsService, favoritesApi } from "@/services/api/deals";
 import { categoriesService, type Category } from "@/services/api/categories";
@@ -15,15 +18,15 @@ import { ApiError } from "@/services/api/client";
 import { storesService, type Store } from "@/services/api/stores";
 
 const search = z.object({
-  q: z.string().optional(),
-  cat: z.string().optional(),
-  sub: z.string().optional(),
-  store: z.string().optional(),
-  min: z.number().min(0).optional(),
-  max: z.number().min(0).optional(),
-  disc: z.number().min(0).max(99).optional(),
-  sort: z.enum(["recent", "popular", "discount", "price_asc"]).optional(),
-  page: z.number().int().min(1).optional(),
+  q: textParam,
+  cat: textParam,
+  sub: textParam,
+  store: textParam,
+  min: z.number().min(0).optional().catch(undefined),
+  max: z.number().min(0).optional().catch(undefined),
+  disc: z.number().min(0).max(99).optional().catch(undefined),
+  sort: z.enum(["recent", "popular", "discount", "price_asc"]).optional().catch(undefined),
+  page: z.number().int().min(1).optional().catch(undefined),
 });
 
 /** Shape de los search params de /explorar. Compartido para que otros
@@ -36,7 +39,6 @@ function sortOf(sort: ExplorarSearch["sort"]): "recent" | "discount" | "price_as
   return !sort || sort === "popular" ? "recent" : sort;
 }
 
-const SITE = "https://buenchollotech.com";
 const PAGE_SIZE = 30;
 
 export const Route = createFileRoute("/explorar")({
@@ -56,11 +58,11 @@ export const Route = createFileRoute("/explorar")({
         content:
           "Filtra por categoría, tienda, precio y descuento. Encuentra el chollo que buscas.",
       },
-      { property: "og:url", content: `${SITE}/explorar` },
+      { property: "og:url", content: `${SITE_URL}/explorar` },
       { property: "og:type", content: "website" },
       { name: "robots", content: "noindex, follow" },
     ],
-    links: [{ rel: "canonical", href: `${SITE}/explorar` }],
+    links: [{ rel: "canonical", href: `${SITE_URL}/explorar` }],
   }),
 });
 
@@ -79,6 +81,7 @@ function ExplorePage() {
   const [failed, setFailed] = useState(false);
   const [total, setTotal] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
+  const [clears, setClears] = useState(0);
   const requestedPage = params.page ?? 1;
   const query = params.q?.trim();
   const filtered = [params.cat, params.sub, params.store, params.min, params.max, params.disc].some(
@@ -120,11 +123,13 @@ function ExplorePage() {
         (subcategory) => subcategory.slug === params.sub || subcategory.id === params.sub,
       )
     : undefined;
+  // Hasta que llegan las categorías no se sabe qué UUID pedir.
+  const waitingForCategories = Boolean(params.cat) && !filtersReady;
 
   useEffect(() => {
-    if (!filtersReady) return;
-    let cancelled = false;
     setLoading(true);
+    if (waitingForCategories) return;
+    let cancelled = false;
     dealsService
       .getPage({
         category_id: selectedCat?.id,
@@ -170,7 +175,7 @@ function ExplorePage() {
     return () => {
       cancelled = true;
     };
-  }, [filtersReady, nav, params, requestedPage, selectedCat?.id, selectedSub?.id]);
+  }, [waitingForCategories, nav, params, requestedPage, selectedCat?.id, selectedSub?.id]);
 
   useEffect(() => {
     if (!user) {
@@ -186,6 +191,11 @@ function ExplorePage() {
   const update = (patch: Partial<ExplorarSearch>) =>
     nav({ search: { ...params, ...patch, page: undefined } });
 
+  /** Filtro escrito a mano: parte de la URL del momento, que ha podido cambiar
+   *  mientras se escribía, y no añade un paso al botón Atrás. */
+  const updateTyped = (patch: Partial<ExplorarSearch>) =>
+    void nav({ search: (prev) => ({ ...prev, ...patch, page: undefined }), replace: true });
+
   const changePage = (nextPage: number) => {
     if (loading || nextPage < 1 || nextPage > totalPages || nextPage === currentPage) return;
     void nav({ search: { ...params, page: nextPage === 1 ? undefined : nextPage } });
@@ -195,23 +205,15 @@ function ExplorePage() {
     }
   };
 
-  // Sanitiza enteros >= 0 (acepta vacío => undefined). Limita opcionalmente con max.
-  const parseNonNeg = (v: string, max?: number): number | undefined => {
-    if (v === "" || v == null) return undefined;
-    const n = Math.floor(Number(v));
-    if (!Number.isFinite(n) || n < 0) return undefined;
-    return max != null ? Math.min(n, max) : n;
-  };
-
   return (
     <Layout>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
         <div className="font-mono text-cyan-glow text-xs mb-2">&gt; EXPLORAR CHOLLOS</div>
-        <h1 className="text-3xl sm:text-4xl font-bold tracking-tighter mb-6">
+        <h1 className="text-3xl sm:text-4xl font-bold tracking-tighter mb-6 break-words">
           Todos los chollos {params.q && <span className="text-cyan-glow">/ "{params.q}"</span>}
         </h1>
 
-        <div className="grid lg:grid-cols-[260px_1fr] gap-8">
+        <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[260px_minmax(0,1fr)] gap-8">
           {/* Filtros */}
           <aside className="rounded-xl bg-surface-800 border border-surface-700 p-5 h-fit space-y-5">
             <div>
@@ -287,37 +289,23 @@ function ExplorePage() {
                 Precio (€)
               </span>
               <div className="flex gap-2">
-                <input
+                <NumberFilter
+                  key={`min-${clears}`}
                   id="filter-min"
                   aria-labelledby="filter-price-label"
                   aria-label="Precio mínimo en euros"
-                  type="number"
-                  min={0}
-                  step={1}
-                  inputMode="numeric"
                   placeholder="Min"
-                  value={params.min ?? ""}
-                  onKeyDown={(e) => {
-                    if (e.key === "-" || e.key === "e" || e.key === "+") e.preventDefault();
-                  }}
-                  onChange={(e) => update({ min: parseNonNeg(e.target.value) })}
-                  className="w-full rounded-lg bg-surface-900 border border-surface-700 px-2 py-2 text-sm font-mono"
+                  value={params.min}
+                  onCommit={(min) => updateTyped({ min })}
                 />
-                <input
+                <NumberFilter
+                  key={`max-${clears}`}
                   id="filter-max"
                   aria-labelledby="filter-price-label"
                   aria-label="Precio máximo en euros"
-                  type="number"
-                  min={0}
-                  step={1}
-                  inputMode="numeric"
                   placeholder="Max"
-                  value={params.max ?? ""}
-                  onKeyDown={(e) => {
-                    if (e.key === "-" || e.key === "e" || e.key === "+") e.preventDefault();
-                  }}
-                  onChange={(e) => update({ max: parseNonNeg(e.target.value) })}
-                  className="w-full rounded-lg bg-surface-900 border border-surface-700 px-2 py-2 text-sm font-mono"
+                  value={params.max}
+                  onCommit={(max) => updateTyped({ max })}
                 />
               </div>
               {params.min != null && params.max != null && params.max < params.min && (
@@ -331,24 +319,20 @@ function ExplorePage() {
               >
                 Descuento mín. %
               </label>
-              <input
+              <NumberFilter
+                key={`disc-${clears}`}
                 id="filter-disc"
-                type="number"
-                min={0}
                 max={99}
-                step={1}
-                inputMode="numeric"
                 placeholder="Ej: 30"
-                value={params.disc ?? ""}
-                onKeyDown={(e) => {
-                  if (e.key === "-" || e.key === "e" || e.key === "+") e.preventDefault();
-                }}
-                onChange={(e) => update({ disc: parseNonNeg(e.target.value, 99) })}
-                className="w-full rounded-lg bg-surface-900 border border-surface-700 px-2 py-2 text-sm font-mono"
+                value={params.disc}
+                onCommit={(disc) => updateTyped({ disc })}
               />
             </div>
             <button
-              onClick={() => nav({ search: {} })}
+              onClick={() => {
+                setClears((n) => n + 1);
+                void nav({ search: {} });
+              }}
               className="w-full rounded-lg font-mono text-xs border border-surface-700 py-2 hover:border-alert-red hover:text-alert-red transition-colors"
             >
               LIMPIAR FILTROS
@@ -362,6 +346,7 @@ function ExplorePage() {
                 {loading ? "CARGANDO..." : failed ? "" : `${total} RESULTADOS`}
               </span>
               <select
+                aria-label="Ordenar por"
                 value={sortOf(params.sort)}
                 onChange={(e) => update({ sort: e.target.value as ExplorarSearch["sort"] })}
                 className="rounded-lg bg-surface-900 border border-surface-700 px-2 py-2 text-sm font-mono"
@@ -400,7 +385,7 @@ function ExplorePage() {
                 key={query}
                 query={query}
                 highlight={deals.length === 0 ? noDealsTitle : undefined}
-                ready={filtersReady && !loading}
+                ready={!waitingForCategories && !loading}
               />
             )}
           </div>

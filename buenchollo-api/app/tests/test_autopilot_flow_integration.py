@@ -1668,11 +1668,11 @@ async def test_la_revision_diaria_olvida_lo_automatico_terminado(world):
 async def test_cupo_de_redes_solo_frena_lo_automatico(world):
     now = next_day_at(8, 5)
     async with world.session() as s:
-        async def queue(automatic):
+        async def queue(i, automatic):
             return await queue_facebook_post(
-                s, world.settings, deal_id=None, telegram_text="🍄 X\n\n🛒 https://a.es", card=b"i", image_url=None,
+                s, world.settings, deal_id=None, telegram_text=f"🍄 X{i}\n\n🛒 https://a.es", card=b"i", image_url=None,
                 automatic=automatic, now=now)
-        assert [await queue(a) for a in (True, True, False, True, False)] == [True, False, True, False, True]
+        assert [await queue(i, a) for i, a in enumerate((True, True, False, True, False))] == [True, False, True, False, True]
 
 
 # ── Precio anterior: recomendado, comprobado o inflado ───────────────────────

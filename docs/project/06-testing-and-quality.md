@@ -1,9 +1,10 @@
 # 🧪 06 · Testing y calidad
 
-> **TL;DR** · **1 903 tests automatizados** (backend 1 216 unitarios + 66 de integración,
-> frontend 584 Vitest, 37 E2E; recuento del 2026-12-03). Pirámide unit/integration/E2E. Coverage estratégico
-> 100/80/0 con threshold automático en `src/lib/**`. Gates en 3 niveles
-> (pre-commit, pre-push, CI).
+> **TL;DR** · Pytest (unitarios y de integración con Postgres), Vitest y
+> Playwright. Cobertura estratégica 100/80/0, con umbral automático en
+> `src/lib/**`. Controles en 3 niveles (pre-commit, pre-push, CI). Qué se
+> ejecuta y si pasa lo dice la CI (`.github/workflows/ci.yml`); aquí no se
+> apuntan cifras, porque caducan.
 >
 > 📐 La justificación de la estrategia vive en
 > [ADR-008](../adr/ADR-008-estrategia-calidad-testing.md).
@@ -12,27 +13,16 @@
 
 ## 📊 Suite total
 
-```
-                    ┌──────────────────────────┐
-                    │  🎭 E2E (37 tests)       │   12 specs Playwright + chromium
-                    └──────────────────────────┘
-              ┌──────────────────────────────────┐
-              │  🔗 Integración backend (66)     │   pytest -m integration · Postgres real en CI
-              └──────────────────────────────────┘
-       ┌────────────────────────────────────────────────┐
-       │  ⚛️ Unit + RTL (1 800 = 1 216 pytest + 584 vitest) │   corren en CI en cada push
-       └────────────────────────────────────────────────┘
+| Capa | Herramienta | Dónde corre |
+|---|---|---|
+| Unitarios backend | `pytest -m "not integration"`, sin BD | CI |
+| Integración backend | `pytest -m integration`, con Postgres | CI (Postgres 16 desechable) |
+| Unitarios y componentes web | Vitest + Testing Library | pre-push y CI |
+| E2E | Playwright (chromium), en desarrollo y sobre la compilación de producción | CI |
+| Pasarela de WhatsApp | `npm test` en `whatsapp-gateway/` | CI |
+| Mensajero de Telegram | `telegram-mensajero.yml` | CI, si cambia |
 
-  Total: 1 903 tests (recuento 2026-12-03: pytest --collect-only y vitest run)
-```
-
-| Cobertura | Valor |
-|---|---|
-| Backend | 83 % |
-| Frontend (global) | 39 % |
-| Frontend `src/lib/**` | ≥ 90 % (umbral que rompe el CI) |
-
-Las cifras son una fotografía fechada: la autoridad es `.github/workflows/ci.yml`.
+`src/lib/**` tiene un umbral de cobertura del 90 % que rompe la CI.
 
 ---
 
@@ -41,8 +31,8 @@ Las cifras son una fotografía fechada: la autoridad es `.github/workflows/ci.ym
 ### 🐍 Backend (`buenchollo-api/`)
 
 ```bash
-pytest                              # toda la suite (necesita Postgres real para integración)
-pytest -q -m "not integration"      # 1 216 tests, rápido, sin BD
+pytest                              # toda la suite (la integración se salta si DATABASE_URL no es local)
+pytest -q -m "not integration"      # unitarios, rápido, sin BD
 pytest app/tests/test_deal_service.py -v   # un fichero concreto
 pytest -k "duplicate"               # tests cuyo nombre incluye "duplicate"
 ```
@@ -51,9 +41,9 @@ pytest -k "duplicate"               # tests cuyo nombre incluye "duplicate"
 
 ```bash
 npm run test                        # vitest watch (desarrollo)
-npm run test:run                    # 584 tests one-shot (81 ficheros)
+npm run test:run                    # una pasada
 npm run test:coverage               # + reporte HTML en coverage/
-npm run test:e2e                    # 37 tests Playwright en 12 specs (levanta dev server)
+npm run test:e2e                    # Playwright (levanta dev server)
 npm run test:e2e:prod               # los mismos + ssr.spec.ts sobre la compilación de producción (wrangler)
 npm run test:e2e:prod -- ssr        # solo el SSR: datos por petición, caché del navegador e hidratación
 npm run test:e2e:ui                 # modo UI interactivo
@@ -123,17 +113,6 @@ thresholds: {
 ```
 
 > 🚨 Si baja, CI rompe.
-
-#### Estado real por archivo
-
-| Archivo | Coverage |
-|---|---|
-| `src/lib/errors.ts` | **100%** |
-| `src/lib/format.ts` | 96.07% |
-| `src/lib/validation/deals.ts` | **100%** |
-| `src/lib/validation/alerts.ts` | **100%** |
-| `src/lib/utils.ts` | **100%** |
-| `src/lib/constants.ts` | **100%** |
 
 ### ⚫ INFRASTRUCTURE — excluido
 
@@ -232,9 +211,11 @@ el feedback. El smoke manual previo a un release está en
                                                             ▼
                                                     ┌───────────────┐
                                                     │ ⚙️ CI         │
-                                                    │   5 jobs:     │
+                                                    │   jobs:       │
                                                     │   - backend   │
-                                                    │   - integration│
+                                                    │   - integración│
+                                                    │   - imagen    │
+                                                    │   - whatsapp  │
                                                     │   - frontend  │
                                                     │   - e2e       │
                                                     │   - security  │
@@ -266,11 +247,16 @@ git push --no-verify
 
 | Job | Comprueba |
 |---|---|
-| 🐍 `backend` | `pytest -m "not integration"` |
+| 🐍 `backend` | `ruff check` y `pytest -m "not integration"` |
 | 🔗 `backend-integration` | `pytest -m integration` contra PostgreSQL como servicio |
+| 🐳 `backend-image` | que la imagen Docker de la API se construye |
+| 💬 `whatsapp-gateway` | tests de la pasarela y construcción de su imagen |
 | ⚛️ `frontend` | typecheck + ESLint + Vitest con coverage threshold |
-| 🎭 `e2e` | Playwright chromium con webServer |
+| 🎭 `e2e` | Playwright chromium con webServer, y otra vez sobre la compilación de producción (`test:e2e:prod`) |
 | 🛡️ `security-audit` | `pip-audit`, `npm run audit:prod` (npm audit de producción con excepciones fechadas), `gitleaks` |
+
+La CI corre al subir a `main` o `develop` y en las PR a cualquiera de las dos. Aparte están
+`telegram-mensajero.yml` y `uptime.yml` (vigila que la web y la API respondan).
 
 > 🚨 Si **cualquier job** falla, el commit aparece rojo y no se debe mergear.
 
@@ -296,7 +282,7 @@ Tres tiers documentados con umbrales verde/amarillo/rojo:
 | Item | Por qué se asume |
 |---|---|
 | 📷 Visual regression (`toHaveScreenshot`) | Brittleness sin valor en una UI que aún itera |
-| 🎭 Page Object Model elaborado | Con 12 specs, helpers ad-hoc (`e2e/support/`) siguen siendo más legibles; reconsiderar si crecen mucho |
+| 🎭 Page Object Model elaborado | Los helpers ad-hoc (`e2e/support/`) siguen siendo más legibles; reconsiderar si crecen mucho |
 | 🛠️ Tests E2E completos del admin | OAuth Google requiere mocks complejos |
 
 ---

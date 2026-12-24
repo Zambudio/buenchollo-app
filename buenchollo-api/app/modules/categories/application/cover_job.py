@@ -15,7 +15,7 @@ async def _run(settings: Settings) -> None:
 
     async with job_session(settings) as session:
         try:
-            result = await build_cover_service(session, settings).refresh()
+            result = await build_cover_service(session, settings).refresh(session.commit)
             await session.commit()
             logger.info(
                 "Portadas de categorías: %s desde chollos, %s desde Amazon, %s sin foto",

@@ -3,17 +3,16 @@
 ## Estado
 
 **Aceptado** · 2026-06-02 · formaliza decisiones tomadas durante el
-sprint Q1–Q7.
+sprint Q1–Q7. Sin cifras de pruebas: caducan, y la autoridad es
+[`ci.yml`](../../.github/workflows/ci.yml).
 
 ## Contexto
 
-El backend disponía de pytest (87 tests verdes en una pirámide
-adecuada), pero el frontend no tenía ningún test automatizado: ni
+El backend disponía de pytest, pero el frontend no tenía ningún test automatizado: ni
 Vitest, ni Playwright, ni Husky, ni coverage. La calidad del frontend
 descansaba exclusivamente en ESLint estricto + TypeScript strict.
 Faltaba además una respuesta explícita a tres preguntas clásicas de
 calidad:
-módulo de Calidad:
 
 1. ¿Qué coverage perseguimos y por qué?
 2. ¿Qué quality gates aplicamos y dónde?
@@ -25,16 +24,11 @@ Adoptar una estrategia de calidad articulada en cinco puntos:
 
 ### 1. Pirámide de testing con proporciones definidas
 
-- **Unit**: 137 tests (78 pytest backend + 59 Vitest frontend). Cubren
-  lógica pura. < 5 ms por test.
-- **Integration**: 13 tests Vitest + Testing Library + userEvent.
-  Cubren componentes user-centric con mocks sólo en fronteras
-  (auth, red, sonner). < 100 ms por test.
-- **E2E**: 8 tests Playwright + chromium. Sólo flujos críticos
-  (shell carga, búsqueda redirige, guard de admin). < 1 s por test.
-
-Total: **167 tests automatizados** que se ejecutan en ~13 segundos
-sumando todas las suites.
+- **Unit** (la mayoría): pytest y Vitest. Cubren lógica pura.
+- **Integration**: componentes con Vitest + Testing Library + userEvent y
+  mocks sólo en fronteras (auth, red, sonner); en el backend, repositorios y
+  endpoints importantes contra un Postgres real.
+- **E2E** (pocos): Playwright + chromium. Sólo flujos críticos.
 
 ### 2. Coverage estratégico 100/80/0
 
@@ -57,12 +51,11 @@ Si baja, CI rompe.
 ### 3. Quality gates en tres niveles
 
 - **Pre-commit (Husky, ~10s)**: lint + typecheck.
-- **Pre-push (Husky, ~3s)**: `npm run test:run` (72 Vitest unit + integration).
-- **CI (GitHub Actions)**: 4 jobs en cada push y PR a `main`:
-  - `backend` → `pytest -m "not integration"`.
-  - `frontend` → typecheck + ESLint + `npm run test:coverage` con artifact.
-  - `e2e` → Playwright chromium con webServer; artifact HTML report en fallo.
-  - `security-audit` → `pip-audit`, `npm audit --omit=dev`, gitleaks.
+- **Pre-push (Husky, ~3s)**: `npm run test:run`.
+- **CI (GitHub Actions)**: al subir a `main` o `develop` y en las PR a esas ramas.
+  Los jobs (backend, integración con Postgres, imágenes Docker, pasarela de
+  WhatsApp, frontend, E2E y auditoría de seguridad) se describen en
+  [`06-testing-and-quality.md`](../project/06-testing-and-quality.md) (apartado «CI»).
 
 ### 4. Convenciones de tests user-centric
 
@@ -95,8 +88,7 @@ Con umbrales verde/amarillo/rojo y acción prescrita si entran en rojo
 - El threshold automático sobre `src/lib/**` protege lo que **puede
   romper el negocio** (cálculo de descuentos, validaciones de
   formularios, type guards de errores).
-- El 80% de IMPORTANT se cumple en la práctica con los 13 integration
-  tests, sin gate automático que obligue a tests inútiles.
+- El 80% de IMPORTANT se persigue con los tests de componentes, sin gate automático que obligue a tests inútiles.
 - El 0% de INFRASTRUCTURE evita escribir tests sobre constantes (que
   serían tautológicos).
 
@@ -127,9 +119,8 @@ estar roto al renderizarse.
 
 ### A3: Testing trophy (muchos integration tests)
 
-**Rechazada**. Integration tests son ~20x más lentos que unit. Para
-167 tests, la suite pasaría de 13 segundos a 4-5 minutos, lo que
-rompería el ciclo de feedback rápido necesario en Husky pre-push.
+**Rechazada**. Integration tests son ~20x más lentos que unit. La
+suite pasaría de segundos a minutos, lo que rompería el ciclo de feedback rápido necesario en Husky pre-push.
 
 ### A4: Sin quality gates locales, sólo CI
 
@@ -159,13 +150,12 @@ deuda asumida.
 
 ### Ventajas
 
-- **Suite rápida** (13 s total) permite ciclo de feedback de minutos.
+- **Suite rápida**: permite ciclo de feedback de minutos.
 - **Coverage threshold automático** detecta regresiones de cobertura
   en CORE sin esfuerzo manual.
 - **Husky pre-push** garantiza que main siempre arranca de un estado
   verde.
-- **CI con 4 jobs independientes** identifica claramente dónde falla
-  (backend / frontend / E2E / security).
+- **CI con jobs independientes**: identifica claramente dónde falla.
 - **Métricas accionables** permiten conversaciones objetivas sobre
   calidad sin recurrir a métricas de vanidad.
 
@@ -176,9 +166,9 @@ deuda asumida.
   los E2E a shell + rutas + guards.
 - **Husky pre-commit añade ~10 s** a cada commit. Mitigable con
   `--no-verify` en emergencias documentadas.
-- **Tests integración no corren en CI** (requieren Postgres real,
-  Supabase no levantable en GitHub Actions). Mitigado con marker
-  `@pytest.mark.integration` y ejecución manual antes de release.
+- **Los tests de integración necesitan Postgres**. Van aparte, con el marker
+  `@pytest.mark.integration`, y la CI los corre con un Postgres 16 desechable
+  (al adoptar este ADR solo se ejecutaban a mano).
 
 ### Efectos futuros
 

@@ -19,7 +19,7 @@ from PIL import Image, ImageOps
 
 from app.core.channels import whatsapp_publishes
 from app.core.config import Settings
-from app.core.network_posts import has_room_for_automatic, start_of_day
+from app.core.network_posts import DEDUP_WINDOW, has_room_for_automatic, start_of_day
 from app.modules.whatsapp.domain.models import WhatsAppPost
 from app.modules.whatsapp.domain.text import channel_text
 from app.modules.whatsapp.infrastructure.repository import WhatsAppRepository
@@ -28,9 +28,6 @@ logger = logging.getLogger(__name__)
 
 MAX_SIDE = 1600
 MAX_SOURCE_PIXELS = 24_000_000
-# El mismo chollo no se repite en el Canal en este plazo (p. ej. si sale en el
-# canal principal y en el Admin, o si se reenvía desde el panel).
-DEDUP_WINDOW = timedelta(hours=24)
 # Margen aleatorio entre Telegram y WhatsApp: no sale todo «al segundo».
 DELAY_SECONDS = (45, 180)
 
@@ -59,7 +56,7 @@ def to_jpeg(raw: bytes | None) -> bytes | None:
 def goes_to_whatsapp(channel_id: str | None, settings: Settings) -> bool:
     """Si un chollo publicado en ese canal de Telegram va también al Canal de
     WhatsApp. `WHATSAPP_CHANNELS`: `main` (canal público) y/o `admin` (canal
-    Admin, donde salen las publicaciones programadas)."""
+    Admin)."""
     return whatsapp_publishes(channel_id, settings)
 
 

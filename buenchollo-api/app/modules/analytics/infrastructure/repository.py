@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from urllib.parse import unquote
 
-from sqlalchemy import select, text, update
+from sqlalchemy import Row, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,20 +24,21 @@ class AnalyticsRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def _published_blog_post(self, path: str) -> BlogPost | None:
+    async def _published_blog_post(self, path: str) -> Row | None:
         slug = _blog_slug_from_path(path)
         if not slug:
             return None
         now = datetime.now(timezone.utc)
         result = await self.session.execute(
-            select(BlogPost).where(
+            # Sin `content`: el artículo entero viajaría en cada visita (ADR-028).
+            select(BlogPost.id, BlogPost.view_count).where(
                 BlogPost.slug == slug,
                 BlogPost.status == "published",
                 BlogPost.published_at.is_not(None),
                 BlogPost.published_at <= now,
             )
         )
-        return result.scalars().first()
+        return result.first()
 
     async def record_page_view(self, event: PageViewEvent) -> int | None:
         post = await self._published_blog_post(event.path)

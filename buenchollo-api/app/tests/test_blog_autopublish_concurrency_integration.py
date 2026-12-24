@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core import events
@@ -30,12 +30,13 @@ from app.modules.blog.domain.models import BlogCategory, BlogPost
 from app.modules.blog.infrastructure import repository as blog_repository
 from app.modules.blog_autopublish.application import job
 from app.modules.blog_autopublish.application import requeue as requeue_module
+from app.modules.blog_autopublish.application import service as service_module
 from app.modules.blog_autopublish.application.builder import ArticleBuilder, BuiltArticle
 from app.modules.blog_autopublish.application.job import run_cycle
 from app.modules.blog_autopublish.application.requeue import BackupError, each, requeue, restore, row_values
 from app.modules.blog_autopublish.application.service import AutopublishService
 from app.modules.blog_autopublish.domain.article import Article, ArticleMeta
-from app.modules.blog_autopublish.domain.calendar import TIMEZONE
+from app.modules.blog_autopublish.domain.calendar import TIMEZONE, publish_at
 from app.modules.blog_autopublish.domain.models import ALERT_KEY, IMPORT_STATUSES, BlogDriveImport
 from app.modules.blog_autopublish.domain.ports import AIUnavailableError, AmazonCandidate, FolderRef
 from app.modules.blog_autopublish.infrastructure.repository import DriveImportRepository
@@ -167,18 +168,120 @@ async def test_dos_pasadas_no_ocupan_el_mismo_dia_con_carpetas_distintas(engine,
     assert await _count(engine, BlogPost, BlogPost.slug, tag) == 1
 
 
-async def test_si_falla_se_libera_la_reserva_y_se_reintenta(engine, ctx):
+async def test_si_falla_se_libera_la_reserva_y_se_reintenta(engine, ctx, alerts):
     tag, user_id = ctx
     folder = FolderRef(f"it-{tag}-ssd", "SSD", datetime(2031, 1, 1, tzinfo=timezone.utc))
     barrier = threading.Barrier(1)
 
-    with pytest.raises(RuntimeError):
-        await _cycle(engine, _Source([folder], barrier), _Builder(tag, fail=True), user_id)
+    await _cycle(engine, _Source([folder], barrier), _Builder(tag, fail=True), user_id)
     assert await _count(engine, BlogDriveImport, BlogDriveImport.drive_folder_id, tag) == 0
 
     await _cycle(engine, _Source([folder], barrier), _Builder(tag), user_id)
     assert await _count(engine, BlogPost, BlogPost.slug, tag) == 1
     assert await _count(engine, BlogDriveImport, BlogDriveImport.drive_folder_id, tag) == 1
+
+
+async def _claimed(engine, folder_id, age):
+    """Reserva de una pasada que ya no da señales desde hace `age`."""
+    async with AsyncSession(engine) as session:
+        await DriveImportRepository(session).claim(folder_id, "Reservada", publish_at(NOW.astimezone(TIMEZONE).date()))
+        await _age(session, folder_id, age)
+
+
+async def _age(session, folder_id, age):
+    await session.execute(
+        update(BlogDriveImport).where(BlogDriveImport.drive_folder_id == folder_id).values(updated_at=func.now() - age)
+    )
+    await session.commit()
+
+
+async def test_la_pasada_siguiente_recupera_la_carpeta_de_una_que_murio(engine, ctx):
+    """Muerta a las :10, la pasada de las :40 publica ese mismo día."""
+    tag, user_id = ctx
+    folder = FolderRef(f"it-{tag}-reinicio", "Reinicio", datetime(2031, 1, 1, tzinfo=timezone.utc))
+    await _claimed(engine, folder.id, timedelta(minutes=31))
+
+    summary = await _cycle(engine, _Source([folder], threading.Barrier(1)), _Builder(tag), user_id)
+
+    assert "programado" in summary or "sin artículo completo" in summary, summary
+    assert await _count(engine, BlogPost, BlogPost.slug, tag) == 1
+
+
+async def test_una_importacion_larga_renueva_su_reserva_y_nadie_la_pisa(engine, ctx, monkeypatch):
+    tag, user_id = ctx
+    folder = FolderRef(f"it-{tag}-larga", "Larga", datetime(2031, 1, 1, tzinfo=timezone.utc))
+    monkeypatch.setattr(service_module, "CLAIM_RENEWAL", timedelta(milliseconds=100))
+    started, finish = threading.Event(), threading.Event()
+
+    class Slow(_Builder):
+        def build(self, folder, categories):
+            started.set()
+            finish.wait(20)
+            return super().build(folder, categories)
+
+    slow, other = Slow(tag), _Builder(tag)
+    running = asyncio.create_task(_cycle(engine, _Source([folder], threading.Barrier(1)), slow, user_id))
+    try:
+        await asyncio.to_thread(started.wait, 20)
+        async with AsyncSession(engine) as session:
+            await _age(session, folder.id, timedelta(hours=3))
+        for _ in range(100):
+            async with AsyncSession(engine) as session:
+                if folder.id in await DriveImportRepository(session).known_folder_ids():
+                    break
+            await asyncio.sleep(0.05)
+        else:
+            pytest.fail("la reserva no se ha renovado")
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            result = await AutopublishService(session, None, other, user_id).import_folder(folder, None)
+        assert result.status == "busy"
+    finally:
+        finish.set()
+        await running
+
+    assert (slow.builds, other.builds) == (1, 0)
+    assert await _count(engine, BlogPost, BlogPost.slug, tag) == 1
+
+
+async def test_un_corte_al_renovar_no_tira_la_importacion(engine, ctx, monkeypatch):
+    tag, user_id = ctx
+    folder = FolderRef(f"it-{tag}-corte", "Corte", datetime(2031, 1, 1, tzinfo=timezone.utc))
+    monkeypatch.setattr(service_module, "CLAIM_RENEWAL", timedelta(milliseconds=20))
+    tried = threading.Event()
+
+    async def broken(self, folder_id):
+        tried.set()
+        raise OSError("corte")
+
+    monkeypatch.setattr(DriveImportRepository, "renew_claim", broken)
+
+    class Slow(_Builder):
+        def build(self, folder, categories):
+            assert tried.wait(20)
+            return super().build(folder, categories)
+
+    await _cycle(engine, _Source([folder], threading.Barrier(1)), Slow(tag), user_id)
+    assert await _count(engine, BlogPost, BlogPost.slug, tag) == 1
+
+
+async def test_una_carpeta_mala_no_impide_importar_la_siguiente(engine, ctx, alerts):
+    tag, user_id = ctx
+    folders = [FolderRef(f"it-{tag}-{name}", name, datetime(2031, 1, day, tzinfo=timezone.utc))
+               for day, name in ((1, "mala"), (2, "buena"))]
+
+    class Picky(_Builder):
+        def build(self, folder, categories):
+            if folder.name == "mala":
+                raise RuntimeError("algo de esta carpeta")
+            return super().build(folder, categories)
+
+    await _cycle(engine, _Source(folders, threading.Barrier(1)), Picky(tag), user_id)
+
+    async with AsyncSession(engine) as session:
+        known = await DriveImportRepository(session).known_folder_ids()
+    assert folders[1].id in known and folders[0].id not in known, "la mala sigue en la cola"
+    assert await _count(engine, BlogPost, BlogPost.slug, tag) == 1
+    assert any("«mala»: RuntimeError" in text for text in alerts)
 
 
 async def _published_import(engine, tag, user_id, name="mesh", status="scheduled", age=None):
@@ -268,6 +371,26 @@ async def test_una_reserva_moving_caducada_se_recupera(engine, ctx):
     assert await _sync(engine, mover, user_id) == 1
     assert mover.moved == [f"it-{tag}-mesh"]
     assert (await _status(engine, record_id)).status == "published"
+
+
+async def test_una_carpeta_duplicada_no_se_archiva_sola(engine, ctx):
+    tag, user_id = ctx
+    record_id = await _published_import(engine, tag, user_id, status="duplicate")
+    mover = _Mover()
+
+    assert await _sync(engine, mover, user_id) == 0
+    assert mover.moved == [] and (await _status(engine, record_id)).status == "duplicate"
+
+
+async def test_mover_lo_publicado_no_lee_los_articulos(engine, ctx):
+    """Cada borrador pendiente se mira cada hora: solo hace falta su estado (ADR-028)."""
+    tag, user_id = ctx
+    await _published_import(engine, tag, user_id)
+    seen = []
+    event.listen(engine.sync_engine, "before_cursor_execute", lambda *args: seen.append(args[2]))
+
+    assert await _sync(engine, _Mover(), user_id) == 1
+    assert any("blog_posts" in sql for sql in seen) and not any("blog_posts.content" in sql for sql in seen)
 
 
 # ── IA caída: un solo aviso ──────────────────────────────────────────────────

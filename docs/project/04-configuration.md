@@ -16,7 +16,7 @@
 | 🔒 `DATABASE_URL` | Conexión asyncpg al pooler PgBouncer (puerto **6543**) | `postgresql+asyncpg://postgres.<ref>:<pwd>@aws-0-…pooler.supabase.com:6543/postgres` |
 | 🔑 `SUPABASE_URL` | URL del proyecto (sin `/rest/v1/`) | `https://<ref>.supabase.co` |
 | 🔐 `SUPABASE_KEY` | **service_role key** (privada, bypassa RLS). **NO** la anon key | `eyJ...` |
-| 🌐 `CORS_ORIGINS` | Lista separada por comas. ⚠️ Nunca `*` en producción | `http://localhost:8080,http://localhost:8081` |
+| 🌐 `CORS_ORIGINS` | Lista separada por comas. ⚠️ Con `APP_ENV=production` la API no arranca si lleva `*`, que es el valor por defecto si falta | `http://localhost:8080,http://localhost:8081` |
 
 `SUPABASE_JWT_SECRET` solo es necesario para proyectos antiguos que todavía
 firmen JWT con HS256. La configuración actual valida ES256 mediante JWKS y puede
@@ -27,7 +27,7 @@ dejarlo vacío.
 | Variable | Default | Descripción |
 |---|---|---|
 | `APP_NAME` | `BuenChollo API` | Nombre que se loguea al arrancar |
-| `APP_ENV` | `local` | `local` · `staging` · `production`. En `production` se activa HSTS y warning si `CORS_ORIGINS=*` |
+| `APP_ENV` | `local` | `local` · `staging` · `production`. En `production` se activa HSTS, se desactiva `/docs` y la API no arranca si `CORS_ORIGINS` lleva `*` |
 | `LOG_LEVEL` | `INFO` | `DEBUG` · `INFO` · `WARNING` · `ERROR`. ⚠️ Nunca DEBUG en prod |
 | `LOG_FORMAT` | `json` | `json` (Loki/ELK) o `text` (legible local) |
 | `RATE_LIMIT_ENABLED` | `true` | Desactiva todos los `@limiter.limit` sin tocar código |
@@ -62,9 +62,6 @@ de los identificadores seudónimos, no descifra datos anteriores.
 | `AMAZON_AFFILIATE_TAG` | p.ej. `buenchollo0b-21`. **No puede estar vacío con `APP_ENV=production`**: la API se niega a arrancar (validador de `Settings`). Es el tag que se fuerza en todo enlace `amazon.es` publicado |
 | `AMAZON_API_VERSION` | `3.2` (no cambiar salvo indicación de Amazon) |
 | `AMAZON_CREDENTIAL_VERSION` | Override opcional de la versión enviada en la credencial; vacío hereda `AMAZON_API_VERSION` |
-| `AMAZON_MARKETPLACE` | `www.amazon.es` |
-| `AMAZON_AUTH_ENDPOINT` | Endpoint OAuth de Amazon; por defecto `https://api.amazon.co.uk/auth/o2/token` |
-| `AMAZON_OAUTH_SCOPE` | Scope OAuth; por defecto `creatorsapi::default` |
 
 ### 🤖 Motor de IA Unificado (OmniRoute / OpenCode / Modelos Gratuitos / Fallback)
 
@@ -76,20 +73,21 @@ de los identificadores seudónimos, no descifra datos anteriores.
 | `AI_FALLBACK_MODELS` | — | Cascada de modelos separados por comas si el principal falla (429/timeout) |
 | `AI_API_KEY` | — | Clave de API o token (opcional si OmniRoute local no requiere auth) |
 | `AI_TEMPERATURE` | — | Temperatura por defecto (`0.2`) |
-| `AI_TIMEOUT_SECONDS` | — | Timeout de peticiones LLM en segundos (`25.0`) |
-| `AI_MAX_EMPTY_RESPONSES` | — | Máximo de respuestas vacías toleradas antes de agotar el fallback (`3`) |
+| `AI_TIMEOUT_SECONDS` | — | Timeout de las llamadas a OpenAI en segundos (`25.0`). Los modelos gratuitos usan como mucho 3,5 s, para pasar rápido al siguiente |
+| `AI_MAX_EMPTY_RESPONSES` | — | Cuántos modelos gratuitos se prueban antes de pasar a OpenAI (`3`) |
 
-#### 🤖 OpenAI Legacy (Opcional)
+#### 🤖 OpenAI (último recurso y motor del panel)
 
 | Variable | Descripción |
 |---|---|
-| `OPENAI_API_KEY` | Clave de OpenAI (`sk-...`). Usada automáticamente como fallback si no hay `AI_API_KEY` |
+| `OPENAI_API_KEY` | Clave de OpenAI (`sk-...`). Último intento de la cascada; también la usan el publicador del blog y la publicación automática |
 | `OPENAI_MODEL` | `gpt-6-luna` por defecto. Respaldo de los modelos gratuitos y motor «OpenAI» del panel (fichas y textos de Telegram) |
 
-> ⚠️ El fallback a OpenAI (`effective_ai_base_url` en `config.py`) solo se
-> activa si `AI_BASE_URL` está **vacío** al arrancar. No es un failover en
-> caliente: si OmniRoute deja de responder con `AI_BASE_URL` relleno, los
-> reintentos de `AI_FALLBACK_MODELS` siguen yendo todos a OmniRoute.
+> 🔁 **Orden de los intentos** (`llm_client.py`): primero los modelos gratuitos
+> de `AI_MODEL` y `AI_FALLBACK_MODELS` en `AI_BASE_URL`; si fallan y hay
+> `OPENAI_API_KEY`, un último intento en la API oficial de OpenAI con
+> `OPENAI_MODEL`. En el panel se puede forzar «OmniRoute» (sin OpenAI) u
+> «OpenAI» (solo OpenAI).
 
 > 🐢 `/products/preview-from-url` hace 2 llamadas a OmniRoute en paralelo
 > (`ProductAIEnricher`) y puede rondar 10-20s con modelos gratuitos/locales;
@@ -104,6 +102,12 @@ de los identificadores seudónimos, no descifra datos anteriores.
 | `TELEGRAM_MAIN_CHANNEL_ID` | ID del canal público (`-100…`) |
 | `TELEGRAM_ADMIN_CHANNEL_ID` | ID de chat privado del admin o canal de pruebas; recibe cancelaciones automáticas |
 | `TELEGRAM_OPS_CHAT_ID` | Chat **privado** (p. ej. el chat personal del dueño con el bot) para avisos de operación: programaciones con más de 15 min de retraso. Nunca el canal público. Debe ser un id positivo distinto de los canales; vacío o inválido → no se envía nada y el aviso queda solo en el log. Cómo obtenerlo: [`08-deployment.md`](08-deployment.md#-variables-clave-del-env-del-nas) |
+| `TELEGRAM_ENABLED` | `true` (por defecto); `false` deja de publicar en Telegram |
+| `TELEGRAM_RELAY_ENABLED` | `false` por defecto; `true`: el canal principal lo publica el mensajero y el bot queda de reserva ([ADR-031](../adr/ADR-031-mensajero-telegram.md), guía [`MENSAJERO-SERVICIO.md`](../guides/MENSAJERO-SERVICIO.md)) |
+| `TELEGRAM_RELAY_URL` | URL interna del mensajero (`http://buenchollo-mensajero:8080`) |
+| `TELEGRAM_RELAY_TOKEN` | Secreto compartido entre la API y el mensajero |
+| `WEEKLY_DIGEST_ENABLED` | `true` (por defecto): resumen semanal de los domingos |
+| `PUBLIC_SITE_URL` | URL pública de la web para los enlaces (`https://buenchollotech.com`) |
 | `DEAL_CARD_ENABLED` | `true` (por defecto): la imagen de cada chollo es la tarjeta de oferta ([ADR-021](../adr/ADR-021-tarjeta-oferta-telegram.md)); `false`: la foto del producto tal cual |
 
 **Instagram** ([ADR-022](../adr/ADR-022-publicacion-instagram.md), guía [`INSTAGRAM.md`](../guides/INSTAGRAM.md)):
@@ -147,6 +151,36 @@ El worker se ejecuta en marcas exactas de cinco minutos. Precomprueba las oferta
 del siguiente intervalo y vuelve a verificarlas en la hora programada antes de
 publicar. Requiere también `DATABASE_URL`, las credenciales de Amazon y los tres
 valores de Telegram; sin ellos la programación queda en `error` y no se activa.
+
+### 🔗 Awin y Tradedoubler (opcional)
+
+Guía: [`AFFILIATE-NETWORKS.md`](../guides/AFFILIATE-NETWORKS.md).
+
+| Variable | Default | Descripción |
+|---|---|---|
+| `AWIN_PUBLISHER_ID` | (vacío) | Id de editor en Awin |
+| `AWIN_ACCESS_TOKEN` | (vacío) | Token de la API de Awin (programas y su estado) |
+| `AWIN_FEED_API_KEY` | (vacío) | Clave de los catálogos de productos |
+| `AWIN_RATE_LIMIT_PER_MINUTE` | `20` | Llamadas a Awin por minuto |
+| `AWIN_FEED_MAX_DOWNLOAD_MB` / `AWIN_FEED_MAX_UNCOMPRESSED_MB` / `AWIN_FEED_MAX_ROWS` | `200` / `1500` / `300000` | Topes al descargar un catálogo |
+| `TRADEDOUBLER_SITE_ID` | (vacío) | Id del sitio en Tradedoubler |
+| `TRADEDOUBLER_PRODUCTS_TOKEN` | (vacío) | Token de la API de productos |
+
+### ✉️ Correo (SMTP)
+
+| Variable | Default | Descripción |
+|---|---|---|
+| `SMTP_HOST` / `SMTP_PORT` | `smtp.zoho.eu` / `465` | Servidor de salida |
+| `SMTP_USER` / `SMTP_PASSWORD` | (vacío) | Credenciales; sin ellas no se envía correo |
+| `SMTP_FROM_EMAIL` / `SMTP_FROM_NAME` / `SMTP_REPLY_TO` | ver `config.py` | Remitente y dirección de respuesta |
+| `SMTP_USE_SSL` | `true` | SSL directo |
+| `SMTP_TIMEOUT_SECONDS` | `10` | Espera máxima |
+
+### 🌐 Cloudflare Tunnel
+
+`TUNNEL_TOKEN` no lo lee la API: lo usa el contenedor `cloudflared` de
+`docker-compose.yml`, que lo toma del mismo `.env`. Solo hace falta en el NAS; en
+`.env.example` está comentada.
 
 ### 📬 Propuestas de usuarios (opcional)
 
@@ -218,6 +252,7 @@ valores de Telegram; sin ellos la programación queda en `error` y no se activa.
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | ✅ | **anon key** (pública por diseño). 🚨 **NUNCA** la service_role |
 | `VITE_API_URL` | ✅ | Base de `buenchollo-api` sin `/v1` final. Dev: `http://localhost:8000` |
 | `VITE_SENTRY_DSN` | — | DSN público opcional para errores del navegador; vacío desactiva Sentry frontend |
+| `LOCAL_API_PROXY_TARGET` | — | Solo en desarrollo: destino al que Vite reenvía `/nas-api` |
 
 > ⚠️ **Importante**: las variables `VITE_*` se embeben en el JavaScript
 > del cliente al hacer `npm run build`. **Cualquier valor que pongas
@@ -253,16 +288,15 @@ env:
 │  APP_ENV           │  local             │  production  │
 │  LOG_LEVEL         │  INFO o DEBUG      │  INFO  ⚠️    │
 │  CORS_ORIGINS      │  localhost:8080    │  dominio  ⚠️ │
-│  DATABASE_URL      │  mismo proyecto    │  mismo       │
-│  SUPABASE_KEY      │  mismo             │  mismo       │
-│  SENTRY_DSN        │  (vacío)           │  DSN real    │
+│  DATABASE_URL      │  Postgres local    │  Supabase    │
+│  SUPABASE_KEY      │  ver LOCAL-ENV.md  │  service_role│
+│  SENTRY_DSN        │  (vacío)           │  opcional    │
 │  VITE_API_URL      │  localhost:8000    │  dominio     │
 └─────────────────────────────────────────────────────────┘
 ```
 
 > 🚨 **`LOG_LEVEL=DEBUG` en producción** filtraría info sensible.
-> El backend emite WARNING al arrancar si detecta `CORS_ORIGINS=*`
-> con `APP_ENV=production`.
+> Con `APP_ENV=production` y `CORS_ORIGINS=*` la API no arranca.
 
 ---
 
@@ -289,8 +323,8 @@ git ls-files | grep -iE "\.env$|\.env\..*local$"
 
 ### 🛡️ Doble defensa en CI
 
-El job `security-audit` del CI ejecuta **gitleaks** sobre **todo el
-historial**. Si alguna vez se cuela un secreto, el CI rompe y lo verás
+El job `security-audit` del CI ejecuta **gitleaks** sobre los commits de
+cada push o PR, no sobre todo el historial. Si se cuela un secreto, el CI rompe y lo verás
 en el run.
 
 ---

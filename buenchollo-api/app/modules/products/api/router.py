@@ -75,6 +75,7 @@ async def preview_from_url(
     use_case: PreviewProductFromUrlUseCase = Depends(get_preview_use_case),
     deal_repo: DealRepository = Depends(get_deal_repository),
     schedule_repo: ScheduledDealRepository = Depends(get_scheduled_deal_repository),
+    db: AsyncSession = Depends(get_db),
 ) -> ProductPreviewResponse:
     """Generate a normalized product preview from an Amazon URL or ASIN.
 
@@ -96,6 +97,8 @@ async def preview_from_url(
             asin, deal_repo, schedule_repo, reuse_published=payload.reuse_existing
         )
 
+    # Solo se ha leído: suelta la conexión del pool antes de esperar a Amazon y a la IA.
+    await db.rollback()
     product = await run_in_threadpool(use_case.execute, payload.url, payload.provider)
     response = ProductPreviewResponse.model_validate(product)
     response.existing_deal_id = existing_deal_id
@@ -122,8 +125,10 @@ async def enrich_product(
     request: Request,
     payload: ProductEnrichRequest,
     use_case: EnrichProductUseCase = Depends(get_enrich_use_case),
+    db: AsyncSession = Depends(get_db),
 ) -> ProductEnrichResponse:
     """Copywriting y categoría con IA a partir de los datos del catálogo."""
+    await db.rollback()  # `require_admin` ya abrió la transacción
     product = await run_in_threadpool(
         lambda: use_case.execute(
             title=payload.title,

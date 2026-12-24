@@ -10,11 +10,13 @@ from app.modules.blog.domain.models import BlogPost
 from app.modules.blog_autopublish.domain.models import ALERT_KEY, BlogDriveImport
 
 
-# Una reserva sin terminar más antigua que esto es de una pasada que murió:
-# otra puede quedarse la carpeta y reintentarla.
-CLAIM_TTL = timedelta(hours=2)
+# Una reserva sin terminar y sin renovar desde hace más de esto es de una pasada que
+# murió: otra puede quedarse la carpeta. No depende de lo que dure la importación (en el
+# peor caso, horas), porque mientras se monta el artículo se renueva cada `CLAIM_RENEWAL`.
+CLAIM_TTL = timedelta(minutes=30)
+CLAIM_RENEWAL = timedelta(minutes=5)
 
-# La tabla guarda también la fila técnica del aviso «la IA (o el quitafondos) no funciona»: no es
+# La tabla guarda también la fila técnica del aviso de que un servicio no funciona: no es
 # una carpeta y ninguna consulta general debe verla.
 _IS_FOLDER = BlogDriveImport.drive_folder_id != ALERT_KEY
 
@@ -60,6 +62,15 @@ class DriveImportRepository:
             return False
         return claimed
 
+    async def renew_claim(self, folder_id: str) -> None:
+        await self.session.execute(
+            update(BlogDriveImport)
+            .where(BlogDriveImport.drive_folder_id == folder_id, BlogDriveImport.status == "in_progress")
+            .values(updated_at=func.now())
+            .execution_options(synchronize_session=False)
+        )
+        await self.session.commit()
+
     async def release(self, folder_id: str) -> None:
         """Deshace lo que no se confirmó y libera la reserva para reintentarla."""
         await self.session.rollback()
@@ -71,7 +82,7 @@ class DriveImportRepository:
         await self.session.commit()
 
     async def claim_alert(self, what: str, reason: str, now: datetime, interval: timedelta) -> bool:
-        """¿Toca avisar de que `what` (la IA, el quitafondos) no funciona? Solo una
+        """¿Toca avisar de que `what` (la IA, Amazon, Drive…) no funciona? Solo una
         pasada lo consigue cada `interval`, salvo que ahora falle otra cosa, aunque haya reinicios o varios procesos a la vez: lo
         decide el UPSERT. Se confirma antes de avisar (como mucho, un aviso)."""
         name = f"(aviso: {what} no funciona)"

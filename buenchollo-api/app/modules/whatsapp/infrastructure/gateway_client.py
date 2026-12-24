@@ -11,7 +11,8 @@ import base64
 from dataclasses import dataclass
 
 import requests
-from urllib3.exceptions import NewConnectionError
+
+from app.core.network_posts import never_connected
 
 _TIMEOUT_STATUS = (5, 15)
 # Subir la imagen y publicar; si se agota después de enviar, el resultado es desconocido.
@@ -31,14 +32,6 @@ class GatewayError(Exception):
     def config(self) -> bool:
         """Token distinto entre API y pasarela: problema de configuración, no del post."""
         return self.status in {401, 403}
-
-
-def _never_connected(exc: requests.RequestException) -> bool:
-    """Solo es seguro que no llegó si no se pudo abrir la conexión o la dirección no vale."""
-    if isinstance(exc, (requests.ConnectTimeout, ValueError)):
-        return True
-    reason = getattr(exc.args[0], "reason", None) if exc.args else None
-    return isinstance(reason, NewConnectionError)
 
 
 @dataclass(frozen=True)
@@ -114,7 +107,7 @@ class WhatsAppGatewayClient:
             )
         except requests.RequestException as exc:
             name = type(exc).__name__
-            if _never_connected(exc):
+            if never_connected(exc):
                 raise GatewayError(f"La pasarela de WhatsApp no responde ({name})", offline=True) from None
             # Pudo recibirla y publicarla antes de cortarse: no repetir.
             raise GatewayError(f"La pasarela no confirmó la publicación ({name})", unknown=True) from None
