@@ -49,7 +49,7 @@ El turno se espera como mucho 10 segundos: si no llega, también se pierde solo 
 - **Vuelta atrás**: hay que deshacer la migración antes de cambiar el código, porque la API no arranca con una revisión que no conoce
   ([despliegue](../project/08-deployment.md#-rollback)). Los chollos agrupados se quedan como avisos ya leídos, así que no se vuelve a avisar de ellos.
 - Al desplegar, hasta que se reinicia el planificador, el código anterior puede mandar algún suelto por encima de 3.
-- Si un chollo del agrupado se borra o pasa a borrador, la página enseña menos que N hasta que entre otro.
+- Si un chollo del agrupado se borra, N se corrige cuando entra otro. Si pasa a borrador, sigue contando en N aunque la página no lo enseñe.
 - Si se borra un chollo del que ya se avisó, deja de contar para el tope de ese día.
 - Un aviso agrupado ya leído sigue creciendo sin que nada lo indique: está en la lista de notificaciones.
 
