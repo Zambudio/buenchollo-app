@@ -220,7 +220,7 @@ El porcentaje va siempre solo, igual que en lo manual («-43%»): no lleva «sob
    - Instagram puede tardar más de 15 min si no contesta. Vale la misma regla.
 
    **Para volver a un código anterior a la ADR-033 (`bf5906a` o antes) hay que deshacer antes su migración**, con el código nuevo todavía en el share, y solo
-   si `20261224120000` sigue siendo la última (`alembic heads`). Volver solo el share **no es una salida de urgencia**: en cuanto la API se reinicia, deja de
+   si no hay otra posterior a `20261224210000` (`alembic heads`), que es de los avisos agrupados y también se deshace ([ADR-035](../adr/ADR-035-avisos-de-alertas-agrupados.md)). Volver solo el share **no es una salida de urgencia**: en cuanto la API se reinicia, deja de
    arrancar (`Can't locate revision`). La salida rápida es «Apagado», que no toca ni el código ni la base. En el NAS:
    ```bash
    D="sudo -n /volume1/@appstore/ContainerManager/usr/bin/docker"
