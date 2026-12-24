@@ -71,7 +71,7 @@ def test_una_linea_que_se_queda_vacia_no_deja_hueco():
 @pytest.mark.parametrize("update", [telegram_text, web_text])
 @pytest.mark.parametrize("text", [
     "Pantalla de 55 pulgadas y 170 Hz", "Batería de 7000 mAh 🔋", "Cargador de 30 W", "Muy buena relación calidad-precio",
-    "Algodón 100 %", "Envío gratis a partir de 70 €", "Envío gratis en pedidos superiores a 70 €", "🚚 Envío gratis desde 20 €", "https://x.es/oferta-70-€",
+    "Algodón 100 %", "Envío gratis a partir de 70 €", "Envío gratis en pedidos superiores a 70 €", "Envío gratis para pedidos de más de 70 €", "🚚 Envío gratis desde 20 €", "https://x.es/oferta-70-€",
 ])
 def test_lo_que_no_habla_de_la_oferta_no_se_toca(update, text):
     assert update(text, OLD, UP) == (text, [])
@@ -130,6 +130,12 @@ def test_un_titulo_con_una_cifra_dudosa_no_sale(title):
 @pytest.mark.parametrize("title", ["Sony WH-70 con 30 h", "Auriculares 30 Pro", "Cable de 70 cm", "Batería 30 % más ligera"])
 def test_un_modelo_o_una_medida_en_el_titulo_no_molestan(title):
     assert title_text(title, OLD, UP) == title
+
+
+@pytest.mark.parametrize("title", ["Echo Dot 49,99", "Echo Dot, 49,99", "Echo Dot / 49.99"])
+def test_un_precio_con_decimales_y_sin_simbolo_no_sale_en_el_titulo(title):
+    with pytest.raises(PriceInTitle):
+        title_text(title, Quote(Decimal("49.99"), Decimal("70"), 29), Quote(Decimal("53.99"), Decimal("70"), 23))
 
 
 @pytest.mark.parametrize("title", [

@@ -60,7 +60,7 @@ _PAST_BEFORE = re.compile(
 _NOT_PRICE_AFTER = re.compile(r"\s*(?:de|en)\s+(?:reembolso|devoluci[oó]n|regalo|saldo|cashback)\b|\s*aparte\b", re.I)
 # «Envío gratis a partir de 70 €» sigue siendo verdad con otro precio.
 _THRESHOLD_BEFORE = re.compile(
-    r"\b(?:env[ií]os?|pedidos|compras)(?:\s+(?:gratis|gratuitos?|en|para|pedidos|compras))*\s+(?:a\s+partir\s+de|desde|superior\w*\s+a|mayor\w*\s+(?:de|a|que)|m[aá]s\s+de)\s+$", re.I
+    r"\b(?:env[ií]os?|pedidos|compras)(?:\s+(?:gratis|gratuitos?|en|de|para|pedidos|compras))*\s+(?:a\s+partir\s+de|desde|superior\w*\s+a|mayor\w*\s+(?:de|a|que)|m[aá]s\s+de)\s+$", re.I
 )
 # El importe depende de algo más que el precio.
 _CONDITION = re.compile(r"cup[oó]n|c[oó]digo|\bal\s+mes\b|/\s*mes|mensual|a\s+plazos|cuotas?\b|financ|cada\s+un[oa]|unidad", re.I)
@@ -214,7 +214,9 @@ def _bare_figure(
         return True
     for found in _BARE_NUMBER.finditer(probe):
         before = probe[:found.start()]
-        amounts = [old.price] if _PRICE_PLACE.search(before) else []
+        # Con dos decimales y la misma cifra no es un modelo: «Echo Dot 49,99».
+        exact = re.search(r"[.,]\d\d$", found.group()) and _value(found.group()) == old.price
+        amounts = [old.price] if exact or _PRICE_PLACE.search(before) else []
         if _SAVING_BEFORE.search(before):
             amounts += [old.savings or 0, Decimal(old.discount or 0)]
         rounded = {n for amount in amounts if amount for n in (amount, math.floor(amount), math.ceil(amount))}
