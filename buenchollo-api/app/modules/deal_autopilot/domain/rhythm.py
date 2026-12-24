@@ -6,7 +6,6 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 MADRID = ZoneInfo("Europe/Madrid")
-STEP = timedelta(minutes=5)
 # El envío se registra unos segundos (o un par de minutos) después de su hora.
 SEND_DELAY = timedelta(minutes=2)
 

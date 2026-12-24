@@ -266,7 +266,6 @@ class TelegramBot:
         image_url: str,
         caption: str,
         entities: list[dict] | None = None,
-        parse_mode: str | None = None,
     ) -> bool:
         """Envía una foto a Telegram priorizando upload binario multipart (resiliente a bloqueos de CDN).
 
@@ -285,8 +284,6 @@ class TelegramBot:
             data: dict[str, Any] = {"chat_id": chat, "caption": caption}
             if entities is not None:
                 data["caption_entities"] = json.dumps(entities)
-            elif parse_mode:
-                data["parse_mode"] = parse_mode
 
             files = {"photo": (f"image.{ext}", content, content_type)}
             if self._post("sendPhoto", "archivo", data=data, files=files, timeout=30):
@@ -298,8 +295,6 @@ class TelegramBot:
         payload: dict[str, Any] = {"chat_id": chat, "photo": image_url, "caption": caption}
         if entities is not None:
             payload["caption_entities"] = entities
-        elif parse_mode:
-            payload["parse_mode"] = parse_mode
         return self._post("sendPhoto", "URL", json=payload, timeout=25)
 
     def download_image(self, url: str, deadline: float | None = None) -> bytes | None:
@@ -379,47 +374,6 @@ class TelegramBot:
             timeout=20,
         )
 
-    # ── Envío rápido (checkbox "publicar al guardar") ─────────────────────────
-
-    def send_deal(
-        self,
-        title: str,
-        current_price: float,
-        affiliate_url: str,
-        previous_price: float | None = None,
-        discount_percentage: int | None = None,
-        short_description: str | None = None,
-        image_url: str | None = None,
-        public_url: str | None = None,
-        chat_id: str | None = None,
-    ) -> bool:
-        """Envío rápido en MarkdownV2 para el checkbox de 'publicar al guardar'."""
-        chat = self._resolve_chat(chat_id)
-
-        price_line = f"💰 *{current_price}€*"
-        if previous_price:
-            price_line += f" ~~{previous_price}€~~"
-        if discount_percentage:
-            price_line += f" (\\-{discount_percentage}%)"
-
-        lines = [f"🔥 *{self._escape(title)}*", "", price_line]
-        if short_description:
-            lines += ["", f"_{self._escape(short_description)}_"]
-
-        link = public_url or affiliate_url
-        lines += ["", f"[Ver chollo]({link})"]
-        caption = "\n".join(lines)
-
-        if image_url:
-            return self._send_photo(chat=chat, image_url=image_url, caption=caption, parse_mode="MarkdownV2")
-
-        return self._post(
-            "sendMessage",
-            "envío rápido",
-            json={"chat_id": chat, "text": caption, "parse_mode": "MarkdownV2"},
-            timeout=10,
-        )
-
     def send_admin_notification(self, text: str, chat_id: str | None = None) -> bool:
         chat = self._resolve_chat(chat_id)
         try:
@@ -433,10 +387,3 @@ class TelegramBot:
         except Exception as exc:
             logger.error("Telegram send_admin_notification falló: %s", self._redact(exc))
             return False
-
-    @staticmethod
-    def _escape(text: str) -> str:
-        """Escapa caracteres reservados de MarkdownV2."""
-        for ch in r"_*[]()~`>#+-=|{}.!\\":
-            text = text.replace(ch, f"\\{ch}")
-        return text

@@ -204,6 +204,7 @@ def _download_all(urls: list[str | None], download: Callable[[str], bytes | None
         try:
             images.append(future.result() if future is not None and future in done else None)
         except Exception:
+            logger.warning("Resumen semanal: no se pudo bajar la foto de un chollo", exc_info=True)
             images.append(None)
     return images
 

@@ -35,13 +35,12 @@ def test_nunca_se_anuncia_un_cero_por_ciento():
     assert "Ahorro" not in price_lines(619.90, 619.99, 0)
 
 
-@pytest.mark.parametrize("text", ["🍄 POCO", None])
-def test_publicar_ahora_lo_rechaza_y_dice_el_porcentaje(client, monkeypatch, text):  # noqa: F811
+def test_publicar_ahora_lo_rechaza_y_dice_el_porcentaje(client, monkeypatch):  # noqa: F811
     _override_settings(telegram_bot_token="tok", telegram_main_channel_id="-1001")
     monkeypatch.setattr("app.modules.telegram.api.router.TelegramBot", lambda token: None)  # si enviara, fallaría
 
     response = client.post("/v1/telegram/notify", json={
-        "text": text, "title": "POCO", "current_price": 619.90, "previous_price": 619.99,
+        "text": "🍄 POCO", "title": "POCO", "current_price": 619.90, "previous_price": 619.99,
     })
 
     assert response.status_code == 400

@@ -3,7 +3,7 @@
 Cubre TD-06: los errores de negocio del módulo ya no lanzan `HTTPException`
 directa, sino excepciones de dominio (`app/modules/telegram/domain/exceptions.py`)
 traducidas por el handler global. Verifica que los status codes se preservan
-tal cual estaban antes del refactor (503/503/422/503).
+tal cual estaban antes del refactor.
 """
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
@@ -50,7 +50,7 @@ def _override_settings(**overrides):
 def test_notify_sin_bot_token_devuelve_503(client):
     _override_settings(telegram_bot_token="")
 
-    r = client.post("/v1/telegram/notify", json={"title": "Deal", "current_price": 9.99})
+    r = client.post("/v1/telegram/notify", json={"text": "🍄 Deal"})
 
     assert r.status_code == 503
     assert "TELEGRAM_BOT_TOKEN" in r.json()["detail"]
@@ -59,7 +59,7 @@ def test_notify_sin_bot_token_devuelve_503(client):
 def test_notify_sin_canal_devuelve_503(client):
     _override_settings(telegram_bot_token="tok", telegram_main_channel_id="")
 
-    r = client.post("/v1/telegram/notify", json={"title": "Deal", "current_price": 9.99})
+    r = client.post("/v1/telegram/notify", json={"text": "🍄 Deal"})
 
     assert r.status_code == 503
     assert "TELEGRAM_MAIN_CHANNEL_ID" in r.json()["detail"]
@@ -73,37 +73,41 @@ def test_los_canales_dicen_cual_es_el_principal(client):
     assert {c["id"]: c["kind"] for c in response.json()} == {"-1002": "admin", "-1001": "main"}
 
 
-def test_notify_payload_incompleto_devuelve_422(client):
+@pytest.mark.parametrize("payload", [
+    {}, {"text": None, "title": "Deal"}, {"text": ""}, {"title": "Deal", "current_price": 9.99, "affiliate_url": "https://a"},
+])
+def test_notify_sin_texto_devuelve_422_y_no_publica(client, monkeypatch, payload):
+    limiter.reset()
     _override_settings(telegram_bot_token="tok", telegram_main_channel_id="chan")
+    bot = MagicMock()
+    monkeypatch.setattr("app.modules.telegram.api.router.TelegramBot", bot)
 
-    r = client.post("/v1/telegram/notify", json={})
+    r = client.post("/v1/telegram/notify", json=payload)
 
     assert r.status_code == 422
-    assert "text" in r.json()["detail"]
+    assert "text" in str(r.json()["detail"])
+    assert bot.mock_calls == []
 
 
 def test_notify_fallo_envio_devuelve_503(client, monkeypatch):
     _override_settings(telegram_bot_token="tok", telegram_main_channel_id="chan")
 
     fake_bot = MagicMock()
-    fake_bot.send_deal.return_value = False
+    fake_bot.last_delivery_unknown = False
+    fake_bot.send_preformatted.return_value = False
     monkeypatch.setattr(
         "app.modules.telegram.api.router.TelegramBot", lambda token: fake_bot
     )
 
     r = client.post(
-        "/v1/telegram/notify", json={"title": "Deal", "current_price": 9.99}
+        "/v1/telegram/notify", json={"text": "🍄 Deal"}
     )
 
     assert r.status_code == 503
     assert "Error al enviar a Telegram" in r.json()["detail"]
 
 
-@pytest.mark.parametrize("payload", [
-    {"title": "Ratón X", "current_price": 9.99},
-    {"title": "Ratón X", "text": "🍄 Ratón X"},
-])
-def test_notify_sin_confirmar_lo_dice_y_queda_apuntado(client, monkeypatch, payload):
+def test_notify_sin_confirmar_lo_dice_y_queda_apuntado(client, monkeypatch):
     limiter.reset()
     recorded = []
 
@@ -113,10 +117,10 @@ def test_notify_sin_confirmar_lo_dice_y_queda_apuntado(client, monkeypatch, payl
     monkeypatch.setattr("app.modules.telegram.api.router.record_doubt", record)
     _override_settings(telegram_bot_token="tok", telegram_main_channel_id="chan", telegram_admin_channel_id="admin")
     fake_bot = MagicMock(last_delivery_unknown=True, last_message_id=None)
-    fake_bot.send_deal.return_value = fake_bot.send_preformatted.return_value = False
+    fake_bot.send_preformatted.return_value = False
     monkeypatch.setattr("app.modules.telegram.api.router.TelegramBot", lambda token: fake_bot)
 
-    r = client.post("/v1/telegram/notify", json=payload)
+    r = client.post("/v1/telegram/notify", json={"title": "Ratón X", "text": "🍄 Ratón X"})
 
     assert r.status_code == 200
     assert (r.json()["ok"], r.json()["unconfirmed"]) == (False, True)
@@ -127,24 +131,24 @@ def test_notify_envia_a_telegram_fuera_del_event_loop(client, monkeypatch):
     limiter.reset()  # /notify limita a 5/min por IP en todo el proceso de tests
     _override_settings(telegram_bot_token="tok", telegram_main_channel_id="chan")
 
-    def _send_deal(**kwargs):
+    def _send(**kwargs):
         # En el hilo del event loop habría un loop en marcha: el envío
         # (requests, bloqueante) debe ejecutarse en el threadpool.
         with pytest.raises(RuntimeError):
             asyncio.get_running_loop()
         return False
 
-    fake_bot = MagicMock()
-    fake_bot.send_deal.side_effect = _send_deal
+    fake_bot = MagicMock(last_delivery_unknown=False)
+    fake_bot.send_preformatted.side_effect = _send
     monkeypatch.setattr(
         "app.modules.telegram.api.router.TelegramBot", lambda token: fake_bot
     )
 
     r = client.post(
-        "/v1/telegram/notify", json={"title": "Deal", "current_price": 9.99}
+        "/v1/telegram/notify", json={"text": "🍄 Deal"}
     )
 
-    fake_bot.send_deal.assert_called_once()
+    fake_bot.send_preformatted.assert_called_once()
     assert r.status_code == 503
 
 

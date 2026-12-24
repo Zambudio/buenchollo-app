@@ -36,7 +36,6 @@ from app.modules.telegram.domain.exceptions import (
     TelegramChannelNotConfigured,
     TelegramDoubtNotFound,
     TelegramNotConfigured,
-    TelegramNotifyPayloadInvalid,
     TelegramSendFailed,
 )
 from app.modules.telegram.infrastructure.category_repository import JsonCategoryRepository
@@ -170,6 +169,7 @@ async def generate_post(
             timeout=10.0,
         )
     except Exception:
+        logger.warning("La IA no ha sugerido categorías; se deducen del texto", exc_info=True)
         from app.modules.ai.infrastructure.telegram_ai_service import TelegramAIService
         suggested = TelegramAIService.extract_heuristic_tags(
             title=payload.title,
@@ -200,7 +200,7 @@ async def _ensure_network_deal_publishable(db: AsyncSession, payload: TelegramNo
     """Un post con enlace de Awin/Tradedoubler solo sale si su chollo guardado
     cumple las reglas de publicación (precio anterior con evidencia, envío,
     imagen autorizada, programa aprobado, dato no caducado...)."""
-    text = f"{payload.text or ''} {payload.affiliate_url or ''}"
+    text = f"{payload.text} {payload.affiliate_url or ''}"
     if not any(host in text for host in NETWORK_TRACKING_HOSTS):
         return
     deal = await DealRepository(db).get_by_id(str(payload.deal_id)) if payload.deal_id else None
@@ -266,10 +266,8 @@ async def notify_deal(
     current_user=Depends(require_admin),
 ) -> dict:
     """
-    Publica en Telegram.
-    - Si payload.text está presente → usa send_preformatted (flujo del panel)
-      y envía además la versión WhatsApp al canal Admin.
-    - Si no → construye el mensaje en MarkdownV2 (flujo rápido del checkbox)
+    Publica en Telegram el post del panel y, si ese canal no sale solo en el Canal
+    de WhatsApp, envía además la versión WhatsApp al canal Admin.
     """
     bot = _get_bot(settings)
     await _ensure_network_deal_publishable(db, payload)
@@ -282,62 +280,36 @@ async def notify_deal(
     if not channel_id:
         raise TelegramChannelNotConfigured()
 
-    # Flujo panel: texto pre-formateado con custom entities
-    relayed = False
+    deal = await _saved_deal(db, payload.deal_id)
     relay = {
         "key": f"p-{payload.publication_key or uuid4()}", "source": "panel",
-        "content": content_of(payload.deal_id, payload.text or payload.title or ""),
-        "title": payload.title or (payload.text or "").strip().partition("\n")[0],
+        "content": content_of(payload.deal_id, payload.text, getattr(deal, "external_id", None)),
+        "title": payload.title or getattr(deal, "title", None) or payload.text.strip().partition("\n")[0],
     }
-    card: bytes | None = None
-    sent_text: str | None = None
-    deal = None
-    if payload.text:
-        generator = TelegramPostGenerator()
-        deal = await _saved_deal(db, payload.deal_id)
-        relay["title"] = payload.title or getattr(deal, "title", None) or relay["title"]
-        relay["content"] = content_of(payload.deal_id, payload.text, getattr(deal, "external_id", None))
-        store_name = payload.store_name or store_name_of(deal)
-        data = _notify_card_data(payload, deal)
-        if data is not None:
-            ensure_discount(data.current_price, data.previous_price)
+    generator = TelegramPostGenerator()
+    store_name = payload.store_name or store_name_of(deal)
+    data = _notify_card_data(payload, deal)
+    if data is not None:
+        ensure_discount(data.current_price, data.previous_price)
 
-        def entities_for(text: str) -> list[dict]:
-            # Las entidades que mande el panel solo valen para su texto tal cual.
-            if payload.entities and text == payload.text:
-                return payload.entities
-            return generator.build_entities(text, store_name=store_name)
+    def entities_for(text: str) -> list[dict]:
+        # Las entidades que mande el panel solo valen para su texto tal cual.
+        if payload.entities and text == payload.text:
+            return payload.entities
+        return generator.build_entities(text, store_name=store_name)
 
-        card = await run_in_threadpool(render_card, bot, payload.image_url, data)
-        post = {
-            "text": payload.text, "entities_for": entities_for, "image_url": payload.image_url,
-            "chat_id": channel_id, "card": card, "data": data,
-        }
-        publisher = build_main_channel_publisher(db, settings)
-        relayed = publisher.handles(channel_id)
-        if relayed:
-            sent_text = await publisher.publish(bot, confirmed=payload.confirm_repeat, **relay, **post)
-        else:
-            sent_text = await run_in_threadpool(send_deal_post, bot, **post)
-        ok = sent_text is not None
-
-    # Flujo rápido: construir mensaje en MarkdownV2
+    card = await run_in_threadpool(render_card, bot, payload.image_url, data)
+    post = {
+        "text": payload.text, "entities_for": entities_for, "image_url": payload.image_url,
+        "chat_id": channel_id, "card": card, "data": data,
+    }
+    publisher = build_main_channel_publisher(db, settings)
+    relayed = publisher.handles(channel_id)
+    if relayed:
+        sent_text = await publisher.publish(bot, confirmed=payload.confirm_repeat, **relay, **post)
     else:
-        if not payload.title or payload.current_price is None:
-            raise TelegramNotifyPayloadInvalid()
-        ensure_discount(payload.current_price, payload.previous_price)
-        ok = await run_in_threadpool(
-            bot.send_deal,
-            title=payload.title,
-            current_price=payload.current_price,
-            affiliate_url=payload.affiliate_url or "",
-            previous_price=payload.previous_price,
-            discount_percentage=payload.discount_percentage,
-            short_description=payload.short_description,
-            image_url=payload.image_url,
-            public_url=payload.public_url,
-            chat_id=channel_id,
-        )
+        sent_text = await run_in_threadpool(send_deal_post, bot, **post)
+    ok = sent_text is not None
 
     # Pudo llegar: un error haría que se repitiera a mano.
     unconfirmed = in_doubt(bot)
@@ -347,26 +319,25 @@ async def notify_deal(
         await record_doubt(db, bot, settings.telegram_admin_channel_id, channel_id=channel_id, **relay)
         await db.commit()  # lo que falle después no puede borrarla
 
-    if payload.text:
-        await record_safely(
-            db,
-            TelegramPublicationRepository(db),
-            DealRepository(db),
-            text=sent_text or payload.text,
-            channel_id=channel_id,
-            kind=channel_kind(channel_id, settings),
-            source="panel",
-            image_url=payload.image_url,
-            deal_id=str(payload.deal_id) if payload.deal_id else None,
-            affiliate_url=payload.affiliate_url,
-            message_id=bot.last_message_id,
-            sent_by=str(current_user.id),
-        )
+    await record_safely(
+        db,
+        TelegramPublicationRepository(db),
+        DealRepository(db),
+        text=sent_text or payload.text,
+        channel_id=channel_id,
+        kind=channel_kind(channel_id, settings),
+        source="panel",
+        image_url=payload.image_url,
+        deal_id=str(payload.deal_id) if payload.deal_id else None,
+        affiliate_url=payload.affiliate_url,
+        message_id=bot.last_message_id,
+        sent_by=str(current_user.id),
+    )
 
     whatsapp_sent = False
     # Si este canal sale solo en el Canal de WhatsApp, la copia al Admin sobra.
-    whatsapp_queued = bool(payload.text) and whatsapp_publishes(channel_id, settings)
-    if payload.text and not whatsapp_queued:
+    whatsapp_queued = whatsapp_publishes(channel_id, settings)
+    if not whatsapp_queued:
         whatsapp_sent = await run_in_threadpool(
             send_whatsapp_copy,
             bot,
@@ -378,17 +349,16 @@ async def notify_deal(
         )
 
     # Otras redes (Instagram…) se suscriben a este evento; Telegram no las conoce.
-    if payload.text:
-        await events.publish(events.DealPostPublished(
-            session=db,
-            channel_id=channel_id,
-            text=sent_text or payload.text,
-            deal_id=getattr(deal, "id", None),
-            card=card,
-            image_url=payload.image_url,
-            download=bot.download_image,
-            whatsapp_text=(payload.whatsapp_text or "").strip() or to_whatsapp_text(sent_text or payload.text),
-        ))
+    await events.publish(events.DealPostPublished(
+        session=db,
+        channel_id=channel_id,
+        text=sent_text or payload.text,
+        deal_id=getattr(deal, "id", None),
+        card=card,
+        image_url=payload.image_url,
+        download=bot.download_image,
+        whatsapp_text=(payload.whatsapp_text or "").strip() or to_whatsapp_text(sent_text or payload.text),
+    ))
 
     await audit_log(
         db,
@@ -398,7 +368,6 @@ async def notify_deal(
         target_id=channel_id,
         payload={
             "title": payload.title,
-            "has_text": bool(payload.text),
             "whatsapp_sent": whatsapp_sent,
             "whatsapp_queued": whatsapp_queued,
         },

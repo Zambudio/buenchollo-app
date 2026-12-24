@@ -1,5 +1,4 @@
 from datetime import datetime
-from typing import Literal
 
 from pydantic import AliasPath, BaseModel, ConfigDict, Field, field_validator
 
@@ -132,8 +131,3 @@ class ScheduledDealResponse(BaseModel):
     cancellation_reason: str | None = None
     created_at: datetime
     updated_at: datetime
-
-
-ScheduleStatusLiteral = Literal[
-    "programado", "publicado", "cancelado_precio", "cancelado_stock", "error"
-]

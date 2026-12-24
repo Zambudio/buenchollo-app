@@ -42,8 +42,8 @@ export interface TelegramNotifyResponse {
 }
 
 export interface TelegramNotifyRequest {
-  // Flujo panel (texto ya editado)
-  text?: string;
+  // Texto ya editado en el panel
+  text: string;
   entities?: object[];
   image_url?: string | null;
   channel_id?: string;
@@ -57,14 +57,12 @@ export interface TelegramNotifyRequest {
   publication_key?: string;
   /** Publicar otra vez, a propósito, algo que acaba de salir. */
   confirm_repeat?: boolean;
-  // Flujo rápido (checkbox al guardar)
+  // Chollo: título de los avisos, precios de la tarjeta y enlace para reconocerlo
   title?: string;
   current_price?: number;
   previous_price?: number | null;
   discount_percentage?: number | null;
-  short_description?: string | null;
   affiliate_url?: string;
-  public_url?: string | null;
 }
 
 /** Publicación enviada a Telegram (registro). */
