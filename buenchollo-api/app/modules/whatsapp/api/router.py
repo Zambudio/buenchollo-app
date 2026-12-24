@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.security import require_admin
+from app.modules.whatsapp.domain.models import POST_ERROR, WhatsAppPost
 from app.modules.whatsapp.infrastructure.gateway_client import GatewayError, WhatsAppGatewayClient
 from app.modules.whatsapp.infrastructure.repository import WhatsAppRepository
 
@@ -42,19 +43,22 @@ async def whatsapp_status(
         "daily_limit": settings.whatsapp_daily_limit,
         "gateway": gateway,
         "queue": await repo.counts(),
-        "recent": [
-            {
-                "id": p.id,
-                "status": p.status,
-                "attempts": p.attempts,
-                "title": p.text.split("\n", 1)[0].replace("*", "")[:120],
-                "has_image": p.image is not None,
-                "message_id": p.message_id,
-                "last_error": p.last_error,
-                "created_at": p.created_at,
-                "not_before": p.not_before,
-                "published_at": p.published_at,
-            }
-            for p in await repo.recent()
-        ],
+        "recent": [_summary(post) for post in await repo.recent()],
+        # Aparte: lo descartado por antiguo nunca está entre lo más reciente.
+        "errors": [_summary(post) for post in await repo.recent(status=POST_ERROR)],
+    }
+
+
+def _summary(post: WhatsAppPost) -> dict:
+    return {
+        "id": post.id,
+        "status": post.status,
+        "attempts": post.attempts,
+        "title": post.text.split("\n", 1)[0].replace("*", "")[:120],
+        "has_image": post.image is not None,
+        "message_id": post.message_id,
+        "last_error": post.last_error,
+        "created_at": post.created_at,
+        "not_before": post.not_before,
+        "published_at": post.published_at,
     }

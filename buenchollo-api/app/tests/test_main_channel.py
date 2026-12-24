@@ -391,6 +391,7 @@ async def test_las_programaciones_usan_el_mensajero_solo_en_el_principal(channel
 
     scheduled = scheduled_deal()
     scheduled.asin, scheduled.web_ready, scheduled.telegram_channel_id = None, False, channel_id
+    scheduled.affiliate_url = "https://www.coolmod.com/producto"
     recorded = {}
 
     class Publications:

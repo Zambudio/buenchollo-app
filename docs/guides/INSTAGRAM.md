@@ -29,14 +29,12 @@ bajada de precio ni el resumen semanal (no pasan por la cola).
 
 ### Repetir un chollo
 
-Vale también para Facebook. El mismo chollo no se encola dos veces en 24 h, para que no salga repetido al pasarlo del Admin al principal, con una programada o una
+Vale también para Facebook y el Canal de WhatsApp. El mismo chollo no se encola dos veces en 24 h, para que no salga repetido al pasarlo del Admin al principal, con una programada o una
 automática, ni tras un corte. Vuelve a salir cuando el dueño lo repite a propósito desde el panel:
 
 - con el botón **Publicar otra vez**, que aparece si acaba de salir en el canal principal;
 - o publicándolo de nuevo en el **mismo canal** cuando han pasado más de 10 minutos. Antes de ese plazo puede ser un corte o un doble clic, y no cuenta. Tampoco si
   el envío anterior quedó sin confirmar.
-
-El Canal de WhatsApp no cambia: allí nunca se repite el mismo chollo en 24 h.
 
 ### Texto
 

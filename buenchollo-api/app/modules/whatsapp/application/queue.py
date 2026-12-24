@@ -73,9 +73,11 @@ async def queue_whatsapp_post(
     now: datetime | None = None,
     strip_prices: bool | None = None,
     automatic: bool = False,
+    repeat: bool = False,
 ) -> bool:
     """Deja el post en la cola (`whatsapp_posts`). True si se encoló.
-    `automatic`: lo publicó el sistema solo y respeta `WHATSAPP_AUTO_DAILY_TOTAL`."""
+    `automatic`: lo publicó el sistema solo y respeta `WHATSAPP_AUTO_DAILY_TOTAL`.
+    `repeat`: el dueño lo publica otra vez a propósito; no cuenta como repetido."""
     if not settings.whatsapp_enabled or not (telegram_text or whatsapp_text):
         return False
     now = now or datetime.now(timezone.utc)
@@ -98,7 +100,9 @@ async def queue_whatsapp_post(
                 logger.info("WhatsApp: cupo de lo automático agotado por ahora; no se encola")
                 return False
             since = now - DEDUP_WINDOW
-            if deal_id:
+            if repeat:
+                repeated = False
+            elif deal_id:
                 repeated = await repo.has_recent_for_deal(str(deal_id), since)
             else:
                 # Sin chollo (p. ej. el resumen semanal): el mismo texto no se repite.

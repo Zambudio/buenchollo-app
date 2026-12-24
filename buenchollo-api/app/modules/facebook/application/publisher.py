@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from app.core import events
 from app.core.config import Settings
 from app.core.jobs import job_session
-from app.core.network_posts import EXPIRED, UNCONFIRMED, being_sent
+from app.core.network_posts import EXPIRED, MAX_AGE, TOO_OLD, UNCONFIRMED, being_sent
 from app.modules.facebook.domain.models import POST_ERROR, POST_PUBLISHED, FacebookPost
 from app.modules.facebook.infrastructure.graph_client import FacebookApiError, FacebookGraphClient
 from app.modules.facebook.infrastructure.repository import FacebookRepository
@@ -31,7 +31,6 @@ from app.modules.facebook.infrastructure.repository import FacebookRepository
 logger = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 5
-MAX_AGE = timedelta(hours=24)
 ALERT_EVERY = timedelta(hours=12)
 
 # Último aviso de token (el scheduler es un proceso largo; al reiniciar, como
@@ -113,7 +112,7 @@ class FacebookPublisher:
             await self._notify(f"⚠️ Facebook: publicación sin confirmar tras un reinicio; revisa la página. {post.message[:80]}")
             return 1
         if now - _aware(post.created_at) > MAX_AGE or post.attempts >= MAX_ATTEMPTS or not post.image:
-            post.last_error = post.last_error or "Caducada sin publicarse"
+            post.last_error = post.last_error or TOO_OLD
             await self._fail(post)
             return 0
         if await self.repo.deal_expired(post.deal_id, now):

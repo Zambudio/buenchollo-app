@@ -12,6 +12,7 @@ from app.core import events
 
 
 def register_subscribers() -> None:
+    from app.modules.alerts.application.subscriber import on_deal_published
     from app.modules.analytics.application.search_misses import on_search_missed
     from app.modules.facebook.application.subscriber import on_deal_post_published as queue_for_facebook
     from app.modules.instagram.application.subscriber import on_deal_post_published
@@ -22,6 +23,7 @@ def register_subscribers() -> None:
     events.subscribe(events.DealPostPublished, on_deal_post_published)
     events.subscribe(events.DealPostPublished, queue_for_whatsapp)
     events.subscribe(events.DealPostPublished, queue_for_facebook)
+    events.subscribe(events.DealPublished, on_deal_published)
     events.subscribe(events.WhatsAppPostRequested, on_whatsapp_post_requested)
     events.subscribe(events.AdminAlert, send_admin_alert)
     events.subscribe(events.SearchMissed, on_search_missed)

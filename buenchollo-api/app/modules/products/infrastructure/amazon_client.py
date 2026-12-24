@@ -56,6 +56,11 @@ def _is_allowed_host(url: str) -> bool:
     return host in _ALLOWED_HOSTS
 
 
+def is_amazon_url(url: str) -> bool:
+    """De una tienda de Amazon o de uno de sus acortadores."""
+    return _is_allowed_host(url)
+
+
 RESOURCES = [
     "itemInfo.title",
     "itemInfo.byLineInfo",

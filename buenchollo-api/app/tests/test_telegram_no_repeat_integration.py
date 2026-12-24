@@ -541,6 +541,7 @@ async def test_si_el_proceso_cae_con_el_envio_hecho_se_dice_que_falta_en_las_red
     async def crash(self, *args):
         raise Crash
 
+    publication_worker._outcomes.clear()  # lo que dejara otra prueba
     with monkeypatch.context() as falling:
         falling.setattr(publication_worker.ScheduledPublicationWorker, "_record", crash)
         await scene.start(origin)

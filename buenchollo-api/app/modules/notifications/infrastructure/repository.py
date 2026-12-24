@@ -23,14 +23,10 @@ class NotificationRepository:
         )
         return result.scalar_one()
 
-    async def notified_alert_ids(self, deal_id: str) -> set[str]:
-        """Alertas que ya avisaron de este chollo."""
+    async def notified_user_ids(self, deal_id: str) -> set[str]:
+        """A quién se ha avisado ya de este chollo."""
         result = await self.db.execute(
-            select(Notification.alert_id).where(
-                Notification.type == "alert_match",
-                Notification.deal_id == deal_id,
-                Notification.alert_id.is_not(None),
-            )
+            select(Notification.user_id).where(Notification.type == "alert_match", Notification.deal_id == deal_id)
         )
         return set(result.scalars())
 
