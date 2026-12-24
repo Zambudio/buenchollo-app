@@ -19,7 +19,9 @@ Tres decisiones del dueño ([ADR-034](docs/adr/ADR-034-programados-con-precio-re
   porque Amazon no tiene stock.
 - **Instalación**: release #247, `aa76860`; web, API y scheduler. WhatsApp y el mensajero no se tocaron. Volver atrás: el share en `9adb67f` y recrear los dos
   contenedores; la base de datos no se toca.
-- **Por ver**: el primer cambio de precio en una programada, el primer aviso de alerta desde lo programado o automático y el primer descarte de WhatsApp.
+- **Comprobado hasta las 16:05**: salud 200 y ningún error en los registros. Tres automáticas (15:00, 15:15 y 15:30) y la manual de las 16:00, una sola vez cada
+  una en Telegram y la web, con el mismo precio que Amazon. Ocho avisos de alerta, uno por persona y chollo, todos de esas cuatro y ninguno de las anteriores.
+- **Por ver**: el primer cambio de precio en una programada y el primer descarte de WhatsApp.
 
 ## 2026-12-24 · Los chollos que vuelven, a la cola automática (#238, desplegada a las 12:08)
 
