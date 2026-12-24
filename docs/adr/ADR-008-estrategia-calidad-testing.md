@@ -55,7 +55,7 @@ Si baja, CI rompe.
 - **CI (GitHub Actions)**: al subir a `main` o `develop` y en las PR a esas ramas.
   Los jobs (backend, integración con Postgres, imágenes Docker, pasarela de
   WhatsApp, frontend, E2E y auditoría de seguridad) se describen en
-  [`06-testing-and-quality.md`](../project/06-testing-and-quality.md#%EF%B8%8F-ci--githubworkflowsciyml).
+  [`06-testing-and-quality.md`](../project/06-testing-and-quality.md) (apartado «CI»).
 
 ### 4. Convenciones de tests user-centric
 

@@ -154,6 +154,10 @@ El guion manual completo antes de un release es [`SMOKE-TEST.md`](../guides/SMOK
 - **API sin migraciones nuevas**: volver el share al commit anterior de `main` (`git checkout <commit>` desde la máquina de trabajo, no en el NAS) y `docker restart buenchollo-api buenchollo-scheduler`; si cambiaron dependencias, `docker-compose build && docker-compose up -d`. **Si se vuelve a antes de la PR #187, recrea también
   `buenchollo-rembg` con el compose anterior**, a la vez que el scheduler o antes: un `restart` no basta. El scheduler antiguo no se
   entiende con el servidor nuevo del quitafondos y dejaría hasta 3 borradores por hora. Después, corregir en `develop` y volver a `main` con el arreglo.
+- **Pasarela de WhatsApp**: su código va dentro de la imagen, así que ni el `git checkout` ni un `restart` lo cambian. Con el share en el commit anterior,
+  repite `docker-compose -p buenchollo-api build buenchollo-whatsapp` y `docker-compose -p buenchollo-api up -d buenchollo-whatsapp`; la sesión se conserva. Vuelven los cortes cada 50 minutos.
+- **Volver a antes de la revisión general (PR #236)**: la versión anterior escribe otra vez en el registro las claves de la TD-114, aunque ya se hayan
+  regenerado. Al volver a la versión nueva, regenerarlas de nuevo y recrear `buenchollo-api` y `buenchollo-scheduler` para borrar esos registros. Mientras tanto, no compartir los registros.
 - **API con migraciones nuevas**: el arranque ejecuta `alembic upgrade head`, así que el código desplegado debe seguir conteniendo los ficheros de las revisiones aplicadas. Antes de volver al commit anterior, ejecuta `alembic downgrade <revisión anterior>` con el código nuevo todavía en el share, y solo si esa migración es la última: un `downgrade` deshace también **todas las posteriores**, aunque sean de otra funcionalidad. Revisa el `downgrade()` de cada migración: varias eliminan tablas con datos (propuestas, publicaciones de Telegram, votos de producto, catálogo) y esos datos se pierden; el `pg_dump` previo es la red de seguridad. Lo preferible es no hacer downgrade: revertir solo el código de la funcionalidad y conservar los ficheros de migración.
 
 ---

@@ -23,7 +23,7 @@ todos los correos capturados en local.
 | API | **Local** (`uvicorn` en `:8000`, recarga al editar `app/`) | Mismo código que la rama activa. |
 | Web | **Local** (Vite dev en `:8080`) | Llama a la API local. |
 | Correo | **Local** (capturador en `:1025` SMTP / `:8025` web) | Nada sale a Internet. |
-| Scheduler | **Apagado** | Dos de sus trabajos (caducar chollos y activar los programados) usan la API REST de Supabase, o sea que cambiarían chollos en **producción** (TD-37). Nunca encenderlo en local. |
+| Scheduler | **Apagado** | Uno de sus trabajos (caducar chollos) usa la API REST de Supabase, o sea que cambiaría chollos en **producción** (TD-37). Nunca encenderlo en local. |
 | Telegram | **Apagado** (tokens vacíos) | Aprobar con "publicar en Telegram" no publica nada. |
 | Login (Supabase Auth) | ⚠️ **Real** | Mismas cuentas que en producción. |
 | Imágenes (Supabase Storage) | ⚠️ **Real** | Las que subas van al bucket real `deal-images`. |

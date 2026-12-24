@@ -172,8 +172,13 @@ El porcentaje va siempre solo, igual que en lo manual («-43%»): no lleva «sob
      enviará. Las automáticas pendientes se cancelan: `status = 'cancelado_stock'`. Después,
      borrar desde el panel los chollos nuevos que crearon, que se quedan como «programado».
    - Instagram puede tardar más de 15 min si no contesta. Vale la misma regla.
-3. Quitar el código **sin deshacer la migración**: revertir en `main` lo de esta función, conservando todos los ficheros de
-   `alembic/versions`, actualizar el share y reiniciar API y scheduler. El código anterior ignora las columnas nuevas.
+3. Lo normal es **dejarlo apagado y no quitar el código**: en «Apagado» ni busca, ni programa, ni publica.
+
+   No se puede quitar la carpeta `deal_autopilot` tal cual, porque otras partes la usan: `store_search` (reglas de títulos, accesorios y enlaces, y el
+   estado de la espera de Amazon), `scheduled_deals/application/publication_worker.py` (`build_auto_policy`), `app/main.py`, `app/scheduler.py` y
+   `app/core/base.py`. Si aun así hay que retirarlo, es un cambio propio, con sus pruebas en `develop`: quitar el panel (`api/`), el latido y los dos
+   trabajos del scheduler, y conservar `domain/`, `application/policy.py` y lo que importa. Conservar también todos los ficheros de `alembic/versions`:
+   el código sin la función ignora sus columnas. Después, actualizar el share y reiniciar API y scheduler.
 
    **No ejecutar `alembic downgrade` hasta antes de esta migración**: hay otras posteriores, y se borrarían también sus tablas y datos
    (búsquedas sin resultado, «Buscar en otras tiendas» y el registro del mensajero).

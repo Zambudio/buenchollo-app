@@ -13,7 +13,7 @@ en la página **Buenchollo Tech** (id de la API `1407115035828198`; el de la URL
 ## Cómo funciona
 
 1. Telegram emite `DealPostPublished`; el suscriptor (`application/subscriber.py`) comprueba el canal y que ese
-   chollo no se haya encolado en las últimas 24 h, y deja el post en `facebook_posts` (texto y JPEG). Nunca bloquea ni hace fallar Telegram.
+   chollo no se haya encolado en las últimas 24 h (salvo que se [repita a propósito](INSTAGRAM.md#repetir-un-chollo)), y deja el post en `facebook_posts` (texto y JPEG). Nunca bloquea ni hace fallar Telegram.
 2. El job `publish_facebook_queue` (scheduler, cada 5 min), si hay pendientes, pide el token de la página
    (`GET /{page_id}?fields=name,access_token`) con el del usuario del sistema y sube cada foto con su texto
    (`POST /{page_id}/photos`, multipart: no hace falta URL pública).

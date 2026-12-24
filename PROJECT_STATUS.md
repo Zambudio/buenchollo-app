@@ -20,7 +20,8 @@ Repaso de todo el proyecto en la rama `Zambudio/revision-general`, sobre `204fdf
 ### Backend y scheduler
 
 - **Catálogo**: el plazo de borrado de 30 días empieza de nuevo cuando el chollo vuelve a ofrecerse. Antes, una ficha recién republicada que se
-  agotaba otra vez se podía borrar con sus votos y comentarios ([ADR-017](docs/adr/ADR-017-catalogo-permanente.md)).
+  agotaba otra vez se podía borrar con sus votos y comentarios ([ADR-017](docs/adr/ADR-017-catalogo-permanente.md)). También al publicar a mano un borrador, y
+  nunca se borra un chollo activo o programado, aunque lo republiquen mientras corre la revisión diaria.
 - **Trabajos**: se montan en `app/scheduler.py` y tienen 5 min de margen si empiezan tarde; antes se descartaban con más de 1 segundo de retraso.
 - **Menos transferencia**: cada visita a un artículo lee solo su id y su contador. Consultar la analítica ya no borra datos; de eso se encarga el trabajo de las 3:30.
 - **Conexiones**: la vista previa y el enriquecido de productos, y el refresco de portadas, sueltan la base de datos antes de esperar a Amazon o a la IA.
@@ -28,7 +29,8 @@ Repaso de todo el proyecto en la rama `Zambudio/revision-general`, sobre `204fdf
 
 ### Publicación en redes
 
-- **Sin repetir**: Instagram y Facebook no encolan el mismo chollo dos veces en 24 h, como ya hacía WhatsApp. Lo de un chollo caducado se descarta y se avisa.
+- **Sin repetir**: Instagram y Facebook no encolan el mismo chollo dos veces en 24 h, como ya hacía WhatsApp. Si el dueño lo repite a propósito, sí sale otra
+  vez en las dos ([cuándo cuenta como repetirlo](docs/guides/INSTAGRAM.md#repetir-un-chollo)). Lo de un chollo caducado se descarta y se avisa.
 - **Facebook**: si la conexión se corta al publicar, se da por publicado y se avisa. **Instagram**: un token no válido para la cola sin gastar intentos.
 - **WhatsApp**: mientras la pasarela se reconecta se espera un paso; solo avisa si sigue igual en el siguiente.
 - **Programadas**: una manual cuyo chollo ha caducado no se publica. En el panel sale como «Cancelado por stock», con el motivo «El chollo caducó antes
@@ -224,7 +226,7 @@ Sin migraciones ni variables nuevas obligatorias.
   `.env`. Health en 200 y sin errores nuevos en los registros. La
   compilación de Cloudflare de ese commit falló en `main` y en `develop` no; el código compila en local y la causa no se conoce. La web salió
   a las 16:27 con la siguiente subida (#214).
-- **Destacados antiguos**, con `scripts/blog_featured.py` después del reinicio: 6 marcas
+- **Destacados antiguos**, con `scripts/blog_featured.py` (de un solo uso, ya borrado; está en el historial de git) después del reinicio: 6 marcas
   automáticas retiradas; la segunda pasada no encuentra nada que cambiar y las fechas de edición siguen igual.
 - **Vuelta atrás** de las tres: share a `0c8af48` y los mismos reinicios, sin tocar la migración. La web, volviendo a la versión anterior en
   Cloudflare. Las marcas de destacado se deshacen aparte, con `--undo` y su copia.

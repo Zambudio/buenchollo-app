@@ -14,7 +14,8 @@ bajada de precio ni el resumen semanal (no pasan por la cola).
 
 1. Al publicar un chollo en Telegram (panel o programada), Telegram emite `DealPostPublished` por el bus de eventos
    (`app/core/events.py`). El suscriptor de Instagram (`application/subscriber.py`, conectado en
-   `app/core/bootstrap.py`) comprueba el canal (`INSTAGRAM_CHANNELS`) y que ese chollo no se haya encolado en las últimas 24 h, y deja el post en `instagram_posts` (texto
+   `app/core/bootstrap.py`) comprueba el canal (`INSTAGRAM_CHANNELS`) y que ese chollo no se haya encolado en las últimas 24 h (salvo que se
+   [repita a propósito](#repetir-un-chollo)), y deja el post en `instagram_posts` (texto
    adaptado y JPEG). Nunca bloquea ni hace fallar la publicación de Telegram.
 2. El job `publish_instagram_queue` del contenedor scheduler (cada 5 min) lo publica con la API oficial:
    crea el contenedor con la URL pública de la imagen
@@ -25,6 +26,17 @@ bajada de precio ni el resumen semanal (no pasan por la cola).
    Instagram no confirma la publicación (tiempo agotado), se da por publicada y se avisa para revisar el feed (no se
    arriesga un duplicado). Lo de un chollo que ya ha caducado se descarta y se avisa.
 4. La imagen solo se sirve mientras el post está pendiente y como mucho 48 h (id aleatorio, `no-store`, `noindex`).
+
+### Repetir un chollo
+
+Vale también para Facebook. El mismo chollo no se encola dos veces en 24 h, para que no salga repetido al pasarlo del Admin al principal, con una programada o una
+automática, ni tras un corte. Vuelve a salir cuando el dueño lo repite a propósito desde el panel:
+
+- con el botón **Publicar otra vez**, que aparece si acaba de salir en el canal principal;
+- o publicándolo de nuevo en el **mismo canal** cuando han pasado más de 10 minutos. Antes de ese plazo puede ser un corte o un doble clic, y no cuenta. Tampoco si
+  el envío anterior quedó sin confirmar.
+
+El Canal de WhatsApp no cambia: allí nunca se repite el mismo chollo en 24 h.
 
 ### Texto
 

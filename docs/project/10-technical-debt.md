@@ -256,10 +256,14 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
   falta que el dueño fije cuánto conservar. El panel enseña como mucho 200 usuarios y no lo avisa.
 - **TD-118 — Colas de redes.** (a) Lo que salió en Telegram y se perdió para las redes por una caída solo se avisa: falta poder volver a encolarlo. (b) En
   Facebook, los errores de permisos (10, 200 y 210) gastan los 5 intentos, a diferencia de Instagram. (c) Instagram, al agotar los intentos, no
-  pregunta si el contenedor llegó a publicarse. (d) Código parecido entre redes: `to_jpeg`/`fit_photo` y `channel_kind`.
+  pregunta si el contenedor llegó a publicarse. (d) Código parecido entre redes: `to_jpeg`/`fit_photo` y `channel_kind`. (e) Un 500 de Facebook con el error
+  en JSON se reintenta y podría duplicar si llegó a publicarse. (f) Un fallo de TLS al conectar con Facebook se da por publicado, con aviso, aunque no
+  salió: `requests` no distingue si falló al conectar o después. (g) La ventana de 24 h no es atómica en ninguna red: dos publicaciones simultáneas del
+  mismo chollo dejan dos en la cola. (h) Un chollo sin guardar en la web solo se repite en redes con el botón «Publicar otra vez».
 
 - **TD-107 — Publicador y editor del blog.** (a) Un artículo programado al que se le vacía algo obligatorio se publica igual, y el
-  autoguardado escribe directamente en el artículo ya publicado: el dueño decide cómo debe comportarse el editor. (b) Si las tres carpetas más
+  autoguardado escribe directamente en el artículo ya publicado: el dueño decide cómo debe comportarse el editor. (b) Un fallo al bajar una foto o al
+  subirla a Storage para toda la pasada y se reintenta cada hora, repitiendo portada y subidas. (c) Si las tres carpetas más
   antiguas fallan por algo que no es de ningún servicio, ocupan los tres intentos de cada pasada.
 - **TD-109 — Entrada y bienvenida en la web.** (a) Un admin que entra por `/login?redirect=/admin` acaba en la portada, porque `/admin` se
   monta antes de que responda `/auth/me`: `admin.tsx` debe esperarla. (b) `registro.tsx` repite la petición de bienvenida que ya hace
@@ -279,8 +283,7 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
   imágenes) no se usa en el repositorio, pero puede estar enlazada desde correos enviados o plantillas de Supabase: comprobarlo y borrar.
   `home-hero-neon.jpg` (544 KB): pasar a WebP.
 - **TD-113 — Revisiones de seguridad periódicas.** gitleaks solo mira los commits de cada push o PR: añadir una pasada semanal de todo el
-  historial. Revisar en producción las políticas RLS heredadas de Supabase y retirar las que la web ya no usa: el dueño consulta
-  `pg_policies` y, según el resultado, se hace una migración.
+  historial. Repasar la configuración de producción con el informe de la revisión general, que tiene el dueño.
 
 ## 🟢 Baja — descarte de libros en el publicador del blog (2026-12-22)
 

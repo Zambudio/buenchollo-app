@@ -16,7 +16,7 @@ status: "active"
   head`; datos = copia de solo lectura del catálogo. **No** reproducir
   `supabase/migrations/*.sql`: no coinciden con producción (TD-36).
 - **Sigue siendo real**: Supabase Auth (cuentas), Supabase Storage (imágenes) y Amazon
-  Creators API. El scheduler va **apagado** a propósito: dos de sus trabajos cambian chollos por Supabase
+  Creators API. El scheduler va **apagado** a propósito: uno de sus trabajos (caducar) cambia chollos por Supabase
   REST = producción (TD-37). Telegram apagado, correo capturado en local.
 - **Usuarios de prueba**: `bct-local.cmd users create 6` (alias
   `<TU_CORREO>+local-N@dominio`, credenciales en `%LOCALAPPDATA%\BuenCholloLocal\test-users.json`);
