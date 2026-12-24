@@ -281,8 +281,8 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
 - **TD-109 — Entrada y bienvenida en la web.** (a) Un admin que entra por `/login?redirect=/admin` acaba en la portada, porque `/admin` se
   monta antes de que responda `/auth/me`: `admin.tsx` debe esperarla. (b) `registro.tsx` repite la petición de bienvenida que ya hace
   `AuthProvider`, y la marca de «enviada» de la API no es atómica: dos peticiones a la vez pueden enviar dos correos.
-- **TD-110 — Pruebas y CI.** (a) Marcar como obligatorios en `main` los checks de la pasarela de WhatsApp y del mensajero (ajuste del dueño en
-  GitHub). (b) La mitad del tiempo de las unitarias es codificar WebP en las pruebas del publicador del blog: usar fotos pequeñas o dobles.
+- **TD-110 — Pruebas y CI.** (a) Marcar como obligatorio el check del mensajero en `main` y `develop` (ajuste del dueño en GitHub); el de la
+  pasarela de WhatsApp ya lo es. (b) La mitad del tiempo de las unitarias es codificar WebP en las pruebas del publicador del blog: usar fotos pequeñas o dobles.
   (c) Faltan pruebas del latido, de los límites diarios de `store_search`, del montaje de `deal_autopilot/factory.py` y de `server.js`, y un
   humo de rembg. (d) `TelegramPanel.test.tsx` espera 700 ms reales, y
   `useAuth.test.tsx` da 50 ms fijos a cada paso y puede fallar con el PC cargado: usar `waitFor`. (e) Acciones de GitHub y Node 20 sin soporte; `pytest-asyncio` y `pip-audit`

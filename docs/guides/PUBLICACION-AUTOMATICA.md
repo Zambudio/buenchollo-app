@@ -35,7 +35,8 @@ y las 23:59.
 
 Procedimiento general: [`08-deployment.md`](../project/08-deployment.md). Lo particular de este cambio:
 
-1. **CI en verde** y merge `develop` → `main`.
+1. **CI en verde** y merge `develop` → `main`, por PR. Las dos ramas están protegidas, también para administradores: exigen siete comprobaciones en verde. Si
+   falla una prueba inestable, se repite el trabajo; la protección no se quita ni se rodea. La documentación posterior va igual.
 2. **Elegir el momento**: sin publicaciones programadas en los próximos 15 min ni una automática a punto de salir (en marcha, sale
    una cada 15-60 min; se ve en `/admin/automatico`), fuera de los minutos 38-59 (publicador del
    blog) y lejos de las 21:00.
