@@ -1,7 +1,7 @@
 /**
  * Vitest + Testing Library en jsdom.
  *
- * Coverage estratégico (decisión documentada en docs/QUALITY.md):
+ * Coverage estratégico (decisión documentada en docs/project/06-testing-and-quality.md):
  * - Threshold sólo sobre src/lib/** (lógica pura / CORE).
  * - Sin gate global para no perseguir 100% de mentira.
  */
@@ -35,7 +35,7 @@ export default defineConfig({
         "**/*.config.*",
         "vitest.setup.ts",
         // Config sin lógica testeable (INFRASTRUCTURE en términos del módulo
-        // de Calidad). Documentado en docs/QUALITY.md.
+        // de Calidad). Documentado en docs/project/06-testing-and-quality.md.
         "src/lib/query-client.ts",
         // Constantes de marca/dominio/contacto, sin lógica.
         "src/lib/site.ts",
