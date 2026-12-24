@@ -13,13 +13,14 @@ status: "active"
   reenvía) y la web lo reactiva **sin aprobación**; si sube, solo deja de estar en oferta.
   Solo se elimina lo que lleva mucho sin disponibilidad (30 días), y si el producto está en
   otras tiendas solo se quita esa tienda.
-- Fase 1 hecha en `develop` el 2026-11-06 (módulo `catalog`, migración `20261105120000`,
+- Fase 1 en producción desde el 2026-11-06 (módulo `catalog`, migración `20261105120000`,
   `price_check` diaria). Fases siguientes de la visión: ficha `/producto` multitienda y otras
   afiliaciones (2), histórico y alertas de precio solo donde la fuente lo permita (3),
-  rankings comunitarios automáticos (4, implementados en `develop` el 2026-11-06), monetización (5).
-- **Amazon:** no guardar histórico de precios ni hacer alertas de bajada por producto con
-  datos de Amazon sin revisar la licencia (Associates/Creators API, Keepa). Solo precio
-  vigente, mostrado como actual si tiene ≤ 24 h.
+  rankings comunitarios automáticos (4, retirados el 2026-12-06 por ADR-026), monetización (5).
+- **Amazon:** la norma de no guardar histórico quedó sustituida por **ADR-020** (2026-11-20):
+  `price_history` guarda un punto por tienda y día, también de Amazon, con el riesgo de licencia
+  asumido por Pedro. Antes de enseñarlo en público, revisar la licencia. El precio de Amazon solo
+  se muestra como actual si tiene ≤ 24 h.
 - **Lecciones de la prueba real:** la Creators API da 429 si se pasa de ~1 petición/s y un
   id no-ASIN tumba el lote entero con 400; el descuento que informa Amazon es frente a su
   referencia y no prueba una bajada (reactivar por él convertía subidas en «vuelve a estar

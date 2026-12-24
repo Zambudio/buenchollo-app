@@ -1,7 +1,90 @@
 # PROJECT_STATUS — BuenCholloTech
-*Actualización de producción: 2026-12-24 — descuento mínimo del 10 % (#232); release #233, `74ff37c`, a las 0:31; sin migraciones. Antes, el mismo día — los chollos manuales salen directos al canal principal (#230); release #231, `08ea9ed`, a las 0:16; sin migraciones. Anterior, 2026-12-23 — Samsung y Carrefour en «Buscar en otras tiendas» (#221); release #226, `594e273`, a las 19:28; sin migraciones. Antes, el mismo día — un fallo de la base de datos ya no descoloca a los programadores (#217); release #225, `1fb83cf`, a las 19:11; sin migraciones. Antes, el mismo día — tipo de producto en la cola automática (#220) y porcentaje solo (#222); release #223, `7357d1c`, a las 18:19; sin migraciones. Antes, el mismo día — mensajero de Telegram (#204), encendido a las 17:18; release #219, `99fd44d`; Alembic `20261223180000`. Antes, el mismo día — la web sin error #418 (#214); release #218, `92c7973`; solo web. Antes, el mismo día — «PVP recomendado» (#209), carrusel del blog (#212) y programador del blog (#211); release #216, `1fb0103`, a las 16:16; sin migraciones. Antes, el mismo día — buscar en otras tiendas (#208); release #213, `0c8af48`, a las 15:11; Alembic `20261223150000`. Antes, el mismo día — fechas de edición correctas en el blog (#205 y #206); release #207, `6f74ab1` en `main`; sin migraciones. Antes, el mismo día — la prueba de la publicación automática elige como en marcha y sin casi iguales (#200); release #201, `c91872f` en `main`; sin migraciones. Antes, el mismo día — `gpt-6-luna` sustituye a `gpt-4o` (#197); release #198, `b99639f` en `main`; sin migraciones. Antes, el mismo día — buscador tolerante y registro de búsquedas sin resultado (#191); release #196, `23f69df`; Alembic `20261222180000`; publicación automática de chollos, instalada apagada (#188, release #195, `6b0e084`; Alembic `20261222120000`), y recortes del blog que no pierden producto, quitafondos con tope de memoria y 26 fotos rehechas (#187), y descarte de libros (#189); release #192, `316f729` en `main`; sin migraciones. Anterior, 2026-12-22 — publicador del blog: modelo vigente de OpenAI, parada segura si la IA está caída (#178, release #180) y accesorios que ya no se toman por el producto (#183, release #184, `b66d172` en `main`); sin migraciones. Anterior, 2026-12-13 — menos transferencia de Supabase (#176, squash `32ac6a8` en `main`): copia de la BD cada 3 días, colas de redes cada 5 min e imágenes en WebP. Anterior, 2026-12-10 — scheduler colgado por el driver de logs de Synology: logs `json-file`, cola de logs no bloqueante y vigilante de programaciones atrasadas (#175, squash `2255e70`, Alembic `20261210120000`). Anterior, 2026-12-09 — tarjeta de oferta de Telegram: se reintenta solo cuando es seguro que no llegó, con plazos totales reales, y sin duplicar posts (#173, squash `358d0ec` en `main`). Anterior, 2026-12-07 — portadas del blog siempre fotográficas: sin foto, el publicador genera una con IA en el estilo de la casa y nunca usa SVG (#168, `develop`→`main` #169); 10 portadas de la cola del 8 al 21-dic rehechas. Anterior, 2026-12-07 — el publicador automático del blog monta listas (también anidadas), tablas, «Resumen rápido» y recuadro de veredicto (#164, `develop`→`main` #165). Anterior, 2026-12-07 — artículos del blog con listas, tablas responsivas, resumen rápido y veredicto, y canonical/og:url siempre absolutos (#160, `develop`→`main` #161); cola del blog programada del 15 al 21-dic. Anterior, 2026-12-07 — publicador automático del blog desde Drive (#155, `develop`→`main` #157, Alembic `20261207120000`). Anterior, 2026-12-06 — categorías en «pasillos» con portada persistente y fin de los tops (ADR-026, #144/#146), ordenadas por chollos activos (#147/#148) y menú lateral con el mismo orden (TD-71, #149-#151). Alembic `20261206120000`; `develop` y `main` alineados. Anterior, 2026-12-05 — cola del Canal de WhatsApp de más reciente a más antiguo, sin publicar lo que ya no está en oferta, y tope de 48 al día (PR #140). Anterior, 2026-12-04 — recorte con marco ajustable y aviso de duplicado según estado al autorrellenar (PR #136). Anterior, 2026-12-03 — fichas «Sin oferta» encontrables y borradores aparcados revisados a diario (ADR-017 § 8-9); hero visual en la portada desde el 2026-12-02. Alembic `20261203120000`; `develop` y `main` alineados. Anterior, 2026-11-26 — `main` con Facebook automático en la página «Buenchollo Tech» (ADR-025), Canal de WhatsApp automático (ADR-024), Instagram (ADR-022) e iconos de las cuatro redes en la web.*
+
+*Última actualización de producción: 2026-12-24 (#232, release #233).*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
+
+## 2026-12-24 · Revisión general (sin desplegar)
+
+Repaso de todo el proyecto en la rama `Zambudio/revision-general`, sobre `204fdfb`. Lo que queda por hacer está en TD-107 a TD-118 y, lo que decide el dueño, en
+[«Decisiones pendientes del dueño»](docs/project/10-technical-debt.md#decisiones-pendientes-del-dueño).
+
+### Seguridad
+
+- **Registro y Sentry sin secretos**: `app/core/redaction.py` los quita por valor (los de `Settings`) y por forma. Sentry ya no recibe las variables
+  locales, los errores de SQL no llevan los valores, un fallo al arrancar no imprime los del `.env` y los correos salen enmascarados (cierra ese punto de la TD-62).
+- **Límite de 1 MB por petición** en toda la API (5,5 MB en la subida de imágenes). Los 422 ya no repiten lo recibido.
+- **Filtro SSRF**: bloquea también las IPv6 que llevan dentro una IPv4.
+- Fuera cuatro variables de Amazon que nadie leía; un `.env` que las tenga arranca igual.
+
+### Backend y scheduler
+
+- **Catálogo**: el plazo de borrado de 30 días empieza de nuevo cuando el chollo vuelve a ofrecerse. Antes, una ficha recién republicada que se
+  agotaba otra vez se podía borrar con sus votos y comentarios ([ADR-017](docs/adr/ADR-017-catalogo-permanente.md)).
+- **Trabajos**: se montan en `app/scheduler.py` y tienen 5 min de margen si empiezan tarde; antes se descartaban con más de 1 segundo de retraso.
+- **Menos transferencia**: cada visita a un artículo lee solo su id y su contador. Consultar la analítica ya no borra datos; de eso se encarga el trabajo de las 3:30.
+- **Conexiones**: la vista previa y el enriquecido de productos, y el refresco de portadas, sueltan la base de datos antes de esperar a Amazon o a la IA.
+- Un doble clic en favoritos no da error, las alertas se avisan en bloque y los modelos declaran índices que ya existían en la base.
+
+### Publicación en redes
+
+- **Sin repetir**: Instagram y Facebook no encolan el mismo chollo dos veces en 24 h, como ya hacía WhatsApp. Lo de un chollo caducado se descarta y se avisa.
+- **Facebook**: si la conexión se corta al publicar, se da por publicado y se avisa. **Instagram**: un token no válido para la cola sin gastar intentos.
+- **WhatsApp**: mientras la pasarela se reconecta se espera un paso; solo avisa si sigue igual en el siguiente.
+- **Programadas**: una manual cuyo chollo ha caducado no se publica. En el panel sale como «Cancelado por stock», con el motivo «El chollo caducó antes
+  de publicarse». Si una salió en Telegram pero no se pudo guardar, el aviso dice que puede faltar en las demás redes.
+- **Parada del scheduler**: Docker le da hasta 2 min para acabar lo que esté enviando.
+- **Contrato**: `POST /v1/telegram/notify` exige `text` (422 si falta) e ignora `short_description` y `public_url`. Cierra la TD-45 (4).
+
+### Pasarela de WhatsApp
+
+- Arreglado el corte cada 50 minutos: la pasarela acusa las historias de contactos, que Baileys 7.0.0-rc14 dejaba sin respuesta (335 de los 366 cortes en
+  13 días). El registro ya no recoge datos de la sesión. **Al desplegar hay que reconstruir la imagen** ([`WHATSAPP.md`](docs/guides/WHATSAPP.md#cortes-cada-50-minutos)).
+
+### Publicador del blog
+
+- Una caída de Amazon, Drive o Storage para la pasada sin gastar la cola ni crear borradores, como ya pasaba con la IA. Una carpeta que falla no bloquea a las
+  demás, una duplicada avisa y una portada que no se abre se descarta.
+- La reserva de una carpeta se renueva mientras se importa y se recupera si el scheduler se reinicia.
+
+### Buscar en otras tiendas
+
+- La consola solo va delante si se busca ella o su marca («god of war ps5» busca el juego). Mejor reconocidos los cargadores, las baterías y los reacondicionados.
+- Los resultados de los catálogos se guardan 15 min en memoria, para gastar menos transferencia. Sincronizar un feed de Awin ya no pisa lo que se marque entretanto.
+
+### Web
+
+- **Sesión**: un corte de red no quita los permisos, los datos se cargan una sola vez y la caché se vacía al cambiar de cuenta.
+- **Perfil y alertas**: no se pierde lo que se está escribiendo ni se guarda un perfil sin cargar; las alertas recomendadas comparten la lista.
+- **Navegación**: `/explorar` y `/blog` toleran cualquier parámetro, los filtros no buscan a cada tecla y una ficha no arrastra la foto ni los comentarios de la anterior.
+- **Panel automático**: un fallo del refresco no lo borra. El cliente de Supabase ya no se crea en el servidor.
+- **Limpieza**: 35 archivos y 26 dependencias sin uso menos; actualizados `cross-spawn` y `semver`.
+- **Antes de pasar a `main`**, probar en la *preview*: Google, correo y contraseña, confirmación, recuperación y cambio de cuenta.
+
+### Pruebas, CI y limpieza
+
+- La CI corre también en las PR a `develop`. Las pruebas de integración se saltan si la base de datos no es local, y otra prueba exige una sola cabeza de Alembic.
+- Borrados los scripts de un solo uso (`dev_local.sh`, `normalize_titles.py`, `optimize_storage_images.py`, `blog_featured.py`), la función `amazon-autofill` de
+  Supabase y `.npmrc`. Plantillas de entorno al día.
+
+### Al desplegar
+
+Sin migraciones ni variables nuevas obligatorias.
+
+1. Comprobar que no haya una publicación a punto de salir: el margen de 2 min para parar solo vale desde que se recrea el scheduler.
+2. Reconstruir solo la imagen de `buenchollo-whatsapp` y recrear su contenedor.
+3. Recrear, no reiniciar, `buenchollo-api` y `buenchollo-scheduler` (`up -d --force-recreate`): aplica el cambio del compose y elimina los registros antiguos.
+4. Después, el dueño regenera las claves de la TD-114.
+
+## 2026-12-24 · Documentación al día (sin desplegar)
+
+- **Una sola fuente por tema**: la lista de módulos vive en `CLAUDE.md` y la de decisiones, en [`docs/adr/00-index.md`](docs/adr/00-index.md);
+  el resto enlaza. `AGENTS.md` remite a `CLAUDE.md`. Fuera las cifras de pruebas: la autoridad es la CI.
+- **Corregido lo que ya no era cierto**: vuelta atrás de la publicación automática (un `alembic downgrade` habría borrado tablas de otras
+  funciones), cascada de la IA hasta OpenAI, validación local del JWT, CORS en producción, límites de peticiones, variables de entorno que faltaban
+  y estados de varias decisiones.
+- **TD-70 cerrada**: el turno de llamadas a Amazon es común a todos los procesos desde la #208 ([ADR-032](docs/adr/ADR-032-buscar-en-otras-tiendas.md)).
+- **TD-38 (a) cerrada**: el aviso de hidratación del menú lateral se resolvió con la #214.
 
 ## 2026-12-23 · Los chollos manuales necesitan un 10 % de descuento (#232, desplegado el 24 a las 0:31)
 
@@ -83,13 +166,13 @@
 - **Vuelta atrás**: en `develop`, revertir `1fc5b6c` (#224, solo pruebas de este cambio) y después `34eef5d`; pasarlo a `main`, actualizar el share y repetir los
   dos reinicios. Comprobado: solo choca `PROJECT_STATUS.md`. No sirve volver el share a `7357d1c`: quitaría también la #221. Sin migración que deshacer.
 
-## 2026-12-23 · El porcentaje de descuento va solo, sin «sobre PVP» (PR #222, desplegado a las 18:19)
+## 2026-12-23 · El porcentaje de descuento va solo, sin «sobre PVP» (PR #222, desplegado a las 18:19; release #223, `7357d1c`)
 
 - Lo pidió el dueño: el añadido hacía menos legible la insignia de las automáticas. Ahora es idéntica a la de las manuales.
 - Quitado también del resumen y la imagen semanales, «Top de la semana» de la web, el título para buscadores y el RSS.
 - Siguen igual «PVP recomendado» en el precio tachado, «X € menos que el PVP» y el descarte de inflados. Sin migración ni ajustes.
 
-## 2026-12-23 · Publicación automática: no van seguidos dos del mismo tipo (PR #220, desplegado a las 18:19)
+## 2026-12-23 · Publicación automática: no van seguidos dos del mismo tipo (PR #220, desplegado a las 18:19; release #223, `7357d1c`)
 
 - **Por qué**: podía salir una automática de auriculares justo antes de una manual de auriculares de otra marca. Solo se miraba hacia atrás, y
   por categoría y marca, no por tipo de producto.
@@ -435,7 +518,7 @@
 - **Concurrencia** (revisión de Codex): reserva `in_progress` en `blog_drive_imports` antes de crear nada, más un índice único parcial por hueco de publicación. Mover a «Publicados» también se reserva (`moving`): solo una pasada mueve la carpeta. El job no programa en un día que ya tiene un artículo, aunque se haya puesto a mano.
 - **Drive**: `authorize-drive --client-file … --write-env …` guarda las credenciales en el `.env` del NAS sin mostrarlas (guía [`BLOG-DRIVE-OAUTH.md`](docs/guides/BLOG-DRIVE-OAUTH.md)).
 - **Desplegado** (aprobado por Codex en 991898c; #155 → `develop`, #157 → `main`, CI verde): `pg_dump` previo `bct-prod-20261207T005504Z.dump` (11,3 MB, 76 tablas con datos), share en `main`, rebuild de `buenchollo-api`/`buenchollo-scheduler` (`resvg-py`), Alembic `20261207120000` (head), `buenchollo-rembg` arriba y `BLOG_AUTOPUBLISH_*`, `REMBG_URL` y `BLOG_DRIVE_*_FOLDER_ID` en el `.env` del NAS. Comprobado: `/health` y `/health/ready` 200, el job está registrado en el scheduler, lee Drive con el token del dueño (59 carpetas pendientes), los días 7-14 constan ocupados y el 15-dic programaría a las 21:00; `run-job` devuelve `moved=0 (hoy ya hay artículo)` y los 8 posts siguen programados.
-- **`rembg` 2.0.89 roto**: devuelve 500 en cada petición (FastAPI 0.165.1 + OpenTelemetry 1.46.0). Se fija la 2.0.88, probada en el NAS (≈25 s por foto).
+- **`rembg` 2.0.89 roto**: devuelve 500 en cada petición (FastAPI 0.165.1 + OpenTelemetry 1.46.0). Se fija la 2.0.88 (#158), probada en el NAS (≈25 s por foto).
 - **SEO**: 15 de los 16 posts publicados tenían `canonical_url` con un slug corto sin `/`, que apuntaba a `https://buenchollotech.com/<slug>` (404). Se vaciaron en la BD (copia de los valores previos guardada aparte) y cada post usa su propia URL.
 - Las fotos de producto del publicador salen todas en un lienzo de 600 × 600 (el ajuste del `ContentRenderer` para móvil fue aparte, PR #153).
 
@@ -452,12 +535,12 @@
 
 ## 2026-12-06 · Categorías ordenadas por chollos activos
 
-- **Web** (PR #147, revisado por Codex): en `/categorias` los pasillos (barra de saltos y bloques) y sus subcategorías se ordenan por chollos activos de más a menos (el recuento del padre ya incluye sus subcategorías); a igualdad, alfabético en español, y las vacías al final. Lo hace `buildCategoryTree` (`features/categories/tree.ts`), así que la categoría y la subcategoría siguen el mismo orden; `display_order` deja de decidirlo ([ADR-026](docs/adr/ADR-026-categorias-pasillos.md)). Tests con la forma real del overview y de desempate. Solo web: sin cambios en la API ni migraciones; lo publica Workers Builds al fusionar en `main`.
+- **Web** (PR #147, release #148, revisado por Codex): en `/categorias` los pasillos (barra de saltos y bloques) y sus subcategorías se ordenan por chollos activos de más a menos (el recuento del padre ya incluye sus subcategorías); a igualdad, alfabético en español, y las vacías al final. Lo hace `buildCategoryTree` (`features/categories/tree.ts`), así que la categoría y la subcategoría siguen el mismo orden; `display_order` deja de decidirlo ([ADR-026](docs/adr/ADR-026-categorias-pasillos.md)). Tests con la forma real del overview y de desempate. Solo web: sin cambios en la API ni migraciones; lo publica Workers Builds al fusionar en `main`.
 - **Pendiente** (TD-71, cerrada en la entrada de arriba): el menú lateral (`CategoriesDrawer`) seguía por `display_order`.
 
 ## 2026-12-06 · Categorías en «pasillos» y fin de los tops (desplegado)
 
-- **Desplegado** (PR #144 → `develop` `ca43d5b`; PR #145 → `main` `ae1765b`, CI en verde): backups previos en el home del usuario SSH del NAS, fuera del share y con permisos 600: `~/backups/buenchollo/bct-prod-pre-pasillos-20261206T134125Z.dump` (`pg_dump -Fc`, 12,5 MB, 77 tablas con datos, validado con `pg_restore -l`) y `~/backups/buenchollo/bct-prod-product_top_votes-20261206T134125Z.sql` (`--data-only` de los votos). Share en `main` por fast-forward y `docker restart buenchollo-api buenchollo-scheduler` (sin dependencias nuevas); Alembic aplicó `20261206120000`. «Actualizar portadas» lanzado dentro del contenedor. Verificado: `/health` y `/health/ready` en 200, las 91 categorías con portada, tops y votos en 404, `CollectionPage` + `ItemList` + `BreadcrumbList` en el head SSR, sitemap con las 54 categorías con chollos, vistas sin desbordamiento a 390 y 1280 px y logs sin errores.
+- **Desplegado** (PR #144 → `develop` `ca43d5b`; PR #145 → `main` `ae1765b`, CI en verde; cierre de la documentación en la #146): backups previos en el home del usuario SSH del NAS, fuera del share y con permisos 600: `~/backups/buenchollo/bct-prod-pre-pasillos-20261206T134125Z.dump` (`pg_dump -Fc`, 12,5 MB, 77 tablas con datos, validado con `pg_restore -l`) y `~/backups/buenchollo/bct-prod-product_top_votes-20261206T134125Z.sql` (`--data-only` de los votos). Share en `main` por fast-forward y `docker restart buenchollo-api buenchollo-scheduler` (sin dependencias nuevas); Alembic aplicó `20261206120000`. «Actualizar portadas» lanzado dentro del contenedor. Verificado: `/health` y `/health/ready` en 200, las 91 categorías con portada, tops y votos en 404, `CollectionPage` + `ItemList` + `BreadcrumbList` en el head SSR, sitemap con las 54 categorías con chollos, vistas sin desbordamiento a 390 y 1280 px y logs sin errores.
 
 - **Diseño** ([ADR-026](docs/adr/ADR-026-categorias-pasillos.md)): Pedro eligió la propuesta C · «Pasillos». `/categorias`, la categoría y la subcategoría muestran foto, número de chollos activos, mayor descuento (pegatina «hasta −X %»), abanico con los 3 mejores chollos y la estantería de subcategorías con foto. Mobile-first, claro y oscuro, sin desbordamiento a 390 px. El menú «Tops y categorías» pasa a «Categorías».
 - **Tops retirados** (ADR-018 sustituido): tabla `product_top_votes`, endpoints `/v1/catalog/tops|my-votes|products/{id}/vote`, servicios, tests, UI y CSS del podio. No había URLs públicas de tops (vivían dentro de `/categoria/{slug}`), así que no hacen falta 301.
@@ -487,7 +570,7 @@
 - **Ficha sin oferta**: la tarjeta principal muestra «Precio actual · sin oferta», el precio y «Comprobado hace N h en Amazon» (Amazon solo con ≤ 24 h).
 - **Admin**: la columna «Estado» ya no se parte en varias líneas (insignia y detalle en una línea; fecha compacta).
 - **Borradores aparcados** ([ADR-017](docs/adr/ADR-017-catalogo-permanente.md) § 8): `deals.parked_reason` (migración `20261203120000`, backfill de 60 borradores y del ASUS TUF 750W que seguía en `scheduled`). `price_check` los publica como «Sin oferta» o «Activo» y avisa al canal Admin de los que vuelven a estar en oferta; nunca al canal oficial.
-- **Desplegado** (PRs #132 y #133, merge `736e52c`): backup previo `bct-prod-20261203T074426Z.dump`, Alembic `20261203120000` aplicado al reiniciar API y scheduler, `/health` y `/health/ready` en 200. Verificado en producción: la búsqueda «HUAWEI FreeClip 2 Auriculares Bluetooth» encuentra la ficha sin oferta, la ficha muestra «Precio actual · sin oferta 177,50 €», la tabla del admin queda compacta y hay 61 borradores aparcados. Vista previa de `price_check` (sin aplicar): la ejecución de la madrugada publicará 43 como «Sin oferta» y 1 como «Activo» (JBL Xtreme 5) con aviso al canal Admin.
+- **Desplegado** (PRs #132 y #133, merge `736e52c`; `main` quedó ese día en `428f1b9`, con la #135): backup previo `bct-prod-20261203T074426Z.dump`, Alembic `20261203120000` aplicado al reiniciar API y scheduler, `/health` y `/health/ready` en 200. Verificado en producción: la búsqueda «HUAWEI FreeClip 2 Auriculares Bluetooth» encuentra la ficha sin oferta, la ficha muestra «Precio actual · sin oferta 177,50 €», la tabla del admin queda compacta y hay 61 borradores aparcados. Vista previa de `price_check` (sin aplicar): la ejecución de la madrugada publicará 43 como «Sin oferta» y 1 como «Activo» (JBL Xtreme 5) con aviso al canal Admin.
 
 ## 2026-12-02 · Hero visual en la portada y `ws` actualizado
 
@@ -504,7 +587,7 @@
 
 - **Facebook activo** (PR #122, [ADR-025](docs/adr/ADR-025-publicacion-pagina-facebook.md), guía [`FACEBOOK.md`](docs/guides/FACEBOOK.md)): módulo `facebook` con el mismo patrón que Instagram (suscriptor de `DealPostPublished` → cola `facebook_posts` → job `publish_facebook_queue` cada 2 min). Sube la tarjeta en multipart a `/{page_id}/photos` con el token de página que da el usuario del sistema `bct-publicador`. Texto con emojis estándar, enlace de compra, aviso de afiliado (`FACEBOOK_DISCLOSURE`) y `/facebook` (fuente «Facebook» en la analítica; migración `20261127120000`).
 - **Puesta en marcha**: página en el porfolio, asignada a `bct-publicador`, caso de uso de páginas en la app y token nuevo (5 permisos). Backup previo `bct-prod-20261126T211138Z.dump`; API y scheduler recreados con `up --force-recreate` (`docker restart` no recarga el `.env`). Primer post publicado: HyperX Cloud III S.
-- **Web** (PR #124): iconos de Facebook, Instagram, Telegram y WhatsApp (solo icono) en la barra de navegación, en lugar de los botones de Telegram y WhatsApp, y en el pie.
+- **Web** (PR #124, release #125): iconos de Facebook, Instagram, Telegram y WhatsApp (solo icono) en la barra de navegación, en lugar de los botones de Telegram y WhatsApp, y en el pie.
 
 ## 2026-11-26 · Canal de WhatsApp: activo, sin copia al Admin y revisión de código
 
