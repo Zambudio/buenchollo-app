@@ -788,3 +788,32 @@ def test_http_apagado(integration_client):
         assert integration_client.post("/v1/store-search", json={"query": "sony"}, headers=headers).status_code == 503
     finally:
         app.dependency_overrides.pop(dependency)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["ps5 standard", "ps5 slim estandar"])
+async def test_la_edicion_estandar_tambien_busca_la_consola(factory, query):
+    async with _catalog(factory) as source:
+        await _add(factory, source, [
+            *[(f"j{i}", f"Juego {i} Standard Edition PS5 Slim Estandar", "Sony", "Juegos", 20 + i) for i in range(14)],
+            ("c", "Sony PlayStation 5 Slim Standard Estandar 1TB", "Sony", "Consolas", 549),
+        ])
+        result = await search_stores(query, _Nothing(), [source])
+    assert result.offers[0][1].title.startswith("Sony PlayStation 5")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("query", "product"), [
+    ("xiaomi 5000mah", "Xiaomi Redmi 13C 5000mAh 128GB"), ("lenovo thinkpad 65w", "Lenovo ThinkPad E14 65W"),
+])
+async def test_marca_y_potencia_no_traen_recambios(factory, query, product):
+    async with _catalog(factory) as source:
+        await _add(factory, source, [
+            ("b", "Batería Xiaomi BN5A 5000mAh recambio", "OEM", "Recambios", 9),
+            ("g", "Cargador Xiaomi 5000mAh", "Genérico", "", 7),
+            ("m", "Xiaomi Redmi 13C 5000mAh 128GB", "Xiaomi", "Smartphones", 129),
+            ("k", "Cargador Lenovo ThinkPad 65W", "Genérico", "", 15),
+            ("l", "Lenovo ThinkPad E14 65W", "Lenovo", "Portátiles", 799),
+        ])
+        result = await search_stores(query, _Nothing(), [source])
+    assert [offer.title for _, offer in result.offers] == [product]

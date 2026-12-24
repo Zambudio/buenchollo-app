@@ -108,6 +108,9 @@ def test_encuentra_lo_que_se_busca(query, article):
     ("iphone 15", Article("Batería iPhone 15 3349mAh", "Genérico", "")),
     ("galaxy s24 4000mah", Article("Batería Galaxy S24 4000mAh", "Genérico", "")),
     ("portatil 65w", Article("Cargador Portátil 65W", "Genérico", "")),
+    ("xiaomi 5000mah", Article("Batería Xiaomi BN5A 5000mAh recambio", "OEM", "Recambios")),
+    ("xiaomi 5000mah", Article("Cargador Xiaomi 5000mAh", "Genérico", "")),
+    ("lenovo thinkpad 65w", Article("Cargador Lenovo ThinkPad 65W", "Genérico", "")),
     ("iphone 15", Article("Caja vacía iPhone 15", "Apple", "")),
     ("ps5", Article("Sony PlayStation 5 Pro", "Sony", "Playstation 5")),
     ("ipad", Article("DeepCool Socket LGA 1700 AS500", "DeepCool", "Disipadores y Kits All In One")),
@@ -159,7 +162,7 @@ def test_que_es_una_consola(title, price, expected):
 @pytest.mark.parametrize("query", [
     "ps5", "ps 5", "PS5 Pro", "ps5 slim 1tb", "playstation 5", "consola ps5", "ps5 consola", "sony ps5 slim digital",
     "ps5 slim blanca", "ps5 con lector", "nintendo switch", "nintendo switch 2", "nintendo switch oled", "switch 2",
-    "switch lite", "xbox", "xbox series x", "xbox series s 512gb", "steam deck", "steam deck oled 1tb",
+    "ps5 standard", "ps5 slim estandar", "switch lite", "xbox", "xbox series x", "xbox series s 512gb", "steam deck", "steam deck oled 1tb",
 ])
 def test_buscar_solo_la_consola(query):
     assert names_console(query) and wants_console(query)

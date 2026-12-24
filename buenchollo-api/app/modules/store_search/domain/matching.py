@@ -39,6 +39,8 @@ _SPARE_START = re.compile(r"(?:baterias?|cargador(?:es)?|caja vacia)\b")
 # «gan 65w» y «power bank» ya dicen que se busca un cargador o una batería.
 _POWER_PRODUCT = re.compile(r"\b(?:gan|power ?bank)\b")
 _POWER = re.compile(r"\b[0-9]+ ?(?:w|mah)\b")
+# Lo que puede acompañar a la potencia de un cargador. Otra palabra es el aparato: «xiaomi 5000mah».
+_CHARGING_WORDS = frozenset("usb usbc c tipo type pd qi magsafe carga rapida rapido inalambrica puerto puertos".split())
 _CASE_BRANDS = frozenset("esr nillkin otterbox ringke spigen uag".split())
 # PS5 y PlayStation 5 son lo mismo.
 _PLAYSTATION = re.compile(r"\b(?:ps|play ?station) ?([2-5])\b")
@@ -48,7 +50,7 @@ _CONSOLE = r"(?:ps[2-5]|play ?station ?[2-5]|nintendo switch|xbox series|steam d
 _NAMES_CONSOLE = re.compile(
     r"(?:(?:consola|microsoft|sony|valve) )*"
     r"(?:ps ?[2-5]|play ?station ?[2-5]|nintendo switch(?: 2)?|switch (?:2|oled|lite)|xbox(?: series)?(?: [xs])?|steam deck)"
-    r"(?: (?:consola|pro|slim|oled|lite|digital|con|lector|disco|edicion|edition|blanc[oa]|negr[oa]|[0-9]+ ?[gt]b))*"
+    r"(?: (?:consola|pro|slim|oled|lite|digital|con|lector|disco|edicion|edition|estandar|standard|blanc[oa]|negr[oa]|[0-9]+ ?[gt]b))*"
 )
 _CONSOLE_MAKERS = frozenset("consola consolas microsoft nintendo play playstation sony station valve".split())
 _CONSOLE_START = re.compile(rf"(?:(?:consola|microsoft|sony|valve) )*{_CONSOLE}")
@@ -240,9 +242,7 @@ def is_console(title: str, price: Decimal | None) -> bool:
 def _wants_power(text: str) -> bool:
     """Una potencia o una capacidad sueltas («65w usb c»), no las de un aparato («galaxy s24 4000mah»)."""
     rest = _POWER.sub(" ", text)
-    return bool(_POWER_PRODUCT.search(text)) or (
-        rest != text and not any(char.isdigit() for char in rest) and GENERIC_WORDS.isdisjoint(rest.split())
-    )
+    return bool(_POWER_PRODUCT.search(text)) or (rest != text and _CHARGING_WORDS.issuperset(rest.split()))
 
 
 def _normalize(text: str) -> str:
