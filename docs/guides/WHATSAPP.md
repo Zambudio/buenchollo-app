@@ -53,6 +53,7 @@ sin navegador. Solo publica en el Canal: no lee ni contesta chats.
    | 502 / 500 | Subida fallida (tope de 75 s) o WhatsApp lo rechazó | Intento fallido; desde el 3.º, solo texto; al 5.º, error y aviso |
    | 503 | WhatsApp sin vincular | Sin intento; aviso como mucho cada 6 h |
    | 504 | Enviado, pero sin acuse en 20 s | Se da por publicada y se avisa para revisar el Canal (sin duplicados) |
+   | (`connecting`) | La pasarela se está reconectando | Sin intento; se espera un paso y, si en el siguiente sigue igual, se avisa como en el 503 |
    | 401 / 403 | Token distinto entre API y pasarela | Sin intento; aviso de configuración |
    | sin respuesta tras enviar | Conexión cortada, respuesta a medias o más de 120 s de espera (más que la subida y el acuse juntos) | Igual que 504 |
    | no se pudo conectar | La petición no llegó a salir | Sin intento; se repite en el siguiente paso, con aviso como mucho cada 6 h |
@@ -71,8 +72,8 @@ Ritmo real: una por chollo (hoy, hasta ~25 al día). Nunca salen dos seguidas en
 ### Imágenes en Canales
 
 Los Canales no van cifrados: la imagen se sube en claro a `/newsletter/newsletter-image` y el mensaje sale como
-`<plaintext mediatype="image">`. Baileys 7.0.0-rc14 aún lo hace como en un chat y la imagen no se ve
-([#2199](https://github.com/WhiskeySockets/Baileys/issues/2199), PR #2434 sin integrar), así que
+`<plaintext mediatype="image">`. Baileys 7.0.0-rc14, la versión fijada, lo hace como en un chat y la imagen no se ve
+([#2199](https://github.com/WhiskeySockets/Baileys/issues/2199), corregido en versiones nuevas como la 7.1.1), así que
 `whatsapp-gateway/src/newsletter.js` lo hace como WhatsApp Web. Si algún día falla, el job publica solo el texto.
 
 Detalles que no se ven en el código a primera vista:
@@ -81,6 +82,15 @@ Detalles que no se ven en el código a primera vista:
   consulta por JID. En producción `WHATSAPP_CHANNEL` es directamente el JID.
 - El acuse llega como `<ack id="…">` (evento `CB:ack,id:<id>` del socket de Baileys); con `error` es un rechazo. La
   espera se arma antes de enviar para no perder un acuse rápido.
+
+### Cortes cada 50 minutos
+
+Baileys 7.0.0-rc14 no acusa los nodos `<status>` (historias de contactos) y WhatsApp cierra la conexión a los 3000 s. Desde el 2026-12-24,
+`whatsapp-gateway/src/status.js` manda ese acuse; hay que quitarlo al subir a Baileys 7.0.1 o posterior (TD-111). En el mismo cambio, `libsignal`
+6.0.1 deja de escribir datos de la sesión en el registro.
+
+Para desplegarlo hay que **reconstruir la imagen** de `buenchollo-whatsapp`; la sesión vinculada está en el volumen y no se pierde. Está bien si
+pasan más de 60 min sin un corte 500 y 24 h sin `class="status"` en el registro. Pueden seguir saliendo 503 y 428 sueltos.
 
 ### Secretos
 
@@ -125,7 +135,7 @@ ese dispositivo). Si se cierra la sesión desde el móvil, la pasarela la borra,
 - **Estado y cola**: `GET /v1/whatsapp/status`; tabla `whatsapp_posts` (`pending`/`published`/`error`, `last_error`).
 - **Desvincular**: desde el móvil (*Dispositivos vinculados* → cerrar sesión) o borrar `whatsapp-gateway/data/auth`
   con el contenedor parado.
-- **Actualizar Baileys**: subir la versión fijada en `whatsapp-gateway/package.json`, `npm install`, `npm test` y
+- **Actualizar Baileys**: subir la versión fijada en `whatsapp-gateway/package.json`, `npm install`, `npm test`, revisar el acuse propio (`src/status.js`) y las imágenes (`src/newsletter.js`), y
   `$DC build buenchollo-whatsapp && $DC up -d buenchollo-whatsapp`. Si WhatsApp cambia el protocolo, la pasarela
   deja de conectar y llegan avisos: hay que actualizar.
 

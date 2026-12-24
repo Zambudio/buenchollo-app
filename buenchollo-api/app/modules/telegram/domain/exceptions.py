@@ -1,5 +1,5 @@
 """Excepciones de dominio del módulo telegram."""
-from app.core.exceptions import ConflictError, NotFoundError, ServiceUnavailableError, ValidationError
+from app.core.exceptions import ConflictError, NotFoundError, ServiceUnavailableError
 
 
 class TelegramNotConfigured(ServiceUnavailableError):
@@ -10,15 +10,6 @@ class TelegramNotConfigured(ServiceUnavailableError):
 class TelegramChannelNotConfigured(ServiceUnavailableError):
     def __init__(self) -> None:
         super().__init__("No hay canal Telegram configurado. Añade TELEGRAM_MAIN_CHANNEL_ID al .env")
-
-
-class TelegramNotifyPayloadInvalid(ValidationError):
-    """El status original de este error era 422, no el 400 por defecto de ValidationError."""
-
-    http_status = 422
-
-    def __init__(self) -> None:
-        super().__init__("Se requiere 'text' o bien 'title' + 'current_price'")
 
 
 class TelegramSendFailed(ServiceUnavailableError):

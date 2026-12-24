@@ -1,7 +1,6 @@
-"""Encola en Instagram el chollo que acaba de salir en el canal principal.
+"""Encola en Instagram el chollo que acaba de salir en Telegram.
 
-Lo llaman el panel (`/v1/telegram/notify`) y las publicaciones programadas,
-solo si el canal de destino está en `INSTAGRAM_CHANNELS` (`goes_to_instagram`).
+Solo si el canal de destino está en `INSTAGRAM_CHANNELS` (`goes_to_instagram`).
 La imagen es la misma tarjeta de oferta (1200×800, encaja en el feed); si el
 post salió con la foto original, se centra esa foto en un lienzo blanco del
 mismo tamaño (Instagram rechaza proporciones extremas). Nunca lanza: Telegram
@@ -18,8 +17,9 @@ from datetime import datetime, timezone
 
 from PIL import Image, ImageOps
 
+from app.core.channels import counts_for
 from app.core.config import Settings
-from app.core.network_posts import has_room_for_automatic, start_of_day
+from app.core.network_posts import DEDUP_WINDOW, has_room_for_automatic, start_of_day
 from app.modules.instagram.domain.caption import to_instagram_caption
 from app.modules.instagram.domain.models import InstagramPost
 from app.modules.instagram.infrastructure.repository import InstagramRepository
@@ -57,16 +57,8 @@ def goes_to_instagram(channel_id: str | None, settings: Settings) -> bool:
     """Si un chollo publicado en ese canal de Telegram va también a Instagram.
 
     `INSTAGRAM_CHANNELS` dice qué canales cuentan: `main` (canal público) y/o
-    `admin` (canal Admin, donde hoy salen las publicaciones programadas)."""
-    target = str(channel_id or "").strip()
-    if not target:
-        return False
-    ids = {
-        "main": (settings.telegram_main_channel_id or "").strip(),
-        "admin": (settings.telegram_admin_channel_id or "").strip(),
-    }
-    kinds = {k.strip().lower() for k in (settings.instagram_channels or "").split(",")}
-    return any(ids.get(kind) == target for kind in kinds if ids.get(kind))
+    `admin` (canal Admin)."""
+    return counts_for(channel_id, settings.instagram_channels, settings)
 
 
 async def queue_instagram_post(
@@ -79,14 +71,22 @@ async def queue_instagram_post(
     image_url: str | None,
     download: Callable[[str], bytes | None] | None = None,
     automatic: bool = False,
+    repeat: bool = False,
     now: datetime | None = None,
 ) -> bool:
     """Deja el post en la cola (`instagram_posts`). True si se encoló.
-    `automatic`: lo publicó el sistema solo y respeta `INSTAGRAM_AUTO_DAILY_TOTAL`."""
+    `automatic`: lo publicó el sistema solo y respeta `INSTAGRAM_AUTO_DAILY_TOTAL`.
+    `repeat`: el dueño lo publica otra vez a propósito; no cuenta como repetido."""
     if not settings.instagram_enabled or not telegram_text:
         return False
     now = now or datetime.now(timezone.utc)
     try:
+        caption = to_instagram_caption(telegram_text, settings.instagram_hashtags)
+        async with session.begin_nested():
+            repeated = not repeat and await InstagramRepository(session).has_recent(str(deal_id) if deal_id else None, caption, now - DEDUP_WINDOW)
+        if repeated:
+            logger.info("Instagram: ya está publicado (o en cola) en las últimas 24 h; no se repite")
+            return False
         if automatic:
             async with session.begin_nested():
                 today = await InstagramRepository(session).queued_since(start_of_day(now))
@@ -100,7 +100,6 @@ async def queue_instagram_post(
         if not image:
             logger.warning("Instagram: chollo sin imagen utilizable; no se publica allí")
             return False
-        caption = to_instagram_caption(telegram_text, settings.instagram_hashtags)
         async with session.begin_nested():
             await InstagramRepository(session).add_post(
                 InstagramPost(deal_id=str(deal_id) if deal_id else None, caption=caption, image=image, created_at=now)

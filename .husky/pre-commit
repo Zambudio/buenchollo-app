@@ -4,7 +4,7 @@
 # frecuentes).
 #
 # Bypass legítimo SOLO en emergencia: `git commit --no-verify`.
-# Documentado en docs/QUALITY.md.
+# Documentado en docs/project/06-testing-and-quality.md.
 
 cd buenchollo-web || exit 1
 npm run lint || exit 1

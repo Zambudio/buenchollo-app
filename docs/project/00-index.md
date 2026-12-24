@@ -58,7 +58,7 @@
 
 | Dónde | Para qué |
 |---|---|
-| [`../adr/`](../adr/00-index.md) | 📋 **19 ADRs** firmados y datados (decisiones arquitectónicas) |
+| [`../adr/`](../adr/00-index.md) | 📋 ADRs: decisiones de arquitectura, con su estado |
 | [`../guides/`](../guides/README.md) | 🔐 Runbooks vigentes: [LOCAL-ENV](../guides/LOCAL-ENV.md), [NAS-SSH](../guides/NAS-SSH.md), [Cloudflare](../guides/Cloudflare.md), [MIGRATIONS](../guides/MIGRATIONS.md), [SMOKE-TEST](../guides/SMOKE-TEST.md), [AFFILIATE-NETWORKS](../guides/AFFILIATE-NETWORKS.md) y [AFFILIATE-ACTIVATION-RUNBOOK](../guides/AFFILIATE-ACTIVATION-RUNBOOK.md) |
 | [`../../PROJECT_STATUS.md`](../../PROJECT_STATUS.md) | 🗒️ Bitácora cronológica de cambios |
 | [`../../CONTEXT.md`](../../CONTEXT.md) | 📖 Glosario del dominio (chollo, tienda, visita, sesión...) |

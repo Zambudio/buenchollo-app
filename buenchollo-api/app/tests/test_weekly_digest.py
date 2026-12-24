@@ -330,7 +330,7 @@ async def test_job_sin_canal_admin_no_hace_nada():
 
 
 def test_job_programado_los_domingos_a_las_22_30():
-    from app.modules.deals.application.scheduler import build_deals_scheduler
+    from app.scheduler import build_deals_scheduler
 
     scheduler, _ = build_deals_scheduler(Settings())
     job = scheduler.get_job("weekly_deals_digest")

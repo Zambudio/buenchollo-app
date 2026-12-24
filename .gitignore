@@ -26,7 +26,6 @@ coverage.xml
 
 # ─── Node / Frontend ────────────────────────────────────────────────────────
 node_modules/
-dist/
 .vite/
 .next/
 .nuxt/

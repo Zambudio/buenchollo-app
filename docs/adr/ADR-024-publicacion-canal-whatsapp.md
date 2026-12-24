@@ -26,12 +26,13 @@ WhatsApp no ofrece API oficial para Canales: la WhatsApp Business Cloud API solo
 Opción 4: contenedor `buenchollo-whatsapp` (`whatsapp-gateway/`, Node 22 + Baileys 7.0.0-rc14 fijada) con una API
 HTTP mínima en la red interna de Docker (`/status`, `/channel`, `/send`, con token). La API mantiene toda la lógica
 en un módulo `whatsapp`, igual que Instagram: suscriptor de `DealPostPublished` → cola `whatsapp_posts` → job del
-scheduler cada minuto.
+scheduler cada 5 minutos (cada minuto hasta el [ADR-028](ADR-028-presupuesto-transferencia-supabase.md)).
 
 - **Ritmo de persona**: una publicación por paso como mucho, ≥ 20 min entre dos, ≤ 15 al día (48 en producción desde el 2026-12-05, ver `PROJECT_STATUS.md`), margen aleatorio de
   45-180 s tras Telegram, nada de mensajes a contactos. Configurable (`WHATSAPP_MIN_INTERVAL_MINUTES`,
   `WHATSAPP_DAILY_LIMIT`).
-- **Imágenes**: Baileys aún sube las de Canales por la ruta de chats y no se ven (issue #2199). La pasarela lo hace
+- **Imágenes**: la versión fijada de Baileys sube las de Canales por la ruta de chats y no se ven (issue #2199, corregida en
+  versiones posteriores). La pasarela lo hace
   como WhatsApp Web (`/newsletter/newsletter-image`, `mediatype="image"`) en código propio, sin bifurcar la
   librería. Si la imagen falla dos veces, el chollo sale solo con texto.
 - **Sin duplicados**: el mismo chollo no se encola dos veces en 24 h; un tiempo agotado tras enviar cuenta como

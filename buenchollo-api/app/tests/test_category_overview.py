@@ -1,8 +1,11 @@
 """Resumen de categorías (`GET /v1/categories/overview`) y su composición pura."""
 
+from unittest.mock import AsyncMock, MagicMock
+
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.database import get_db
 from app.core.security import require_admin
 from app.main import app
 from app.modules.categories.api import router as categories_router
@@ -136,11 +139,14 @@ def test_refresco_de_portadas_como_admin(client):
     class User:
         id = "u"
 
+    db = MagicMock(commit=AsyncMock())
+    app.dependency_overrides[get_db] = lambda: db
     app.dependency_overrides[require_admin] = lambda: User()
     app.dependency_overrides[categories_router.get_cover_service] = lambda: CategoryCoverService(Repo())
     response = client.post("/v1/categories/admin/covers/refresh")
     assert response.status_code == 200
     assert response.json() == {"from_deals": 0, "from_amazon": 0, "still_missing": []}
+    db.commit.assert_awaited()
 
 
 def test_patch_rechaza_portada_no_https(client):

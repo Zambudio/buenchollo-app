@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { CheckCheck } from "lucide-react";
 import { Layout } from "@/components/layout/Layout";
 import { useRequireLogin } from "@/hooks/useRequireLogin";
+import { SITE_URL } from "@/lib/site";
 import { formatRelativeTime } from "@/lib/format";
 import {
   useMarkNotificationsRead,
@@ -25,10 +26,10 @@ export const Route = createFileRoute("/notificaciones")({
         property: "og:description",
         content: "Bandeja de notificaciones de tus alertas en BuenChollo Tech.",
       },
-      { property: "og:url", content: "https://buenchollotech.com/notificaciones" },
+      { property: "og:url", content: `${SITE_URL}/notificaciones` },
       { name: "robots", content: "noindex, nofollow" },
     ],
-    links: [{ rel: "canonical", href: "https://buenchollotech.com/notificaciones" }],
+    links: [{ rel: "canonical", href: `${SITE_URL}/notificaciones` }],
   }),
 });
 

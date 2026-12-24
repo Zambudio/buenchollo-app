@@ -7,12 +7,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   calculateDiscount,
+  formatDateTime,
   formatPrice,
   formatRelativeTime,
   slugify,
   temperatureColor,
   toDatetimeLocal,
 } from "@/lib/format";
+
+describe("formatDateTime", () => {
+  it("usa la hora de España, no la del equipo", () => {
+    expect(formatDateTime("2026-12-23T23:30:00Z")).toBe("24/12/26, 0:30");
+    expect(formatDateTime("2026-07-01T10:00:00Z")).toBe("1/7/26, 12:00");
+  });
+});
 
 describe("formatPrice", () => {
   it("muestra entero sin decimales cuando el precio es entero", () => {

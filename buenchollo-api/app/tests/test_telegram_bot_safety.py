@@ -242,13 +242,6 @@ def _answer(status, body=None):
     return resp
 
 
-def _send_with_photo(bot, method):
-    if method == "send_preformatted":
-        return bot.send_preformatted("hola", entities=[], image_url="https://img/x.jpg", chat_id="-100")
-    return bot.send_deal("Ratón", 10, "https://tienda/x", image_url="https://img/x.jpg", chat_id="-100")
-
-
-@pytest.mark.parametrize("method", ["send_preformatted", "send_deal"])
 @pytest.mark.parametrize(
     ("first", "posts", "ok", "unknown"),
     [
@@ -261,28 +254,26 @@ def _send_with_photo(bot, method):
         (requests.exceptions.ConnectTimeout("no conecta"), 2, True, False),
     ],
 )
-def test_la_foto_solo_se_reenvia_por_url_si_no_pudo_llegar(method, first, posts, ok, unknown):
+def test_la_foto_solo_se_reenvia_por_url_si_no_pudo_llegar(first, posts, ok, unknown):
     bot = TelegramBot("tok")
     with (
         patch.object(TelegramBot, "_download_image", return_value=(b"jpg", "image/jpeg")),
         patch.object(tb.requests, "post", side_effect=[first, _answer(200)]) as post,
     ):
-        assert _send_with_photo(bot, method) is ok
+        assert bot.send_preformatted("hola", entities=[], image_url="https://img/x.jpg", chat_id="-100") is ok
     assert post.call_count == posts
     assert bot.last_delivery_unknown is unknown
 
 
 @pytest.mark.parametrize("image", [None, "https://img/x.jpg"])
-@pytest.mark.parametrize("method", ["send_preformatted", "send_deal"])
-def test_texto_y_foto_por_url_tambien_marcan_la_entrega_dudosa(method, image):
+def test_texto_y_foto_por_url_tambien_marcan_la_entrega_dudosa(image):
     bot = TelegramBot("tok")
-    args = {"send_preformatted": ("hola", []), "send_deal": ("Ratón", 10, "https://tienda/x")}[method]
     for error, unknown in ((requests.exceptions.ReadTimeout("sin respuesta"), True), (_no_connection(), False)):
         with (
             patch.object(TelegramBot, "_download_image", return_value=None),
             patch.object(tb.requests, "post", side_effect=error) as post,
         ):
-            assert getattr(bot, method)(*args, image_url=image, chat_id="-100") is False
+            assert bot.send_preformatted("hola", [], image_url=image, chat_id="-100") is False
         assert post.call_count == 1
         assert bot.last_delivery_unknown is unknown
 
@@ -322,13 +313,10 @@ def _post(bot, card, automatic=False):
     )
 
 
-@pytest.mark.parametrize("way", ["tarjeta", "foto original", "envío rápido"])
+@pytest.mark.parametrize("way", ["tarjeta", "foto original"])
 def test_un_fallo_al_establecer_tls_es_que_no_llego(broken_tls, way):
     bot = TelegramBot("tok")
-    if way == "envío rápido":
-        assert _send_with_photo(bot, "send_deal") is False
-    else:
-        assert _post(bot, b"jpg" if way == "tarjeta" else None) is None
+    assert _post(bot, b"jpg" if way == "tarjeta" else None) is None
     assert broken_tls and bot.last_delivery_unknown is False
 
 

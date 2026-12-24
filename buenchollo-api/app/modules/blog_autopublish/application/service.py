@@ -19,13 +19,13 @@ from app.modules.blog_autopublish.application.builder import ArticleBuilder, Art
 from app.modules.blog_autopublish.domain.article import ArticleParseError
 from app.modules.blog_autopublish.domain.models import BlogDriveImport
 from app.modules.blog_autopublish.domain.ports import ArticleSource, FolderRef
-from app.modules.blog_autopublish.infrastructure.repository import DriveImportRepository
+from app.modules.blog_autopublish.infrastructure.repository import CLAIM_RENEWAL, DriveImportRepository
 
 logger = logging.getLogger(__name__)
 
 # Estados cuyo post, si alguien lo publica (el job o el dueño a mano), deja la
 # carpeta lista para moverse a «Publicados».
-_AWAITING_MOVE = ("scheduled", "needs_review", "duplicate")
+_AWAITING_MOVE = ("scheduled", "needs_review")
 
 
 @dataclass
@@ -89,7 +89,10 @@ class AutopublishService:
                 notes=[f"Ya existe el artículo «{existing.title}» con ese slug: no se crea otro"],
             ))
 
-        built = await asyncio.to_thread(self._builder.build, folder, await self._active_categories())
+        try:
+            built = await self._build(folder)
+        except ArticleBuildError as exc:
+            return await self._finish(ImportResult(folder, "error", missing=[str(exc)]))
         post = await self._posts.create_post(built.fields, author_id=self._author_id)
         result = ImportResult(folder, "needs_review", post_id=post.id, missing=list(built.missing),
                               notes=list(built.notes), built=built)
@@ -100,6 +103,20 @@ class AutopublishService:
             except PostNotPublishableError as exc:
                 result.missing.append(f"El blog no deja programarlo: faltan {', '.join(exc.payload['missing_fields'])}")
         return await self._finish(result)
+
+    async def _build(self, folder: FolderRef) -> BuiltArticle:
+        """Monta el artículo en otro hilo y, mientras tanto, renueva la reserva."""
+        building = asyncio.create_task(
+            asyncio.to_thread(self._builder.build, folder, await self._active_categories())
+        )
+        while self._record and not (await asyncio.wait({building}, timeout=CLAIM_RENEWAL.total_seconds()))[0]:
+            try:
+                await self.imports.renew_claim(folder.id)
+            except Exception:
+                # Un corte no tira la importación: quedan más intentos antes de que caduque.
+                logger.warning("No se pudo renovar la reserva de «%s»", folder.name, exc_info=True)
+                await self._session.rollback()
+        return await building
 
     async def _finish(self, result: ImportResult) -> ImportResult:
         if self._record:
@@ -113,7 +130,7 @@ class AutopublishService:
             record.notes = result.notes
             record.scheduled_for = result.scheduled_for
             await self.imports.save(record)
-        if result.status in ("needs_review", "error"):
+        if result.status in ("needs_review", "error", "duplicate"):
             await events.publish(events.AdminAlert(text=alert_text(result)))
         logger.info("Blog desde Drive: «%s» → %s %s", result.folder.name, result.status, result.missing or "")
         return result
@@ -126,10 +143,10 @@ class AutopublishService:
             (r.id, r.drive_folder_id, r.folder_name, r.status, r.post_id)
             for r in await self.imports.list_by_status((*_AWAITING_MOVE, "moving"))
         ]
+        published = await self._posts_repo.published_among([post_id for *_, post_id in rows if post_id])
         moved = 0
         for record_id, folder_id, name, status, post_id in rows:
-            post = await self._posts_repo.get_by_id(post_id) if post_id else None
-            if post is None or post.status != "published":
+            if post_id not in published:
                 continue
             if not await self.imports.claim_move(record_id, status):
                 continue
@@ -145,7 +162,14 @@ class AutopublishService:
 
 
 def alert_text(result: ImportResult) -> str:
-    lines = [f"📝 Blog desde Drive: «{result.folder.name}» se queda en borrador."]
+    if result.status == "duplicate":
+        return "\n".join([
+            f"📝 Blog desde Drive: «{result.folder.name}» no se importa.",
+            *(f"• {note}" for note in result.notes),
+            "Si es un artículo nuevo, cámbiale el slug y súbelo en otra carpeta. Si no, mueve la carpeta a «Publicados».",
+        ])
+    outcome = "no se puede importar" if result.status == "error" else "se queda en borrador"
+    lines = [f"📝 Blog desde Drive: «{result.folder.name}» {outcome}."]
     lines += [f"• {item}" for item in result.missing]
     if result.post_id:
         lines.append(f"Revísalo en el panel: /admin/blog/{result.post_id}")

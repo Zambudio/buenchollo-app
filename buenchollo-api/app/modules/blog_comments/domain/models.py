@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import ForeignKey, DateTime, SmallInteger, Integer, String, Uuid, UniqueConstraint
+from sqlalchemy import ForeignKey, DateTime, Index, SmallInteger, Integer, String, Uuid, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import func
 from app.core.database import Base
@@ -7,6 +7,10 @@ from app.core.database import Base
 
 class BlogComment(Base):
     __tablename__ = "blog_comments"
+    __table_args__ = (
+        Index("ix_blog_comments_blog_post_id", "blog_post_id"),
+        Index("ix_blog_comments_parent_id", "parent_id"),
+    )
 
     id: Mapped[str] = mapped_column(Uuid(as_uuid=False), primary_key=True, server_default=func.gen_random_uuid())
     blog_post_id: Mapped[str] = mapped_column(Uuid(as_uuid=False), ForeignKey("blog_posts.id", ondelete="CASCADE"), nullable=False)

@@ -1,6 +1,6 @@
 # Buscador tolerante y registro de búsquedas sin resultado (fase 1)
 
-- **Fecha:** 2026-12-22 · **Estado:** en revisión · **Decisión:** [ADR-030](../../adr/ADR-030-buscador-tolerante.md)
+- **Fecha:** 2026-12-22 · **Estado:** implementado y desplegado (#191, 2026-12-23) · **Decisión:** [ADR-030](../../adr/ADR-030-buscador-tolerante.md)
 - **Fuera de alcance:** Amazon, Coolmod, proveedor de precios y botón «otras tiendas» (fases 2 y 3).
 
 ## Problema

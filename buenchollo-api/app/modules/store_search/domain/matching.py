@@ -36,11 +36,23 @@ _THOUSAND_GB = re.compile(r"\b([1-8])(?:000|024) ?gb\b")
 _GLUED = re.compile(r"[a-z0-9]+")
 # «Cargador iPhone 15» y las fundas de estas marcas no siempre dicen «para» ni «funda».
 _SPARE_START = re.compile(r"(?:baterias?|cargador(?:es)?|caja vacia)\b")
+# «gan 65w» y «power bank» ya dicen que se busca un cargador o una batería.
+_POWER_PRODUCT = re.compile(r"\b(?:gan|power ?bank)\b")
+_POWER = re.compile(r"\b[0-9]+ ?(?:w|mah)\b")
+# Lo que puede acompañar a la potencia de un cargador. Otra palabra es el aparato: «xiaomi 5000mah».
+_CHARGING_WORDS = frozenset("usb usbc c tipo type pd qi magsafe carga rapida rapido inalambrica puerto puertos".split())
 _CASE_BRANDS = frozenset("esr nillkin otterbox ringke spigen uag".split())
 # PS5 y PlayStation 5 son lo mismo.
 _PLAYSTATION = re.compile(r"\b(?:ps|play ?station) ?([2-5])\b")
 _CONSOLE = r"(?:ps[2-5]|play ?station ?[2-5]|nintendo switch|xbox series|steam deck)\b"
-_NAMES_CONSOLE = re.compile(rf"\b{_CONSOLE}")
+# La búsqueda entera es la consola y su versión: «god of war ps5» busca el juego. «switch» a secas no vale,
+# también es un conmutador de red.
+_NAMES_CONSOLE = re.compile(
+    r"(?:(?:consola|microsoft|sony|valve) )*"
+    r"(?:ps ?[2-5]|play ?station ?[2-5]|nintendo switch(?: 2)?|switch (?:2|oled|lite)|xbox(?: series)?(?: [xs])?|steam deck)"
+    r"(?: (?:consola|pro|slim|oled|lite|digital|con|lector|disco|edicion|edition|estandar|standard|blanc[oa]|negr[oa]|[0-9]+ ?[gt]b))*"
+)
+_CONSOLE_MAKERS = frozenset("consola consolas microsoft nintendo play playstation sony station valve".split())
 _CONSOLE_START = re.compile(rf"(?:(?:consola|microsoft|sony|valve) )*{_CONSOLE}")
 _NOT_CONSOLE = re.compile(r"\b(?:dualsense|dualshock|joy con|mandos?|portal|volante|vr2?)\b")
 # «Ordenador portátil» es el portátil; «pantalla portátil», su recambio.
@@ -49,6 +61,7 @@ _ADD_ON = re.compile(r"\b(?:adaptador(?:es)?|adapter|baterias?|cables?|candados?
 # «TV», «Smart TV» y «Televisor» son lo mismo.
 _TV = re.compile(r"\b(?:smart ?)?(?:tv|tele|television|televisor(?:es)?)\b")
 # Muchas tiendas dan por nuevo lo reacondicionado y solo lo dice el título.
+_NOT_REFURBISHED = re.compile(r"\bno (?:(?:es|son) )?reacondicionad[oa]s?\b")
 _REFURBISHED = re.compile(r"\b(?:re(?:a?condicionad[oa]s?|newed|furbished)|seminuev[oa]s?|segunda mano)\b")
 # Ningún juego llega; ninguna consola actual baja.
 CONSOLE_MIN_PRICE = Decimal(150)
@@ -71,6 +84,7 @@ class _Query:
         self._compact = "".join(words)
         self._wants_accessory = is_accessory(text)
         self._wants_system = not _SYSTEM_WORDS.isdisjoint(words)
+        self._wants_power = _wants_power(text)
 
     def accepts(self, article: Article) -> bool:
         title, brand, category = _normalize(article.title), normalize(article.brand), normalize(article.category)
@@ -107,7 +121,9 @@ class _Query:
         if not self._words.isdisjoint(brand.split()):
             return False  # «anker 737» sí busca un cargador
         spare = _SPARE_START.match(name)
-        return title.split()[0] in _CASE_BRANDS or bool(spare and self._words.isdisjoint(spare.group().split()))
+        return title.split()[0] in _CASE_BRANDS or bool(
+            spare and not self._wants_power and self._words.isdisjoint(spare.group().split())
+        )
 
     def _models_in(self, name: str) -> bool:
         """El modelo va en el nombre, no entre las características: hay auriculares ULT
@@ -202,11 +218,16 @@ def is_main_product(
 
 
 def is_refurbished(title: str) -> bool:
-    return bool(_REFURBISHED.search(normalize(title)))
+    return bool(_REFURBISHED.search(_NOT_REFURBISHED.sub(" ", normalize(title))))
 
 
 def names_console(query: str) -> bool:
-    return bool(_NAMES_CONSOLE.search(normalize(query)))
+    return bool(_NAMES_CONSOLE.fullmatch(normalize(query)))
+
+
+def wants_console(query: str) -> bool:
+    """¿Va la consola delante? Si se busca ella o solo su marca, no uno de sus juegos o mandos."""
+    return names_console(query) or _CONSOLE_MAKERS.issuperset(normalize(query).split())
 
 
 def is_console(title: str, price: Decimal | None) -> bool:
@@ -216,6 +237,12 @@ def is_console(title: str, price: Decimal | None) -> bool:
         price is not None and price >= CONSOLE_MIN_PRICE
         and bool(_CONSOLE_START.match(name)) and not _NOT_CONSOLE.search(name)
     )
+
+
+def _wants_power(text: str) -> bool:
+    """Una potencia o una capacidad sueltas («65w usb c»), no las de un aparato («galaxy s24 4000mah»)."""
+    rest = _POWER.sub(" ", text)
+    return bool(_POWER_PRODUCT.search(text)) or (rest != text and _CHARGING_WORDS.issuperset(rest.split()))
 
 
 def _normalize(text: str) -> str:

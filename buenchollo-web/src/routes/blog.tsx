@@ -11,15 +11,16 @@ import { FeaturedCarousel } from "@/features/blog/components/public/FeaturedCaro
 import { TelegramCta } from "@/features/blog/components/public/TelegramCta";
 import { blogService } from "@/services/api/blog";
 import { withFallback } from "@/lib/fallback";
+import { textParam } from "@/lib/search-params";
 import { pageHead } from "@/lib/seo/head";
 import { blogListSeo } from "@/lib/seo/blog";
 
 const PAGE_SIZE = 12;
 
 const searchSchema = z.object({
-  category: z.string().optional(),
-  q: z.string().optional(),
-  page: z.number().int().min(1).optional(),
+  category: textParam,
+  q: textParam,
+  page: z.number().int().min(1).optional().catch(undefined),
 });
 
 /** URL rastreable de una página del listado, conservando los filtros. */

@@ -1,6 +1,6 @@
 # ADR-027: Publicador automático del blog desde Google Drive
 
-- **Estado:** propuesta (2026-12-07)
+- **Estado:** aceptada (2026-12-07), en producción desde ese día
 - **Relacionadas:** [ADR-011](ADR-011-blog-tiptap-editor.md) (blog y editor Tiptap),
   [ADR-012](ADR-012-motor-tareas-programadas.md) (tareas programadas),
   [ADR-013](ADR-013-motor-ia-unificado-omniroute-modelos-gratuitos.md) (motor de IA),
@@ -33,11 +33,14 @@ Opción 3.
 - **Productos**: filtro determinista (marca + código de modelo en el título de Amazon, sin packs). La IA solo elige
   entre lo que pasa ese filtro. Producto ausente: sustituto equivalente redactado con los datos de su ficha; si no
   hay, se quita; con menos de 2, borrador con el texto original completo (lo arregla una persona).
-- **Idempotencia**: tabla `blog_drive_imports` (una fila por carpeta, `drive_folder_id` único) y comprobación de slug.
-- **Fallos**: el post queda en borrador, el registro guarda lo que falta y se avisa al canal Admin con `AdminAlert`.
+- **Idempotencia**: tabla `blog_drive_imports` (una fila por carpeta, `drive_folder_id` único) y comprobación de slug. La
+  reserva de una carpeta se renueva cada 5 min y caduca a los 30 sin señal: un plazo fijo no servía, porque un artículo de 8 productos puede
+  pasar de 3,5 h en el peor caso.
+- **Fallos**: el post queda en borrador, el registro guarda lo que falta y se avisa al canal Admin con `AdminAlert`. Una carpeta duplicada
+  avisa y no se archiva sola. El fallo de una carpeta no impide probar las siguientes.
 - **IA caída** (2026-12-22): un fallo general de OpenAI lanza `AIUnavailableError`, para la pasada sin consumir la cola y manda un
   solo aviso (persistido en `blog_drive_imports`); no se confunde con una duda sobre el artículo. Con el **quitafondos caído** se hace
-  lo mismo (`CutoutUnavailableError`).
+  lo mismo (`CutoutUnavailableError`) y, desde el 2026-12-24, también con Amazon, Drive y Storage.
 - **Tipo del sustituto** (2026-12-22): lo deciden la única categoría dominante de Amazon y el título, no la IA; si hay empate o mezcla, no hay sustituto.
 - **IA**: `gpt-6-luna` (`gpt-5-nano` hasta que OpenAI lo apagó el 2026-12-11) para decidir y redactar, por coste. El modelo de redacción es configurable
   (`BLOG_AUTOPUBLISH_WRITER_MODEL`).

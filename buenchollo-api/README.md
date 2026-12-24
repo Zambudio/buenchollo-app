@@ -8,8 +8,6 @@
 <p align="center">
   <img alt="python" src="https://img.shields.io/badge/python-3.11-3776AB?logo=python&logoColor=white">
   <img alt="fastapi" src="https://img.shields.io/badge/FastAPI-0.136-009688?logo=fastapi&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-127%20✓-22c55e">
-  <img alt="cve" src="https://img.shields.io/badge/CVEs%20prod-0-22c55e">
 </p>
 
 ---
@@ -19,7 +17,7 @@
 | URL | Para qué |
 |---|---|
 | `http://localhost:8000` | Base de la API |
-| 📜 `http://localhost:8000/docs` | OpenAPI interactivo (Swagger) |
+| 📜 `http://localhost:8000/docs` | OpenAPI interactivo (Swagger); desactivado con `APP_ENV=production` |
 | ❤️ `http://localhost:8000/health` | Liveness check |
 | 🩺 `http://localhost:8000/health/ready` | Readiness (incluye latencia BD) |
 
@@ -63,7 +61,7 @@ Copia `.env.example` a `.env` y rellena cada valor. ⚠️ **Nunca subas
 | 🔑 `SUPABASE_URL` | ✅ | `https://<ref>.supabase.co` |
 | 🔐 `SUPABASE_KEY` | ✅ | **service_role key** (privada). ⚠️ NO la anon key |
 | 🌐 `CORS_ORIGINS` | ✅ | Lista separada por comas. ❌ Nunca `*` en prod |
-| 🤖 `AI_PROVIDER` | — | `omniroute` · `opencode` · `groq` · `openrouter` · `ollama` · `openai` |
+| 🤖 `AI_PROVIDER` | — | Motor: `omniroute` · `opencode` · `groq` · `openrouter` · `ollama` · `openai` |
 | 🌐 `AI_BASE_URL` | ⚠️ | Endpoint OpenAI-compatible (`http://127.0.0.1:20128/v1` para OmniRoute) |
 | 🧠 `AI_MODEL` | ⚠️ | Modelo principal gratuito (ej: `omniroute/oc/deepseek-v4-flash-free`) |
 | 🔄 `AI_FALLBACK_MODELS` | — | Cascada de modelos de respaldo separados por coma |
@@ -77,8 +75,10 @@ Copia `.env.example` a `.env` y rellena cada valor. ⚠️ **Nunca subas
 > [`../docs/project/04-configuration.md`](../docs/project/04-configuration.md).
 
 > 💡 **Nota sobre `SUPABASE_KEY`**: usa la `service_role key`, nunca
-> la `anon key`. El backend la necesita para validar JWT y para
-> bypasear RLS desde el API Gateway.
+> la `anon key`. El backend la necesita para llamar a Supabase (Storage
+> y REST) sin pasar por RLS. El JWT del usuario se valida en local con
+> las claves públicas de Supabase
+> ([ADR-010](../docs/adr/ADR-010-validacion-jwt-local.md)).
 
 ---
 
@@ -88,27 +88,28 @@ Copia `.env.example` a `.env` y rellena cada valor. ⚠️ **Nunca subas
 > con 4 capas dentro._
 
 ```
-app/
-├── 🧠 core/                       Infraestructura compartida
-│   ├── config.py                  Settings (pydantic-settings)
-│   ├── database.py                Engine SQLAlchemy async + get_db
-│   ├── security.py                get_current_user, require_admin
-│   └── logging.py                 JSON con request_id
-│
-├── 🧱 modules/                    1 carpeta por dominio
-│   └── <dominio>/
-│       ├── 📦 domain/             modelos SQLAlchemy + excepciones
-│       ├── 🎯 application/        casos de uso (services)
-│       ├── 🔌 infrastructure/     repositorios + clientes externos
-│       └── 🌐 api/                router FastAPI + schemas Pydantic
-│
+buenchollo-api/
+├── app/
+│   ├── main.py · scheduler.py · run_scheduler.py
+│   ├── 🧠 core/                   Infraestructura compartida
+│   │   ├── config.py              Settings (pydantic-settings)
+│   │   ├── database.py            Engine SQLAlchemy async + get_db
+│   │   ├── security.py            get_current_user, require_admin
+│   │   └── logging.py             JSON con request_id
+│   ├── 🧱 modules/                1 carpeta por dominio
+│   │   └── <dominio>/
+│   │       ├── 📦 domain/         modelos SQLAlchemy + excepciones
+│   │       ├── 🎯 application/    casos de uso (services)
+│   │       ├── 🔌 infrastructure/ repositorios + clientes externos
+│   │       └── 🌐 api/            router FastAPI + schemas Pydantic
+│   └── 🧪 tests/                  unitarios + integración
 ├── 🛠️ alembic/                    migraciones versionadas
 ├── 📜 supabase/migrations/        histórico SQL pre-Alembic
-└── 🧪 tests/                      unitarios + integración
+└── 🧰 scripts/                    mantenimiento (copia de la BD, blog, afiliación…)
 ```
 
-**Módulos**: `deals` · `comments` · `alerts` · `notifications` ·
-`categories` · `stores` · `users` · `products` · `telegram`.
+**Módulos**: la lista, con lo que hace cada uno, está en
+[`CLAUDE.md`](../CLAUDE.md#arquitectura-del-backend-buenchollo-api).
 
 > 🔴 **Flujo de dependencias**: `api → application → domain ← infrastructure`
 > El dominio no depende de FastAPI ni SQLAlchemy.
@@ -131,7 +132,8 @@ Todos los routers de negocio cuelgan de **`/v1/`**. Sólo `/health` y
 | `GET` | `/health/ready` | Readiness + latencia BD |
 | `GET` | `/v1/deals/latest` | Últimos chollos activos |
 | `GET` | `/v1/deals/popular` | Por temperatura |
-| `GET` | `/v1/deals/search` | Buscar con paginación |
+| `GET` | `/v1/deals?search=` | Listar y buscar, con filtros |
+| `GET` | `/v1/deals/page` | Lo mismo, por páginas |
 | `GET` | `/v1/deals/{slug}` | Detalle por slug |
 | `GET` | `/v1/categories` | Catálogo de categorías |
 | `GET` | `/v1/stores` | Catálogo de tiendas |
@@ -142,7 +144,7 @@ Todos los routers de negocio cuelgan de **`/v1/`**. Sólo `/health` y
 |---|---|---|
 | `GET` | `/v1/auth/me` | Diagnóstico de sesión + rol |
 | `POST` | `/v1/deals/{id}/vote` | Votar (toggle, rate-limit 30/min) |
-| `POST` | `/v1/deals/comments` | Comentar (rate-limit 10/min) |
+| `POST` | `/v1/deals/{deal_id}/comments` | Comentar (rate-limit 10/min) |
 | `GET` | `/v1/notifications` | Bandeja |
 | `GET` | `/v1/notifications/unread-count` | Badge |
 | `GET/POST/PUT/DELETE` | `/v1/alerts/...` | Gestión de alertas |
@@ -176,8 +178,8 @@ Todos los routers de negocio cuelgan de **`/v1/`**. Sólo `/health` y
 ## 🧪 Tests
 
 ```bash
-pytest -q -m "not integration"   # ✅ 87 unitarios + 9 security, ~1s, sin BD
-pytest -q                         # 🟡 incluye 9 integración con BD real
+pytest -q -m "not integration"   # ✅ unitarios, sin BD
+pytest -q -m integration          # 🟡 con Postgres local; si DATABASE_URL no es local, se saltan
 ```
 
 📚 Estrategia: [`../docs/project/06-testing-and-quality.md`](../docs/project/06-testing-and-quality.md).

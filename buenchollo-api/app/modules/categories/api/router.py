@@ -152,7 +152,8 @@ async def update_category(
 @router.post("/admin/covers/refresh", response_model=CoverRefreshResponse)
 async def refresh_category_covers(
     covers: CategoryCoverService = Depends(get_cover_service),
+    db: AsyncSession = Depends(get_db),
     current_user = Depends(require_admin),
 ) -> CoverRefreshResponse:
     """Admin: refrescar ya las portadas (incluye buscar foto en Amazon a las que no tienen)."""
-    return await covers.refresh()
+    return await covers.refresh(db.commit)

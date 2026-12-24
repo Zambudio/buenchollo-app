@@ -68,13 +68,8 @@ class TelegramCategoriesResponse(BaseModel):
 # ── Publicación ───────────────────────────────────────────────────────────────
 
 class TelegramNotifyRequest(BaseModel):
-    """
-    Soporta dos flujos:
-    - Panel completo: text + entities + image_url + channel_id
-    - Checkbox rápido (legado): title + current_price + ... (construye el texto en el backend)
-    """
-    # Flujo panel: texto ya generado y editado por el usuario
-    text: str | None = None
+    """Post del panel: el texto ya generado y editado por el usuario, su imagen y el canal."""
+    text: str = Field(min_length=1)
     entities: list[dict] | None = None
     image_url: str | None = None
     channel_id: str | None = None           # si None → usa TELEGRAM_MAIN_CHANNEL_ID
@@ -93,14 +88,12 @@ class TelegramNotifyRequest(BaseModel):
     publication_key: UUID | None = None
     confirm_repeat: bool = False
 
-    # Flujo rápido (legado, se usa si text es None)
+    # Chollo: título para los avisos, precios de la tarjeta y enlace para reconocerlo.
     title: str | None = None
     current_price: float | None = None
     previous_price: float | None = None
     discount_percentage: int | None = None
-    short_description: str | None = None
     affiliate_url: str | None = None
-    public_url: str | None = None
 
 
 class TelegramPublicationResponse(BaseModel):

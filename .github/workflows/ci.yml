@@ -4,7 +4,7 @@ on:
   push:
     branches: [main, develop]
   pull_request:
-    branches: [main]
+    branches: [main, develop]
 
 # Mínimo privilegio: el GITHUB_TOKEN solo lee el repositorio (y las PR, que
 # gitleaks consulta para escanear sus commits).
@@ -272,8 +272,8 @@ jobs:
       - name: npm audit (deps de producción, fallar en high)
         # Los plugins de build (vite, @cloudflare/vite-plugin, @tailwindcss/vite,
         # @tanstack/router-plugin, vite-tsconfig-paths) viven en devDependencies y
-        # se excluyen con --omit=dev. Desde 2026-10-27 el audit está a 0
-        # (incluidas devDeps), así que el umbral bloqueante es `high`. Los
+        # se excluyen con --omit=dev. El umbral bloqueante
+        # es `high`; lo pendiente en devDeps está en TD-22. Los
         # parches transitivos que el upstream aún no trae van en `overrides`
         # de package.json (undici vía miniflare, postcss-selector-parser vía
         # @tailwindcss/typography): quitarlos cuando el paquete padre los incluya.

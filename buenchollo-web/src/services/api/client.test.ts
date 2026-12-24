@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { supabase } from "@/integrations/supabase/client";
 import { apiClient } from "@/services/api/client";
 
 function lastCall(fetchMock: ReturnType<typeof vi.fn>, index = 0) {
@@ -54,5 +55,33 @@ describe("apiClient FormData", () => {
   it("un body FormData en una petición cualquiera no lleva JSON content-type", async () => {
     await apiClient.get("/x", { method: "POST", body: new FormData() });
     expect(headerNames(lastCall(fetchMock).headers)).not.toContain("content-type");
+  });
+});
+
+describe("apiClient y la sesión", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.mocked(supabase.auth.getSession).mockClear();
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue(new Response("[]", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("en el servidor no toca el cliente de Supabase", async () => {
+    vi.stubGlobal("window", undefined);
+    await apiClient.get("/deals/latest");
+    expect(supabase.auth.getSession).not.toHaveBeenCalled();
+    expect(headerNames(lastCall(fetchMock).headers)).not.toContain("authorization");
+  });
+
+  it("en el navegador adjunta el token de la sesión", async () => {
+    vi.mocked(supabase.auth.getSession).mockResolvedValueOnce({
+      data: { session: { access_token: "token-de-prueba" } },
+      error: null,
+    } as never);
+    await apiClient.get("/auth/me");
+    expect(lastCall(fetchMock).headers.Authorization).toBe("Bearer token-de-prueba");
   });
 });

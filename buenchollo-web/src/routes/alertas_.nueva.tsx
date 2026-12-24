@@ -1,5 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Layout } from "@/components/layout/Layout";
 import { useAuth } from "@/hooks/useAuth";
 import { useRequireLogin } from "@/hooks/useRequireLogin";
@@ -53,6 +54,7 @@ export const Route = createFileRoute("/alertas_/nueva")({
 function NewAlertPage() {
   const { user } = useAuth();
   const nav = useNavigate();
+  const queryClient = useQueryClient();
   const [cats, setCats] = useState<Category[]>([]);
   const [stores, setStores] = useState<Store[]>([]);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -132,6 +134,7 @@ function NewAlertPage() {
         max_price: data.max_price,
         min_discount: data.min_discount,
       });
+      void queryClient.invalidateQueries({ queryKey: ["alerts", "list"] });
       toast.success("Alerta creada. Te avisaremos en la campana cuando haya coincidencias.");
       nav({ to: "/alertas" });
     } catch (error: unknown) {

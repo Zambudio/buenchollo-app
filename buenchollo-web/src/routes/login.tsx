@@ -8,7 +8,6 @@ import { PasswordInput } from "@/components/ui/PasswordInput";
 import { toast } from "sonner";
 import { z } from "zod";
 import { SITE_URL } from "@/lib/site";
-import { authApi } from "@/services/api/auth";
 import { translateAuthError } from "@/lib/errors";
 import { Mail, ArrowLeft } from "lucide-react";
 import { loginSearch, safeRedirect } from "@/lib/safe-redirect";
@@ -75,8 +74,6 @@ function LoginPage() {
         window.history.replaceState(null, "", window.location.pathname + window.location.search);
       }
       toast.success("¡Bienvenido a BuenChollo Tech!", { id: "welcome-toast" });
-      const name = user.user_metadata?.display_name || user.email?.split("@")[0] || "Chollero";
-      void authApi.sendWelcomeEmail(name).catch(() => {});
       goAfterLogin();
     }
   }, [authLoading, user, goAfterLogin]);

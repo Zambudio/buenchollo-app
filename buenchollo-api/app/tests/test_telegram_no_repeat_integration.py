@@ -9,7 +9,8 @@ from itertools import product
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import text
+import pytest_asyncio
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.deal_autopilot.domain.models import AutopilotCandidate
@@ -24,11 +25,12 @@ from app.modules.telegram.domain.exceptions import (
     TelegramAlreadyPublished, TelegramPublicationConflict, TelegramPublicationInProgress, TelegramSendFailed,
     TelegramUnresolvedDoubt,
 )
-from app.modules.telegram.domain.models import TelegramRelay
+from app.modules.telegram.domain.models import TelegramPublication, TelegramRelay
 from app.modules.telegram.infrastructure.doubt_repository import TelegramDoubtRepository
 from app.modules.telegram.infrastructure.relay_client import RelayAnswer, RelayHealth
 from app.modules.telegram.infrastructure.relay_repository import TelegramRelayRepository
-from app.tests.test_autopilot_flow_integration import AUTHOR, MAIN, Bot, Crash, next_day_at, offer, pytestmark, world  # noqa: F401
+from app.modules.users.domain.models import Profile
+from app.tests.test_autopilot_flow_integration import ADMIN, AUTHOR, MAIN, Bot, Crash, next_day_at, offer, pytestmark, world  # noqa: F401
 
 ASIN = "B0TEST0001"
 LINK = f"https://www.amazon.es/dp/{ASIN}?tag=nuestro-21"
@@ -141,14 +143,14 @@ class Scene:
     def messages(self):
         return len(self.service.channel) + len(self.bot.to(MAIN))
 
-    async def panel(self, *, confirm=False, link=LINK):
+    async def panel(self, *, confirm=False, link=LINK, deal_id=None, channel=MAIN):
         """«publicado», «sin confirmar» o el error que ve el dueño."""
         async with self.world.session() as s:
             try:
                 result = await router.notify_deal.__wrapped__(
                     request=None, db=s, settings=self.world.settings, current_user=SimpleNamespace(id=AUTHOR),
                     payload=TelegramNotifyRequest(
-                        text=f"🍄 Del panel\n\n🛒 {link}", channel_id=MAIN, current_price=70, previous_price=100,
+                        text=f"🍄 Del panel\n\n🛒 {link}", channel_id=channel, deal_id=deal_id, current_price=70, previous_price=100,
                         image_url="https://m.media-amazon.com/x.jpg", confirm_repeat=confirm,
                     ),
                 )
@@ -350,7 +352,9 @@ async def test_una_en_duda_que_no_se_guarda_sigue_en_duda(scene, via, fault):
     # El bot no puede leer el canal: lo suyo no llega a saberse y lo mira el dueño.
     known = via == "mensajero"
     assert row.status == (ScheduledDealStatus.PUBLISHED if known else ScheduledDealStatus.ERROR)
-    assert scene.messages == 1 and bool(scene.bot.notices) != known
+    [(_, notice)] = scene.bot.notices
+    # Si salió, tampoco se guardó en las colas de las demás redes.
+    assert scene.messages == 1 and (publication_worker.SAVE_FAILED in notice) == known
 
 
 @pytest.mark.parametrize("conflict, status", [
@@ -528,6 +532,29 @@ async def test_una_programada_en_duda_se_publica_o_se_marca_cuando_se_sabe(scene
             await scene.work()
         [row] = await scene.world.rows(ScheduledDeal)
         assert row.status == status and len(scene.bot.notices) == (arrived == LOST)
+        # Las demás redes ya la tenían: no puede decir que falte en ellas.
+        assert row.cancellation_reason == (None if arrived == SEEN else publication_worker.UNCONFIRMED)
+
+
+@pytest.mark.parametrize("origin", ["programada", "automática"])
+async def test_si_el_proceso_cae_con_el_envio_hecho_se_dice_que_falta_en_las_redes(scene, monkeypatch, origin):
+    async def crash(self, *args):
+        raise Crash
+
+    with monkeypatch.context() as falling:
+        falling.setattr(publication_worker.ScheduledPublicationWorker, "_record", crash)
+        await scene.start(origin)
+    assert scene.messages == 1 and not publication_worker._outcomes
+    for _ in range(3):
+        await scene.pass_time(5)
+        await scene.check()
+        await scene.work()
+
+    [row] = await scene.world.rows(ScheduledDeal)
+    assert (row.status, row.cancellation_reason) == (ScheduledDealStatus.PUBLISHED, publication_worker.SAVE_FAILED)
+    assert scene.messages == 1
+    # Una automática no avisa: el motivo queda en el panel.
+    assert [row.title in n and "otras redes" in n for _, n in scene.bot.notices] == [True] * (origin == "programada")
 
 
 async def test_una_automatica_que_choca_se_salta_y_sigue_otra(scene):
@@ -542,3 +569,62 @@ async def test_una_automatica_que_choca_se_salta_y_sigue_otra(scene):
     state = {c.asin: c.status for c in await scene.world.rows(AutopilotCandidate)}
     assert state.pop(asin) == "discarded" and list(state.values()) == ["ready"]
     assert scene.bot.notices == []
+
+
+# ── Instagram y Facebook: qué cuenta como repetirlo a propósito ──────────────
+
+async def _publish_and_age(scene, minutes, **changes):
+    """El chollo sale en el canal principal desde el panel y pasa el tiempo."""
+    assert await scene.panel(deal_id=changes.pop("deal_id")) == "publicado"
+    async with scene.world.session() as s:
+        [post] = (await s.execute(select(TelegramPublication))).scalars()
+        post.sent_at -= timedelta(minutes=minutes)
+        for name, value in changes.items():
+            setattr(post, name, value)
+        await s.commit()
+    await scene.pass_time(minutes)
+
+
+@pytest_asyncio.fixture
+async def deal_id(scene):
+    async with scene.world.session() as s:
+        deal = Deal(title="Producto", slug="producto", current_price=70, previous_price=100, status="active",
+                    affiliate_url=LINK, external_id=ASIN, images=[])
+        s.add_all([deal, Profile(user_id=AUTHOR)])
+        await s.commit()
+        return deal.id
+
+
+async def test_el_boton_publicar_otra_vez_es_repetirlo(scene, deal_id):
+    await _publish_and_age(scene, 1, deal_id=deal_id)
+    assert await scene.panel(deal_id=deal_id) is TelegramAlreadyPublished
+    assert await scene.panel(deal_id=deal_id, confirm=True) == "publicado"
+    assert [event.repeat for event in scene.world.published] == [False, True]
+
+
+@pytest.mark.parametrize(("minutes", "changes", "repeat"), [
+    (11, {}, True),
+    (11, {"channel_id": ADMIN}, False),  # del Admin al principal
+    (11, {"telegram_message_id": None}, False),  # el envío anterior quedó en duda
+    (9, {"channel_id": ADMIN}, False),
+])
+async def test_publicarlo_a_mano_un_rato_despues_en_el_mismo_canal_es_repetirlo(scene, deal_id, minutes, changes, repeat):
+    await _publish_and_age(scene, minutes, deal_id=deal_id, **changes)
+    async with scene.world.session() as s:
+        await s.execute(text("TRUNCATE telegram_relays"))
+        await s.commit()
+    assert await scene.panel(deal_id=deal_id) == "publicado"
+    assert [event.repeat for event in scene.world.published] == [False, repeat]
+
+
+async def test_un_reintento_justo_despues_no_es_repetirlo(scene, deal_id):
+    """Sin mensajero que lo frene (canal Admin): puede ser un corte o un doble clic."""
+    for _ in range(2):
+        assert await scene.panel(deal_id=deal_id, channel=ADMIN) == "publicado"
+    assert [event.repeat for event in scene.world.published] == [False, False]
+
+
+async def test_una_programada_nunca_es_repetirlo(scene):
+    await scene.schedule()
+    await scene.work()
+    assert [event.repeat for event in scene.world.published] == [False]

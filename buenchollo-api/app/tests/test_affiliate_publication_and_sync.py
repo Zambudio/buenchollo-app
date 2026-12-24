@@ -159,7 +159,7 @@ class SyncRepo:
     def __init__(self, program):
         self.program = program
         self.rows: list[dict] = [{"feed_id": "90001", "generation": 5, "product_key": "OLD"}]
-        self.session = SimpleNamespace(commit=AsyncMock(), rollback=AsyncMock())
+        self.session = SimpleNamespace(commit=AsyncMock(), rollback=AsyncMock(), refresh=AsyncMock())
 
     async def list_programs(self):
         return [self.program]

@@ -13,6 +13,7 @@
 *.webp binary
 *.woff  binary
 *.woff2 binary
+*.ttf  binary
 *.pdf  binary
 
 # Scripts de cmd.exe: necesitan CRLF (local-env/bct-local.cmd).

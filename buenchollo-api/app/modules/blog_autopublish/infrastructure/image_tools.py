@@ -42,6 +42,15 @@ def product_canvas(image: Image.Image) -> bytes:
     return out.getvalue()
 
 
+def is_readable(image: bytes) -> bool:
+    """¿Es una foto entera que Pillow sabe abrir?"""
+    try:
+        Image.open(io.BytesIO(image)).load()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return False
+    return True
+
+
 def crop_to_cover(image: bytes) -> bytes:
     """Recorte centrado al formato 16:9 de las portadas del blog (PNG)."""
     picture = Image.open(io.BytesIO(image)).convert("RGB")

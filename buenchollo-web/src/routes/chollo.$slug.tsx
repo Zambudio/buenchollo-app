@@ -63,6 +63,8 @@ import { dealPageSeo } from "@/lib/seo/deal";
 
 export const Route = createFileRoute("/chollo/$slug")({
   component: DealDetail,
+  // Otra ficha, otro montaje: sin esto se heredan la foto, el voto y el favorito.
+  remountDeps: ({ params }) => params,
   loader: async ({ params }) => {
     try {
       // `now` viaja con el HTML: la antigüedad del precio debe salir igual al hidratar.

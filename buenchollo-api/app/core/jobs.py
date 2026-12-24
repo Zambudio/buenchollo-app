@@ -24,6 +24,7 @@ async def job_engine(settings: Settings) -> AsyncIterator[AsyncEngine]:
     engine = create_async_engine(
         settings.database_url,
         poolclass=NullPool,
+        hide_parameters=True,
         connect_args=PGBOUNCER_CONNECT_ARGS,
     )
     try:

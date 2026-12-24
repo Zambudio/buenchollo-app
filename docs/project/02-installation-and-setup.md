@@ -77,8 +77,8 @@ uvicorn app.main:app --reload --port 8000
 ### 🧪 Tests
 
 ```bash
-pytest -q -m "not integration"   # ✅ 87 unitarios, ~1s, sin BD
-pytest -q                         # 🟡 incluye 9 integración (Postgres real)
+pytest -q -m "not integration"   # ✅ unitarios, sin BD
+pytest -q -m integration          # 🟡 con Postgres local; si DATABASE_URL no es local, se saltan
 ```
 
 > 📚 **Migraciones Alembic**: ver
@@ -102,8 +102,8 @@ cp .env.example .env.local
 npm run dev
 ```
 
-> 🌐 Web disponible en `http://localhost:8080` (vinxi default; salta a
-> 8081/8082 si está ocupado).
+> 🌐 Web disponible en `http://localhost:8080` (fijado en `vite.config.ts`; si está
+> ocupado, Vite usa el siguiente libre).
 
 ### 🛠️ Scripts útiles
 
@@ -112,9 +112,9 @@ npm run dev
 | `npm run typecheck` | TypeScript strict |
 | `npm run lint` | ESLint estricto |
 | `npm run test` | Vitest en modo watch |
-| `npm run test:run` | Vitest one-shot (72 tests) |
+| `npm run test:run` | Vitest, una pasada |
 | `npm run test:coverage` | Con thresholds en `src/lib/**` |
-| `npm run test:e2e` | Playwright (8 tests) |
+| `npm run test:e2e` | Playwright |
 | `npm run quality` | lint + typecheck + test:run |
 | `npm run quality:full` | + E2E |
 
@@ -187,7 +187,7 @@ cada tabla debe tener **RLS = ON**.
 | Servicio | Necesario para | Donde se obtiene |
 |---|---|---|
 | 🛒 **Amazon Creators API** | Autocomplete del panel admin | `developer.amazon.com` (Associate Creators) |
-| 🤖 **OpenAI API** | Copy del autocomplete | `platform.openai.com` |
+| 🤖 **OpenAI API** | Último recurso de la IA, publicador del blog | `platform.openai.com` |
 | ✈️ **Telegram Bot** | Publicación al canal | `@BotFather` en Telegram |
 | 🐛 **Sentry SaaS** | Error tracking | `sentry.io` (gratuito) |
 

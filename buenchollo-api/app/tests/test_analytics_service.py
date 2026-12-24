@@ -28,8 +28,8 @@ class _FakeAnalyticsRepository:
         )
         return 42
 
-    async def delete_expired(self, retention_months: int) -> None:
-        return None
+    async def get_overview(self, days: int) -> dict:
+        return {"days": days}
 
 
 def _command(**overrides) -> TrackPageViewCommand:
@@ -51,7 +51,7 @@ def _command(**overrides) -> TrackPageViewCommand:
 @pytest.mark.asyncio
 async def test_track_page_view_pseudonymizes_client_identifiers_before_persistence():
     repo = _FakeAnalyticsRepository()
-    service = AnalyticsService(repo, hash_secret="test-secret", retention_months=25)
+    service = AnalyticsService(repo, hash_secret="test-secret")
 
     result = await service.track_page_view(_command())
 
@@ -68,7 +68,7 @@ async def test_track_page_view_pseudonymizes_client_identifiers_before_persisten
 @pytest.mark.asyncio
 async def test_track_page_view_discards_known_bots_without_persisting():
     repo = _FakeAnalyticsRepository()
-    service = AnalyticsService(repo, hash_secret="test-secret", retention_months=25)
+    service = AnalyticsService(repo, hash_secret="test-secret")
 
     result = await service.track_page_view(_command(user_agent="Googlebot/2.1"))
 
@@ -82,4 +82,13 @@ async def test_track_page_view_requires_a_private_hash_secret():
     repo = _FakeAnalyticsRepository()
 
     with pytest.raises(ValueError, match="ANALYTICS_HASH_SECRET"):
-        AnalyticsService(repo, hash_secret="", retention_months=25)
+        AnalyticsService(repo, hash_secret="")
+
+
+@pytest.mark.asyncio
+async def test_overview_only_reads():
+    """El borrado de lo caducado es del trabajo de las 03:30, no de abrir el panel
+    (el repositorio falso no tiene `delete_expired`)."""
+    service = AnalyticsService(_FakeAnalyticsRepository(), hash_secret="test-secret")
+
+    assert await service.get_overview(30) == {"days": 30}

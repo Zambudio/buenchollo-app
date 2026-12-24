@@ -1,4 +1,4 @@
-"""Mantenimiento automático de deals: caducidad por fecha y activación programada.
+"""Mantenimiento automático de deals: caducidad por fecha.
 
 Catálogo permanente: aquí ya no se borra ningún chollo. La caducidad solo
 cambia el estado; la revisión diaria de precios (`price_check`) decide el
@@ -17,7 +17,7 @@ T = TypeVar("T")
 
 
 class DealCleanerService:
-    """Caducidad por fecha y activación de deals programados."""
+    """Caducidad por fecha."""
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
@@ -62,21 +62,3 @@ class DealCleanerService:
             return count
 
         return self._safe_run("marcar chollos caducados", _action, default=0)
-
-    def activate_scheduled_deals(self) -> int:
-        """Activa los chollos con status='scheduled' cuyo scheduled_for ya ha llegado."""
-        def _action() -> int:
-            now = datetime.now(timezone.utc).isoformat()
-            response = (
-                self.client.table("deals")
-                .update({"status": "active", "published_at": now})
-                .eq("status", "scheduled")
-                .lte("scheduled_for", now)
-                .execute()
-            )
-            count = self._count_response_rows(response)
-            if count:
-                logger.info("Scheduler: %d chollo(s) activado(s)", count)
-            return count
-
-        return self._safe_run("activar chollos programados", _action, default=0)

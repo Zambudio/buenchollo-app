@@ -14,8 +14,8 @@
 
 | Versión | Soporte de seguridad |
 |---|---|
-| 🟢 `v1.0.0` (rama `main`) | ✅ Soporte activo |
-| 🔴 Versiones anteriores | ❌ Sin soporte |
+| 🟢 Rama `main` (lo que está en producción) | ✅ Soporte activo |
+| 🔴 Etiquetas y versiones anteriores | ❌ Sin soporte |
 
 ---
 
@@ -74,7 +74,7 @@ frontend, CI/CD, despliegue):
 > Si despliegas tu propia copia de BuenCholloTech:
 
 ```
-✅ Sigue la checklist pre-go-live en docs/project/07
+✅ Repasa «Estado de seguridad en producción» en docs/project/07
 ✅ Activa 2FA TOTP en tu cuenta de Supabase del admin
 ✅ Nunca subas el .env al repositorio
 ✅ Mantén deps actualizadas vía Dependabot (semanal en CI)
@@ -83,4 +83,4 @@ frontend, CI/CD, despliegue):
 
 ---
 
-> 🕒 *Última actualización: 2026-11-18.*
+> 🕒 *Última actualización: 2026-12-24.*

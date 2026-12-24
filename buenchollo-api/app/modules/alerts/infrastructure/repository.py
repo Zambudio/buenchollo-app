@@ -63,6 +63,8 @@ class AlertRepository:
         candidates = list(result.scalars().all())
         return [a for a in candidates if matches_alert(a, deal)]
 
-    async def mark_triggered(self, alert: Alert) -> None:
-        alert.last_triggered_at = datetime.now(timezone.utc)
+    async def mark_triggered(self, alerts: list[Alert]) -> None:
+        now = datetime.now(timezone.utc)
+        for alert in alerts:
+            alert.last_triggered_at = now
         await self.db.flush()

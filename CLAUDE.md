@@ -29,7 +29,7 @@ Proyecto personal en producción — las decisiones técnicas deben ser defendib
 ### Infraestructura
 
 - **Base de datos**: PostgreSQL via Supabase (pooler PgBouncer puerto 6543)
-- **Auth**: Supabase Auth (Google OAuth) — el backend valida JWT con `service_role key`
+- **Auth**: Supabase Auth (Google OAuth) — el backend valida el JWT en local con las claves públicas de Supabase (JWKS, ADR-010)
 - **Storage**: Supabase Storage — subida directa desde el frontend (excepción deliberada al patrón API Gateway)
 - **Despliegue**: NAS Synology — Docker container con volumen montado en `buenchollo-api/`
 - **CORS**: configurado via `CORS_ORIGINS` en `.env` — lista cerrada al dominio en producción
@@ -47,6 +47,7 @@ Proyecto personal en producción — las decisiones técnicas deben ser defendib
 
 ```
 app/
+├── scheduler.py   # montaje de todos los trabajos periódicos (proceso: run_scheduler.py)
 ├── core/          # config, database, security, logging (compartido)
 └── modules/
     ├── ai/            # motor unificado LLM, fallback multi-modelo, copywriting, categorización
@@ -191,22 +192,18 @@ Cuando una tienda de **Awin o Tradedoubler** apruebe la solicitud de afiliación
 
 ---
 
-## Estado actual (2026-12-24)
+## Estado actual
 
-- **Web en producción** en `https://buenchollotech.com` (frontend TanStack Start SSR como **Cloudflare Worker**; deploy automático al hacer push a `main` vía Workers Builds).
-- **API** FastAPI en el NAS Synology, expuesta en `https://api.buenchollotech.com` vía **Cloudflare Tunnel** (sin abrir puertos, sin DDNS). `APP_ENV=production`, CORS cerrado al dominio.
-- **Cloudflare endurecido**: TLS Full (strict) + HSTS, redirect `www`→raíz, WAF + rate limiting + Bot Fight Mode. Detalle y bitácora en [`docs/guides/Cloudflare.md`](docs/guides/Cloudflare.md).
-- Login Google (Supabase) OK · Panel admin funcionando · CI de `main` en verde · flujo `main`/`develop` operativo.
-- Funcionalidad viva: chollos y catálogo permanente con revisión diaria de precios e histórico, propuestas de usuarios, categorías en «pasillos» con portada persistente e intro editable (ADR-026; pasillos y menú lateral ordenados por chollos activos; los tops comunitarios se retiraron), hero visual en portada (`HomeHero`, o el de campaña durante una campaña), alertas (in-app y resumen por correo), blog (con publicador automático desde Drive a las 21:00 y portadas siempre fotográficas, ADR-027; guía [`docs/guides/BLOG-AUTOPUBLICADOR.md`](docs/guides/BLOG-AUTOPUBLICADOR.md)), Telegram con registro de publicaciones, icono de compra por tienda y versión WhatsApp, tarjeta de oferta en cada chollo (ADR-021; el texto del post ya no repite precio ni ahorro), resumen semanal de los domingos con collage 1200 × 800, resumen y «Top de la semana» solo con chollos publicados por primera vez esa semana, publicación automática en el feed de Instagram (ADR-022, activa en @buenchollotech con token de usuario del sistema y `INSTAGRAM_CHANNELS`; Telegram e Instagram desacoplados por el bus de eventos, ADR-023; guía [`docs/guides/INSTAGRAM.md`](docs/guides/INSTAGRAM.md)), publicación automática en el Canal de WhatsApp (ADR-024, guía [`docs/guides/WHATSAPP.md`](docs/guides/WHATSAPP.md)) y en la página de Facebook (ADR-025, guía [`docs/guides/FACEBOOK.md`](docs/guides/FACEBOOK.md)), ambas activas desde el 2026-11-26, iconos de las cuatro redes en la barra y el pie, fichas «Sin oferta» encontrables en la búsqueda y borradores aparcados que la revisión diaria vuelve a publicar (ADR-017 § 8). Historial en [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
-- **Buscador** (#191, desplegado el 2026-12-23, ADR-030): palabras en cualquier orden, sin tildes y con erratas, sin mezclar modelos ni capacidades. Las búsquedas sin resultado se cuentan en `search_misses` (90 días, sin identificadores). Alembic `20261222180000`.
-- **Buscar en otras tiendas** (#208, desplegado el 2026-12-23, ADR-032): botón en `/explorar` que consulta Amazon, Coolmod, Samsung y Carrefour solo al pulsarlo (las dos últimas, desde la #221; Carrefour, con aviso de disponibilidad y envío); 150 búsquedas en Amazon al día. Se apaga con `STORE_SEARCH_ENABLED=false`.
-- **Awin / Tradedoubler**: Coolmod (Awin) activo con autocompletado con IA al importar; el aviso del post lo decide el servidor y el aviso genérico se retiró (migración `20261122120000`). Activar otra tienda: [`docs/guides/AFFILIATE-ACTIVATION-RUNBOOK.md`](docs/guides/AFFILIATE-ACTIVATION-RUNBOOK.md).
-- **Publicador del blog** (#178 y #183, desplegados el 2026-12-22): `gpt-6-luna`; si OpenAI está caída para la pasada sin crear borradores y avisa; los accesorios no se toman por el producto. Comandos `requeue` y `restore` en la guía. Desde el 2026-12-23 (#187 y #189) comprueba que el recorte no pierde producto, descarta libros y para la pasada si falla el quitafondos (`buenchollo-rembg`, un proceso por máscara, tope de 1000 MB); `recut` rehace fotos ya publicadas.
-- **Blog** (#212, desplegada el 2026-12-23): carrusel de 4 destacados elegidos por la API ([`docs/guides/BLOG-CARRUSEL.md`](docs/guides/BLOG-CARRUSEL.md)).
-- **Mensajero de Telegram** (#204, encendido el 2026-12-23, ADR-031): `buenchollo-mensajero` publica el canal principal con la cuenta del dueño e iconos animados; si no puede, el bot. Desde el 2026-12-24 los chollos manuales también van directos al principal (#230) y necesitan un 10 % de descuento (#232); los avisos de fallo, siempre a Admin. Guía [`docs/guides/MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md).
-- **Publicación automática de chollos** (#188, #200, #209, #220 y #222; **en marcha** desde el 2026-12-23 a las 19:52): se maneja en `/admin/automatico`. Antes de reiniciar el scheduler, mira que no haya una automática a punto de salir: publica cada 15-60 min. Guía [`docs/guides/PUBLICACION-AUTOMATICA.md`](docs/guides/PUBLICACION-AUTOMATICA.md).
-- **Operación** (#175 y #176, desplegados el 2026-12-10 y el 2026-12-13): logs `json-file` y cola de logs que no bloquea, vigilante de programaciones atrasadas en la API (`TELEGRAM_OPS_CHAT_ID` sin configurar en producción a 2026-12-13: avisa solo en el log), copia de la BD cada 3 días y colas de redes cada 5 min (ADR-028). Cabeza de Alembic en `main`: `20261223180000` (#204).
-- **Deuda técnica**: registro vivo y completo en [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md). Lo más urgente: rotar el token del Cloudflare Tunnel (TD-21) y que el NAS ejecute la copia de trabajo del share (TD-31: mantenerla en `main`).
+Fotografía completa en [`docs/project/11-current-state.md`](docs/project/11-current-state.md); historial en [`PROJECT_STATUS.md`](PROJECT_STATUS.md). Aquí, solo lo que hay que saber antes de tocar algo:
+
+- **En producción**: web en `https://buenchollotech.com` (Cloudflare Worker, se despliega sola con cada push a `main`) y API en `https://api.buenchollotech.com` (Docker en el NAS por Cloudflare Tunnel; se despliega aparte, [`08-deployment.md`](docs/project/08-deployment.md)).
+- **El NAS ejecuta la copia de trabajo del share** (TD-31): mantenla en `main`.
+- **La publicación automática de chollos está en marcha** (ADR-029, `/admin/automatico`) y publica cada 15-60 min: antes de reiniciar el scheduler, mira que no haya una a punto de salir. Guía: [`PUBLICACION-AUTOMATICA.md`](docs/guides/PUBLICACION-AUTOMATICA.md).
+- **El canal principal de Telegram** sale con la cuenta del dueño por `buenchollo-mensajero`, y con el bot si no puede (ADR-031). Los chollos manuales también van directos ahí y necesitan un 10 % de descuento; los avisos de fallo, siempre a Admin. Guía: [`MENSAJERO-SERVICIO.md`](docs/guides/MENSAJERO-SERVICIO.md).
+- **Redes automáticas**: [`INSTAGRAM.md`](docs/guides/INSTAGRAM.md), [`WHATSAPP.md`](docs/guides/WHATSAPP.md) y [`FACEBOOK.md`](docs/guides/FACEBOOK.md). **Blog** desde Drive a las 21:00: [`BLOG-AUTOPUBLICADOR.md`](docs/guides/BLOG-AUTOPUBLICADOR.md).
+- **Supabase es el plan gratuito, con 5 GB de transferencia al mes**: cumple las reglas de la [ADR-028](docs/adr/ADR-028-presupuesto-transferencia-supabase.md) en jobs e imágenes nuevas (TD-74, límite el 2027-01-12).
+- **Migraciones**: la cabeza se consulta con `alembic heads`; la API las aplica al arrancar ([`MIGRATIONS.md`](docs/guides/MIGRATIONS.md)).
+- **Deuda técnica**: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md). Lo más urgente: rotar el token del Cloudflare Tunnel (TD-21).
 
 ---
 

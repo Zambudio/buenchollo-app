@@ -38,6 +38,7 @@ Cada sección lleva el resultado esperado entre paréntesis. Marca con
 - [ ] Footer presente, enlaces funcionan.
 - [ ] `/explorar`, `/categorias`, `/contacto` cargan sin error.
 - [ ] Búsqueda desde el header con texto → redirige a `/explorar?q=...`.
+- [ ] «Buscar en otras tiendas» en `/explorar` devuelve resultados o un aviso claro. Una sola búsqueda: gasta la cuota diaria de Amazon.
 
 ## 2. Detalle de chollo
 
@@ -64,7 +65,7 @@ Cada sección lleva el resultado esperado entre paréntesis. Marca con
 - [ ] Marcar un chollo como favorito → aparece en `/favoritos`.
 - [ ] Desmarcar funciona.
 - [ ] Comentar en un chollo crea el comentario.
-- [ ] Spam: 10 comentarios seguidos → rate limit kick-in (error 429).
+- [ ] Spam: más de 10 comentarios en un minuto → error 429.
 - [ ] Votar (positivo/negativo) en un chollo actualiza el contador.
 
 ## 5. Alertas
@@ -93,6 +94,9 @@ Cada sección lleva el resultado esperado entre paréntesis. Marca con
 - [ ] El panel muestra la «Versión WhatsApp» (sin 🍄, con la web visible), se actualiza al editar el texto de Telegram y «Copiar» / «Compartir en WhatsApp» funcionan (en móvil, imagen + texto). Al publicar llega al canal Admin un segundo mensaje con la versión WhatsApp (enlace `/whatsapp`).
 - [ ] `https://buenchollotech.com/whatsapp` redirige a la portada con `utm_source=whatsapp` y la visita sale como «WhatsApp» en Admin → Analítica.
 - [ ] `/admin/categorias`, `/admin/tiendas`, `/admin/usuarios` cargan.
+- [ ] `/admin/automatico` carga y muestra el modo real (apagado, prueba o en marcha), la cola y las llamadas a Amazon, sin avisos de error. No cambies de modo para probar.
+- [ ] Un chollo manual con menos de un 10 % de descuento no se deja publicar; con un 10 % o más, sale en el canal principal.
+- [ ] El último chollo del canal principal salió por el mensajero (iconos animados). Si lo publicó el bot, mira [`MENSAJERO-SERVICIO.md`](MENSAJERO-SERVICIO.md).
 - [ ] Usuario no admin que accede a `/admin` → redirigido o 403.
 - [ ] Audit log: cada acción admin queda registrada con `user_id` y `request_id`
       (verificable vía SQL: `SELECT * FROM admin_audit_log ORDER BY created_at DESC LIMIT 10;`).

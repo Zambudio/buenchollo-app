@@ -12,6 +12,8 @@ Diseño:
 - **Integraciones**: FastAPI, Starlette y SQLAlchemy las habilita Sentry
   por defecto al detectarlas. La integración de logging la dejamos
   configurada para que `logger.exception(...)` mande evento automático.
+- **Secretos**: eventos, transacciones y migas pasan por `core/redaction.py`,
+  y las variables locales de la traza no se envían.
 
 Uso:
 
@@ -28,6 +30,7 @@ import sentry_sdk
 from sentry_sdk.integrations.logging import LoggingIntegration
 
 from app.core.config import Settings
+from app.core.redaction import redact_data
 from app.core.request_id import get_request_id
 
 logger = logging.getLogger(__name__)
@@ -38,12 +41,18 @@ def _before_send(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any] 
 
     - Añade el `request_id` como tag de primer nivel (búsqueda rápida en
       el dashboard).
+    - Quita los secretos (las migas de las peticiones HTTP llevan la URL).
     - Permite filtrar en el futuro: devolviendo `None` se descarta el evento.
     """
     rid = get_request_id()
     if rid:
         event.setdefault("tags", {})["request_id"] = rid
+    event.update(redact_data(event))
     return event
+
+
+def _redact_hook(data: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any]:
+    return redact_data(data)
 
 
 def init_sentry(settings: Settings) -> bool:
@@ -72,6 +81,9 @@ def init_sentry(settings: Settings) -> bool:
                 ),
             ],
             before_send=_before_send,
+            before_send_transaction=_redact_hook,
+            before_breadcrumb=_redact_hook,
+            include_local_variables=False,
             send_default_pii=False,  # no enviamos cookies/headers/usuarios por defecto
         )
         logger.info(

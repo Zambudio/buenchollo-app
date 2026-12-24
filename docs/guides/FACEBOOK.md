@@ -12,14 +12,14 @@ en la página **Buenchollo Tech** (id de la API `1407115035828198`; el de la URL
 
 ## Cómo funciona
 
-1. Telegram emite `DealPostPublished`; el suscriptor (`application/subscriber.py`) comprueba el canal y deja el post
-   en `facebook_posts` (texto y JPEG). Nunca bloquea ni hace fallar Telegram.
+1. Telegram emite `DealPostPublished`; el suscriptor (`application/subscriber.py`) comprueba el canal y que ese
+   chollo no se haya encolado en las últimas 24 h (salvo que se [repita a propósito](INSTAGRAM.md#repetir-un-chollo)), y deja el post en `facebook_posts` (texto y JPEG). Nunca bloquea ni hace fallar Telegram.
 2. El job `publish_facebook_queue` (scheduler, cada 5 min), si hay pendientes, pide el token de la página
    (`GET /{page_id}?fields=name,access_token`) con el del usuario del sistema y sube cada foto con su texto
    (`POST /{page_id}/photos`, multipart: no hace falta URL pública).
-3. Errores: hasta 5 intentos o 24 h; después queda en `error` y llega un `AdminAlert` al canal Admin. Si Facebook no
-   confirma la publicación (tiempo agotado), se da por publicada y se avisa para revisarla (no se arriesga un
-   duplicado). Token inválido o sin permisos: la cola se para y se avisa (como mucho cada 12 h).
+3. Errores: hasta 5 intentos o 24 h; después queda en `error` y llega un `AdminAlert` al canal Admin. Si la
+   conexión se corta al publicar, o contesta un 5xx que no es de la Graph API, se da por publicada y se avisa para
+   revisarla (no se arriesga un duplicado). Lo de un chollo que ya ha caducado se descarta y se avisa. Token inválido o sin permisos: la cola se para y se avisa (como mucho cada 12 h).
 
 ### Texto (`domain/text.py`)
 

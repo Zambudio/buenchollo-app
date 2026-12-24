@@ -5,6 +5,7 @@ import { CommentsThread } from "@/features/comments/CommentsThread";
 export function BlogComments({ postId }: { postId: string }) {
   return (
     <CommentsThread
+      key={postId}
       targetId={postId}
       api={blogCommentsApi}
       subject="este artículo"

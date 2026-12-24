@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Layout } from "@/components/layout/Layout";
 import { useAuth } from "@/hooks/useAuth";
 import { useRequireLogin } from "@/hooks/useRequireLogin";
@@ -25,29 +26,34 @@ export const Route = createFileRoute("/alertas")({
 
 function AlertsPage() {
   const { user } = useAuth();
-  const [alerts, setAlerts] = useState<Alert[]>([]);
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
+  // Misma consulta que «Alertas recomendadas» en la ficha del chollo.
+  const {
+    data: alerts = [],
+    isPending: loading,
+    isError,
+  } = useQuery({
+    queryKey: ["alerts", "list"],
+    queryFn: () => alertsApi.list(),
+    enabled: !!user,
+    refetchOnMount: "always",
+  });
 
   useRequireLogin();
 
-  const load = useCallback(async () => {
-    if (!user) return;
-    try {
-      setAlerts(await alertsApi.list());
-    } catch {
-      toast.error("No se pudieron cargar las alertas");
-    } finally {
-      setLoading(false);
-    }
-  }, [user]);
   useEffect(() => {
-    load();
-  }, [load]);
+    if (isError) toast.error("No se pudieron cargar las alertas");
+  }, [isError]);
+
+  const updateAlerts = (update: (alerts: Alert[]) => Alert[]) => {
+    queryClient.setQueryData<Alert[]>(["alerts", "list"], (prev) => prev && update(prev));
+    void queryClient.invalidateQueries({ queryKey: ["alerts", "list"] });
+  };
 
   const toggle = async (a: Alert) => {
     try {
       const updated = await alertsApi.toggle(a.id, !a.is_active);
-      setAlerts((prev) => prev.map((x) => (x.id === a.id ? updated : x)));
+      updateAlerts((prev) => prev.map((x) => (x.id === a.id ? updated : x)));
       toast.success(updated.is_active ? "Alerta activada" : "Alerta pausada");
     } catch {
       toast.error("No se pudo actualizar la alerta");
@@ -58,7 +64,7 @@ function AlertsPage() {
     if (!confirm("¿Eliminar esta alerta?")) return;
     try {
       await alertsApi.delete(id);
-      setAlerts((prev) => prev.filter((x) => x.id !== id));
+      updateAlerts((prev) => prev.filter((x) => x.id !== id));
       toast.success("Alerta eliminada");
     } catch {
       toast.error("No se pudo eliminar la alerta");

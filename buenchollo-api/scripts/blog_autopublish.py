@@ -57,6 +57,7 @@ load_dotenv(ROOT / ".env")
 import requests  # noqa: E402
 
 import app.modules.users.domain.models  # noqa: E402,F401
+from app.core.bootstrap import register_subscribers  # noqa: E402
 from app.core.config import get_settings  # noqa: E402
 from app.core.jobs import job_session  # noqa: E402
 from app.modules.blog_autopublish.application.builder import Category  # noqa: E402
@@ -369,6 +370,8 @@ def main() -> None:
     sub.add_parser("status")
 
     args = parser.parse_args()
+    # Sin esto los avisos al canal Admin se darían por enviados sin salir.
+    register_subscribers()
     if args.command == "authorize-drive":
         cmd_authorize_drive(args)
     elif args.command == "build":

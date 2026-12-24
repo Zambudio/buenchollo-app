@@ -14,12 +14,12 @@
 
 - 🔐 **Supabase Auth** (Google OAuth + email). Recovery, rate limit y
   políticas anti-bruteforce gestionadas por Supabase.
-- 🎫 **Validación JWT** en cada request al backend
-  (`get_current_user → supabase.auth.get_user()`). No se confía en
+- 🎫 **Validación JWT** en cada request al backend, en local, con las claves
+  públicas de Supabase (JWKS); solo se consulta a Supabase como respaldo
+  ([ADR-010](../adr/ADR-010-validacion-jwt-local.md)). No se confía en
   flags del cliente.
 - 🛠️ **Rol admin** consultado directamente a `user_roles` con SQL
-  parametrizado. **47 ocurrencias** de `require_admin` /
-  `get_current_user` en los routers.
+  parametrizado (`require_admin`).
 - 🤝 **Ownership check** en `delete_comment` (sólo el autor borra).
 - 🚪 **ADR-002**: frontend nunca habla con la BD de Supabase
   directamente.
@@ -36,13 +36,20 @@ es falsificable (ver recomendación en `08-deployment.md`).
 
 | Endpoint | Límite |
 |---|---|
-| `POST /v1/deals/comments` | 10/min |
+| `POST /v1/deals/{deal_id}/comments` y comentarios del blog | 10/min |
+| Votos de comentarios y del blog | 30/min |
+| `GET /v1/blog/posts` | 60/min |
 | `POST /v1/deals/{id}/vote` | 30/min |
 | `POST /v1/deals/{id}/click` | 60/min |
 | `GET /v1/deals` y `/v1/deals/page` con `search` (suman juntos) | 60/min; sin texto no se limitan |
 | `POST /v1/products/preview-from-url` | 10/min (además exige `require_admin` desde 2026-11-07) |
 | `POST /v1/products/enrich` | 10/min y `require_admin` (IA para importaciones de Awin / Tradedoubler, desde 2026-11-21) |
-| `POST /v1/telegram/publish` | 5/min |
+| `POST /v1/telegram/notify` | 5/min |
+| Resumen semanal desde el panel | imagen 20/h, envío 5/h |
+| `POST /v1/store-search` | 6/min y 40/día por IP; clics, 30/min |
+| `POST /v1/alerts` | 10/min |
+| Eventos de analítica e histórico de precios | 60/min |
+| Afiliación (panel) | importar 20/min, actualizar programas 3/min, sincronizar catálogos 2/min |
 | `POST /v1/submissions/check-link` | 20/min **por usuario** |
 | `POST /v1/submissions` | 10/min **por usuario** |
 | `POST /v1/submissions/images` y `/images/from-url` | 30/min **por usuario** cada uno |
@@ -51,7 +58,13 @@ Los endpoints de propuestas usan la dependencia `user_rate_limit` (clave `user:{
 misma storage y mismo 429 con `Retry-After` que slowapi). Se evalúa antes de las
 demás dependencias, así que una petición limitada no toca la BD. Las peticiones que
 fallan la validación (422) también cuentan. El almacenamiento es en memoria por worker
-(TD-28).
+(TD-28). La lista exacta son los `@limiter.limit` de los routers.
+
+#### 📏 Tamaño de las peticiones
+
+`core/body_limit.py` corta con un 413 antes de leer el cuerpo: 1 MB en toda la API y 5,5 MB en
+`POST /v1/submissions/images`. Los errores 422 llevan solo `type`, `loc` y `msg`, sin repetir lo recibido.
+
 #### 📋 Audit log
 
 `admin_audit_log` con cada acción admin: `request_id` correlacionable
@@ -86,14 +99,14 @@ sin nonces. Test: `e2e/security-headers.spec.ts`.
 
 #### 🌐 CORS
 
-Lista explícita, sin reflection en handlers de error, warning al
-startup si producción tiene `*`.
+Lista explícita, sin reflection en handlers de error. Con
+`APP_ENV=production` la API no arranca si la lista lleva `*`.
 
 #### 🚫 SSRF
 
 `extract_asin_from_url` con allowlist Amazon + bloqueo IPs privadas
 (RFC1918, loopback, link-local).
-La comprobación vive en `core/ssrf.py` (también CGNAT y multicast) y la usan el cliente de
+La comprobación vive en `core/ssrf.py` (también CGNAT, multicast y las IPv6 que llevan dentro una IPv4) y la usan el cliente de
 Amazon y el fetcher de imágenes; ver la sección "Contenido de usuarios" más abajo.
 
 ### 📝 Validación y sanitización
@@ -113,7 +126,7 @@ Decisiones en [ADR-015](../adr/ADR-015-ingesta-imagenes-backend.md) y
 | Riesgo | Control |
 |---|---|
 | Imagen maliciosa / bomba de descompresión | Pillow re-codifica a WebP (≤ 1600 px, 5 MB, 40 MP); errores del parser → 400; límite de cuerpo ASGI previo al parseo multipart (413 con CORS) |
-| SSRF al importar imagen o resolver enlace | `core/ssrf.py` bloquea privadas, loopback, link-local, multicast, CGNAT `100.64.0.0/10` y `192.0.0.0/24`; redirecciones revalidadas (máx. 3); plazo total 20 s. Ventana de DNS rebinding conocida (TD-25) |
+| SSRF al importar imagen o resolver enlace | `core/ssrf.py` bloquea privadas, loopback, link-local, multicast, CGNAT `100.64.0.0/10`, `192.0.0.0/24` y las IPv6 con una IPv4 dentro (NAT64, 6to4 y compatibles); redirecciones revalidadas (máx. 3); plazo total 20 s. Ventana de DNS rebinding conocida (TD-25) |
 | Imágenes externas en fichas públicas | Solo se aceptan URLs del prefijo público de `deal-images/submissions/`; allowlist probada contra `\`, `../` y userinfo |
 | Enlaces de afiliado ajenos | `amazon.es` se reescribe con nuestro tag; tags ajenos desaparecen; acortadores genéricos rechazados (400); API no arranca en producción con `AMAZON_AFFILIATE_TAG` vacío |
 | Open redirect tras login | El parámetro `redirect` solo admite rutas internas (sanitizador en el frontend, con tests de variantes codificadas) |
@@ -137,7 +150,7 @@ en la descarga de imágenes para Telegram), TD-29 (cuota no atómica).
 - 🔐 Service role key sólo en backend, anon key sólo en frontend
 - 🧪 CI usa env dummy para tests
 - 📦 Dependabot semanal con grupos
-- 🔒 **RLS Supabase** activado en todas las tablas de `public` (22). Backend
+- 🔒 **RLS Supabase** activado en todas las tablas de `public`. Backend
   bypassa con `service_role` por diseño ([ADR-006](../adr/ADR-006-rls-service-role.md)).
   El test `test_migrations_rls.py` verifica que ninguna migración cree una tabla
   de `public` sin RLS (regresión de `scheduled_deals`, ver el histórico de
@@ -146,7 +159,12 @@ en la descarga de imágenes para Telegram), TD-29 (cuota no atómica).
 ### 📝 Logging y monitoring
 
 - 🔍 `request_id` middleware con ContextVar → cada log lleva el ID
-- 🐛 Sentry con `send_default_pii=False`
+- 🧽 `core/redaction.py` quita los secretos del registro y de Sentry: por valor (los campos de `Settings`
+  acabados en `_token`, `_key`, `_secret`, `_password` o `_dsn`, y la contraseña de `DATABASE_URL`) y por forma
+  (claves dentro de una URL, `Bearer`, tokens de Meta…). Un secreto nuevo queda cubierto si su campo sigue esos nombres
+- 🐛 Sentry con `send_default_pii=False` y sin las variables locales de la traza
+- 💾 Los errores de SQL no llevan los valores (`hide_parameters`) y un fallo al arrancar no imprime los del `.env`
+- ✉️ Al enviar un correo, el destinatario sale enmascarado (`p***@example.com`)
 - 🚫 `logger.debug` NO loguea email (sólo user_id UUID)
 - 📋 `admin_audit_log` con `user_id`, `action`, `target_type`,
   `target_id`, `payload`, `request_id`, `created_at`
@@ -154,8 +172,8 @@ en la descarga de imágenes para Telegram), TD-29 (cuota no atómica).
 ### 📦 Supply chain
 
 - 🔒 **Lockfiles** versionados
-- ✅ **`pip-audit`** sobre `requirements.txt` → **0 CVEs** (tras pin
-  `python-multipart==0.0.27`, SEC-01)
+- ✅ **`pip-audit`** sobre `requirements.txt` en cada CI. Hay una excepción
+  aceptada, de Pillow, con su motivo en TD-76
 - ✅ **`npm audit`**: el CI falla en `high` o superior de las dependencias de producción
   (`npm run audit:prod`). Las excepciones aceptadas, con motivo y fecha de revisión,
   van en `buenchollo-web/audit-allowlist.json`; desde el 2026-12-02 (#129) está
@@ -274,7 +292,7 @@ curl -sI http://localhost:8000/health | \
 - [x] API publicada mediante Cloudflare Tunnel, sin puertos abiertos ni DDNS.
 - [x] WAF, rate limiting y Bot Fight Mode activos.
 - [x] RLS obligatorio para tablas públicas y prueba de regresión de migraciones.
-- [x] CI con auditoría de dependencias y escaneo del historial con gitleaks.
+- [x] CI con auditoría de dependencias y escaneo de secretos con gitleaks en los commits de cada push o PR.
 - [ ] Activar manualmente la protección de contraseñas filtradas en Supabase Auth (TD-20).
 - [ ] Mantener el smoke test de [`SMOKE-TEST.md`](../guides/SMOKE-TEST.md) como comprobación previa a cambios sensibles.
 
@@ -289,7 +307,7 @@ Los comentarios del código citan estos identificadores (`SEC-xx`). Ninguno era 
 | SEC-01 | CVE en `python-multipart` (DoS en el parseo multipart) | Dependencia fijada a una versión corregida; `pip-audit` en CI |
 | SEC-02 | CORS reflejaba el `Origin` en el handler de excepciones | Lista explícita de orígenes, sin reflection |
 | SEC-03 | Sin cabeceras de seguridad globales | Middleware con CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy`, `Permissions-Policy` y HSTS en producción |
-| SEC-04 | `CORS_ORIGINS=*` por defecto en `.env.example` | Aviso al arrancar si producción usa `*`; el valor por defecto de `.env.example` es un origen local |
+| SEC-04 | `CORS_ORIGINS=*` por defecto en `.env.example` | La API no arranca en producción con `*`; el valor por defecto de `.env.example` es un origen local |
 | SEC-05 | Esquemas Pydantic de chollos sin `max_length` | Límites en todos los campos de texto |
 | SEC-06 | SSRF parcial en la vista previa de productos | Allowlist de hosts Amazon y bloqueo de IP internas en cada salto (`core/ssrf.py`) |
 | SEC-07 | Avisos npm moderados, solo de herramientas de desarrollo y build | `npm run audit:prod` en CI sobre dependencias de producción |

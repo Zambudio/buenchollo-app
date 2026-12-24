@@ -362,17 +362,6 @@ class DealRepository:
         )
         return list(result.scalars().all())
 
-    async def get_due_scheduled(self) -> list[Deal]:
-        """Devuelve los chollos con status='scheduled' cuyo scheduled_for ya ha llegado."""
-        from datetime import datetime, timezone
-        now = datetime.now(timezone.utc)
-        result = await self.session.execute(
-            select(Deal)
-            .where(Deal.status == "scheduled")
-            .where(Deal.scheduled_for <= now)
-        )
-        return list(result.scalars().all())
-
     async def get_sitemap_entries(self, limit: int = 5000) -> list:
         """URLs públicas permanentes (catálogo permanente): ofertas activas y
         chollos sin oferta. Solo las columnas que necesita el sitemap."""
@@ -434,9 +423,12 @@ class DealRepository:
         return result.scalar() is not None
 
     async def add_favorite(self, deal_id: str, user_id: str) -> None:
-        fav = Favorite(deal_id=deal_id, user_id=user_id)
-        self.session.add(fav)
-        await self.session.flush()
+        # Un doble clic llega como dos peticiones a la vez: la segunda no hace nada.
+        await self.session.execute(
+            pg_insert(Favorite)
+            .values(deal_id=deal_id, user_id=user_id)
+            .on_conflict_do_nothing(index_elements=["deal_id", "user_id"])
+        )
 
     async def remove_favorite(self, deal_id: str, user_id: str) -> None:
         result = await self.session.execute(

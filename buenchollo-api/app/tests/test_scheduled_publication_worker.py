@@ -1,5 +1,5 @@
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -679,6 +679,40 @@ async def test_sin_publicar_no_se_anuncia(monkeypatch):
     await worker.process_due(datetime.now(timezone.utc))
 
     assert published == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("web_ready", [True, False])
+async def test_una_atrasada_cuyo_chollo_ya_ha_caducado_no_sale(web_ready):
+    now = datetime.now(timezone.utc)
+    scheduled = scheduled_deal()
+    scheduled.web_ready = web_ready
+    if not web_ready:
+        scheduled.asin = None
+        scheduled.deal.status = "draft"
+    scheduled.scheduled_at = now - timedelta(days=2)
+    scheduled.deal.expires_at = now - timedelta(days=1)
+    worker, bot = worker_for(scheduled, ProductPreview(current_price=100.0, in_stock=True))
+
+    await worker.process_due(now)
+
+    assert scheduled.status == ScheduledDealStatus.CANCELLED_STOCK and "caduc" in scheduled.cancellation_reason
+    # Borrador normal, no aparcado: la revisión diaria no la publica por su cuenta.
+    assert scheduled.deal.status == "draft" and getattr(scheduled.deal, "parked_reason", None) is None
+    assert bot.posts == [] and len(bot.admin_messages) == 1 and scheduled.title in bot.admin_messages[0][0]
+
+
+@pytest.mark.asyncio
+async def test_una_atrasada_que_sigue_vigente_sale():
+    now = datetime.now(timezone.utc)
+    scheduled = scheduled_deal()
+    scheduled.scheduled_at = now - timedelta(days=2)
+    scheduled.deal.expires_at = now + timedelta(minutes=1)
+    worker, bot = worker_for(scheduled, ProductPreview(current_price=100.0, in_stock=True))
+
+    await worker.process_due(now)
+
+    assert scheduled.status == ScheduledDealStatus.PUBLISHED and len(bot.posts) == 1
 
 
 # ── Entrega sin confirmar de una manual ──────────────────────────────────────

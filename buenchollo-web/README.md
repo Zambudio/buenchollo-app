@@ -1,14 +1,13 @@
 # ⚛️ buenchollo-web
 
-> **Frontend de BuenChollo Tech**. SPA con SSR opcional en React 19 +
-> TypeScript strict + Vite + TanStack Router/Query + Tailwind +
-> shadcn/ui.
+> **Frontend de BuenCholloTech**. React 19 con SSR (TanStack Start sobre
+> Cloudflare Workers), TypeScript strict, Vite, TanStack Router/Query,
+> Tailwind y shadcn/ui.
 
 <p align="center">
   <img alt="react" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black">
   <img alt="typescript" src="https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white">
   <img alt="vite" src="https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-72%20+%208%20E2E%20✓-22c55e">
 </p>
 
 > 🚪 Se comunica **exclusivamente** con `buenchollo-api` mediante el
@@ -38,8 +37,8 @@ cp .env.example .env.local
 npm run dev
 ```
 
-> 🌐 Servidor en `http://localhost:8080` (vinxi default; salta a
-> 8081/8082 si está ocupado).
+> 🌐 Servidor en `http://localhost:8080` (fijado en `vite.config.ts`; si está
+> ocupado, Vite usa el siguiente libre).
 
 📚 Setup completo:
 [`../docs/project/02-installation-and-setup.md`](../docs/project/02-installation-and-setup.md).
@@ -53,6 +52,7 @@ npm run dev
 | 🔑 `VITE_SUPABASE_URL`             | ✅          | URL del proyecto Supabase                     |
 | 🔐 `VITE_SUPABASE_PUBLISHABLE_KEY` | ✅          | **anon key** (pública). ⚠️ Nunca service_role |
 | 🌐 `VITE_API_URL`                  | ✅          | Base de `buenchollo-api` (sin `/v1`)          |
+| 🐛 `VITE_SENTRY_DSN`               | —           | Errores del navegador; vacío = desactivado    |
 
 > ⚠️ Las `VITE_*` se **embeben en el JavaScript del cliente** al
 > hacer `npm run build`. Cualquier valor que pongas aquí es público.
@@ -67,7 +67,7 @@ npm run dev
 | Comando         | Para qué                  |
 | --------------- | ------------------------- |
 | `npm run dev`   | vite dev con hot-reload   |
-| `npm run build` | build estático en `dist/` |
+| `npm run build` | Worker (SSR) y estáticos  |
 
 ### 🧪 Calidad
 
@@ -82,9 +82,9 @@ npm run dev
 | Comando                 | Para qué                      |
 | ----------------------- | ----------------------------- |
 | `npm run test`          | Vitest watch                  |
-| `npm run test:run`      | 72 tests one-shot             |
+| `npm run test:run`      | Vitest, una pasada            |
 | `npm run test:coverage` | Con threshold en `src/lib/**` |
-| `npm run test:e2e`      | 8 Playwright (chromium)       |
+| `npm run test:e2e`      | Playwright (chromium)         |
 | `npm run test:e2e:prod` | E2E + SSR en build (wrangler) |
 | `npm run test:e2e:ui`   | Modo interactivo              |
 
@@ -105,18 +105,21 @@ npm run dev
 src/
 ├── 📁 routes/                     TanStack Router file-based
 │   ├── __root.tsx                 Providers (QueryClient, Auth, Toaster)
-│   ├── index.tsx                  🏠 Home (feed infinito + populares)
+│   ├── index.tsx                  🏠 Home (portada y feed)
 │   ├── chollo.$slug.tsx           📄 Detalle
 │   ├── explorar.tsx               🔍 Búsqueda
 │   ├── alertas.tsx                🔔 Lista
+│   ├── categorias.tsx             🏷️ Categorías por pasillos
+│   ├── blog.tsx · blog_.$slug.tsx ✍️ Blog
+│   ├── publicar.tsx               🙋 Proponer un chollo
 │   ├── alertas_.nueva.tsx         🆕 Crear alerta
 │   └── admin.*.tsx                🛠️ Panel administración
 │
 ├── 🎨 features/                   Dominios funcionales
-│   ├── deals/components/          DealCard · Comments · ShareBox
-│   ├── admin/hooks/               useAdminStats
-│   ├── notifications/hooks/       useUnreadNotifications · …
-│   └── telegram/components/       TelegramPanel
+│   ├── deals · home · categories · campaigns · store-search
+│   ├── blog · comments · submissions
+│   ├── auth · alerts · notifications
+│   └── admin · telegram · analytics
 │
 ├── 🧩 components/
 │   ├── layout/                    Header · Footer · Logo · Drawer · Layout
@@ -158,11 +161,9 @@ src/
 
 ## 🧪 Tests
 
-| Capa           | Cantidad | Stack                                | Duración |
-| -------------- | -------- | ------------------------------------ | -------- |
-| ⚛️ Unit        | **59**   | Vitest + jsdom                       | ~0,5 s   |
-| 🔗 Integration | **13**   | Vitest + Testing Library + userEvent | ~0,7 s   |
-| 🎭 E2E         | **8**    | Playwright chromium                  | ~6 s     |
+Vitest con Testing Library para lógica y componentes, y Playwright para los
+flujos críticos. Lo que se ejecuta en cada cambio lo define
+[`ci.yml`](../.github/workflows/ci.yml).
 
 ### 🎯 Threshold automático en `vitest.config.ts`
 
@@ -179,21 +180,10 @@ src/
 
 ## 🚀 Despliegue
 
-```bash
-# Crear .env.production con valores reales
-echo "VITE_API_URL=https://api.tudominio.com" > .env.production
-echo "VITE_SUPABASE_URL=https://<ref>.supabase.co" >> .env.production
-echo "VITE_SUPABASE_PUBLISHABLE_KEY=eyJ..." >> .env.production
-
-npm run build   # 📦 genera dist/
-```
-
-### 🌍 Dónde servir `dist/`
-
-| Opción                                           | Cuándo                                         |
-| ------------------------------------------------ | ---------------------------------------------- |
-| 🏠 Reverse proxy del NAS apuntando a Nginx local | Coste cero, control total                      |
-| ☁️ Cloudflare Pages / Vercel / Netlify           | CDN global, ideal para audiencia internacional |
+La web se sirve como **Cloudflare Worker** (SSR). Workers Builds la compila y
+despliega al fusionar en `main`, y genera una *preview* al subir a `develop`.
+Las variables `VITE_*` de producción se configuran en el panel de Cloudflare
+(Workers Builds), no en un archivo.
 
 📚 Guía completa: [`../docs/project/08-deployment.md`](../docs/project/08-deployment.md).
 

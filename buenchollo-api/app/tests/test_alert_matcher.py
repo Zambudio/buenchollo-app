@@ -30,17 +30,15 @@ def _make_alert(alert_id: str, user_id: str = "user-1", name: str = "Mi alerta")
     return alert
 
 
-def _build_matcher(matching_alerts: list, already_notified: dict[str, bool] | None = None):
-    already_notified = already_notified or {}
+def _build_matcher(matching_alerts: list, already_notified: set[str] | None = None):
+    already_notified = already_notified or set()
     alerts_repo = MagicMock()
     alerts_repo.get_matching_for_deal = AsyncMock(return_value=matching_alerts)
     alerts_repo.mark_triggered = AsyncMock()
 
     notifications_repo = MagicMock()
-    notifications_repo.exists_for_alert_deal = AsyncMock(
-        side_effect=lambda alert_id, _deal_id: already_notified.get(alert_id, False)
-    )
-    notifications_repo.create = AsyncMock()
+    notifications_repo.notified_alert_ids = AsyncMock(return_value=already_notified)
+    notifications_repo.create_many = AsyncMock()
 
     matcher = AlertMatcher(alerts_repo, notifications_repo)
     return matcher, alerts_repo, notifications_repo
@@ -54,7 +52,7 @@ async def test_no_notifica_si_el_deal_no_esta_activo():
 
     assert created == 0
     alerts_repo.get_matching_for_deal.assert_not_called()
-    notifications_repo.create.assert_not_called()
+    notifications_repo.create_many.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -66,22 +64,24 @@ async def test_crea_una_notificacion_por_alerta_coincidente():
     created = await matcher.notify_matching_alerts(_make_deal())
 
     assert created == 2
-    assert notifications_repo.create.await_count == 2
-    assert alerts_repo.mark_triggered.await_count == 2
+    # Una sola consulta y una sola escritura, coincidan las alertas que coincidan.
+    notifications_repo.notified_alert_ids.assert_awaited_once_with("deal-1")
+    notifications_repo.create_many.assert_awaited_once()
+    assert len(notifications_repo.create_many.await_args.args[0]) == 2
+    alerts_repo.mark_triggered.assert_awaited_once()
 
 
 @pytest.mark.asyncio
 async def test_omite_alertas_ya_notificadas_para_el_mismo_deal():
     matcher, _, notifications_repo = _build_matcher(
         [_make_alert("a1"), _make_alert("a2")],
-        already_notified={"a1": True},
+        already_notified={"a1"},
     )
 
     created = await matcher.notify_matching_alerts(_make_deal())
 
     assert created == 1
-    notifications_repo.create.assert_awaited_once()
-    payload = notifications_repo.create.await_args.args[0]
+    [payload] = notifications_repo.create_many.await_args.args[0]
     assert payload["alert_id"] == "a2"
     assert payload["deal_id"] == "deal-1"
     assert payload["link_url"] == "/chollo/producto-x"
@@ -94,4 +94,4 @@ async def test_devuelve_cero_si_no_hay_coincidencias():
     created = await matcher.notify_matching_alerts(_make_deal())
 
     assert created == 0
-    notifications_repo.create.assert_not_called()
+    notifications_repo.create_many.assert_not_called()
