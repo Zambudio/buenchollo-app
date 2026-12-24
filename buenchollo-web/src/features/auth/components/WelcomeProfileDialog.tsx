@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { writeLocal } from "@/lib/storage";
 import { toast } from "sonner";
 import { User as UserIcon } from "lucide-react";
@@ -24,6 +24,7 @@ export function WelcomeProfileDialog() {
   const [bio, setBio] = useState("");
   const [avatarUrl, setAvatarUrl] = useState("");
   const [saving, setSaving] = useState(false);
+  const filledForUserId = useRef<string | null>(null);
 
   const googleName = useMemo(() => googleDisplayName(user, devName), [devName, user]);
   const googleAvatar = useMemo(() => googleAvatarUrl(user, devAvatar), [devAvatar, user]);
@@ -47,7 +48,9 @@ export function WelcomeProfileDialog() {
 
   useEffect(() => {
     if (!user && !devPreview) return;
-    let cancelled = false;
+    // Una sola vez por usuario, para no pisar lo que se esté escribiendo.
+    if (user && filledForUserId.current === user.id) return;
+    filledForUserId.current = user?.id ?? null;
 
     setName(googleName);
     setAvatarUrl(me?.avatar_url || googleAvatar);
@@ -60,7 +63,7 @@ export function WelcomeProfileDialog() {
     authApi
       .getMyProfile()
       .then((profile) => {
-        if (cancelled) return;
+        if (filledForUserId.current !== user?.id) return;
         setBio(profile.bio ?? "");
         setAvatarUrl(profile.avatar_url || googleAvatar);
         setName(profile.display_name || googleName);
@@ -68,12 +71,8 @@ export function WelcomeProfileDialog() {
       })
       .catch(() => {
         /* El formulario puede funcionar con los metadatos de Supabase. */
-        if (!cancelled) setProfileNeedsOnboarding(false);
+        if (filledForUserId.current === user?.id) setProfileNeedsOnboarding(false);
       });
-
-    return () => {
-      cancelled = true;
-    };
   }, [devPreview, googleAvatar, googleName, me?.avatar_url, user]);
 
   const save = async () => {
