@@ -21,6 +21,10 @@ vez de bloquear la aplicación. Los avisos y errores tienen una reserva de la
 cola que no ocupan las líneas INFO/DEBUG, y se informa periódicamente de
 cuántas líneas se descartaron. Los StreamHandler propios de otros loggers
 (uvicorn, uvicorn.access) se quitan para que también pasen por la cola.
+
+Los secretos se quitan al dar formato (`core/redaction.py`), con el mensaje y la
+traza ya compuestos. No sirve un `logging.Filter` en el root: no ve la traza ni se
+aplica a lo que llega de otros loggers.
 """
 from __future__ import annotations
 
@@ -34,6 +38,7 @@ import threading
 import time
 from typing import Any, TextIO
 
+from app.core.redaction import redact, redact_data
 from app.core.request_id import get_request_id
 
 
@@ -146,7 +151,13 @@ class _JsonFormatter(logging.Formatter):
                 value = repr(value)
             payload[key] = value
 
-        return json.dumps(payload, ensure_ascii=False)
+        # Antes de serializar: sobre la línea ya escrita se podría romper el JSON.
+        return json.dumps(redact_data(payload), ensure_ascii=False)
+
+
+class _TextFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return redact(super().format(record))
 
 
 def stop_logging() -> None:
@@ -185,7 +196,7 @@ def configure_logging(level: str, fmt: str = "json", stream: TextIO | None = Non
         handler.setFormatter(_JsonFormatter())
     else:
         handler.setFormatter(
-            logging.Formatter(
+            _TextFormatter(
                 fmt="%(asctime)s %(levelname)-7s [%(name)s] [req=%(request_id)s] %(message)s",
             )
         )
@@ -204,6 +215,10 @@ def configure_logging(level: str, fmt: str = "json", stream: TextIO | None = Non
     # APScheduler escribe dos líneas INFO por ejecución (miles al día): solo
     # avisos y errores (jobs saltados, perdidos o con fallo).
     logging.getLogger("apscheduler").setLevel(logging.WARNING)
+    # En DEBUG escriben cada petición por dentro. `httpx` sigue en INFO: su línea
+    # dice a qué motor de IA va cada llamada (docs/project/09-troubleshooting.md).
+    for name in ("httpcore", "urllib3"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def _route_console_handlers_to_root() -> None:

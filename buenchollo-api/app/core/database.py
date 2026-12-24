@@ -32,6 +32,7 @@ if settings.database_url:
             settings.database_url,
             echo=settings.log_level == "DEBUG",
             future=True,
+            hide_parameters=True,  # los errores de SQL no llevan los valores (tokens, datos personales)
             pool_pre_ping=True, # Verifica si la conexión sigue viva
             # Acotado explícitamente (TD-11): con --workers N, cada worker es un
             # proceso con su propio pool. 3+2 por proceso × 2 workers = máx. 10
