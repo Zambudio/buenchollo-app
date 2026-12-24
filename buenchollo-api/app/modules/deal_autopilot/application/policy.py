@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from app.core.config import Settings
 from app.modules.catalog.infrastructure.repository import CatalogRepository
 from app.modules.deal_autopilot.application.health import record_failure
+from app.modules.deal_autopilot.application.returns import web_fields
 from app.modules.deal_autopilot.domain.identity import ProductRef, title_keys
 from app.modules.deal_autopilot.domain.models import DISCARDED, MODE_LIVE, READY
 from app.modules.deal_autopilot.domain.returns import return_rules, return_window
@@ -17,7 +18,16 @@ from app.modules.deal_autopilot.domain.rhythm import (
     in_window,
     similar_window,
 )
-from app.modules.deal_autopilot.domain.rules import REPEATED, SELLER_CHANGED, Offer, Rules, offer_problems, seller_changed
+from app.modules.deal_autopilot.domain.rules import (
+    ENDED,
+    MAX_RISE,
+    REPEATED,
+    SELLER_CHANGED,
+    Offer,
+    Rules,
+    offer_problems,
+    seller_changed,
+)
 from app.modules.deal_autopilot.infrastructure.repository import AutopilotRepository
 from app.modules.deals.application.deal_service import DealService
 from app.modules.deals.domain.price_reference import AMAZON_WAS_PRICE, amazon_reference
@@ -50,9 +60,6 @@ NEAR_MANUAL = "manual_cerca"
 SIMILAR = "casi_igual"
 PRICE_UP = "precio_ha_subido"
 REFERENCE_CHANGED = "precio_anterior_ha_cambiado"
-ENDED = "ficha_sin_oferta"
-# Cuánto puede subir desde que se eligió.
-MAX_RISE = 1.10
 
 
 def is_returned(scheduled: ScheduledDeal) -> bool:
@@ -153,10 +160,18 @@ class AutopilotPolicy:
             return ProductRef(scheduled.asin or "", None, tuple(keys))
         return ProductRef(candidate.asin, candidate.parent_asin, tuple({*candidate.title_keys, *keys}))
 
+    def doubts_since(self, scheduled: ScheduledDeal) -> datetime | None:
+        """Uno que vuelve se repite a propósito: solo lo frena una duda dentro de su plazo."""
+        return scheduled.scheduled_at - return_window(self.repeat) if is_returned(scheduled) else None
+
     async def publishing(self, scheduled: ScheduledDeal) -> None:
-        """Ha salido: ahora sí se actualiza la ficha que reaprovecha."""
-        await apply_auto_data(self.deal_service, scheduled, current_price=float(scheduled.offer_price),
-                              discount_percentage=scheduled.discount_percentage)
+        """Ha salido: ahora sí se actualiza la ficha que reaprovecha. En uno que vuelve,
+        con lo que el dueño haya corregido desde que se programó."""
+        latest = {"current_price": float(scheduled.offer_price), "discount_percentage": scheduled.discount_percentage}
+        if is_returned(scheduled) and (ficha := await self.repo.ficha(scheduled.deal_id)):
+            data = scheduled.auto_data["deal"]
+            latest |= web_fields(ficha, short=data["short_description"], long=data["description"])
+        await apply_auto_data(self.deal_service, scheduled, **latest)
 
     async def released(self, scheduled: ScheduledDeal, reason: str, now: datetime) -> None:
         candidate = await self.repo.candidate_for(scheduled.id)

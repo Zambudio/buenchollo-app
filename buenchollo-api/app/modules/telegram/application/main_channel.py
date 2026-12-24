@@ -13,6 +13,7 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 
 from PIL import Image
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -85,7 +86,8 @@ class MainChannelPublisher:
         return self._settings.telegram_relay_enabled and channel_kind(chat_id, self._settings) == "main"
 
     async def publish(
-        self, bot, *, key: str, content: str, title: str, source: str, confirmed: bool = False, **post,
+        self, bot, *, key: str, content: str, title: str, source: str, confirmed: bool = False,
+        doubts_since: datetime | None = None, **post,
     ) -> str | None:
         """Como `send_deal_post`: el texto que salió, o None si no se publicó. Lo que
         pasó queda en `bot.last_*`, igual que si lo hubiera enviado él."""
@@ -99,7 +101,7 @@ class MainChannelPublisher:
             ))
         key = await self._relays.open(
             key, channel_id=str(post["chat_id"]), content=content, title=title, source=source,
-            state=RELAY_CALLING if ready else RELAY_BOT, confirmed=confirmed,
+            state=RELAY_CALLING if ready else RELAY_BOT, confirmed=confirmed, doubts_since=doubts_since,
         )
         if ready:
             caption = caption_for(post["text"], card_sent=bool(post["card"]), data=post["data"])

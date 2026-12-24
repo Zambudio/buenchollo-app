@@ -35,8 +35,9 @@ Ninguno contradice el encargo.
    cuándo se publicaron por última vez.
 4. **Orden**: el dueño ya los eligió una vez, así que suman puntos para quedar en la parte alta, sin saltarse la variedad. Mientras la revisión
    confirme que siguen en oferta, se renuevan cada noche, como los demás cuando la búsqueda los vuelve a ver. Con el automático apagado no se renuevan.
-5. **Preparación** (`prepare.py`): otra consulta a Amazon, con mínimo del 10 % (el que se enseña, como en lo manual), máximo del 50 %, inflados fuera, 12 €
-   de mínimo, nuevo y a no más de un 10 % por encima del precio con el que entró. Texto de Telegram nuevo, con las mismas comprobaciones que los
+   Cuándo se cierran, vuelven o caducan: tabla de la [ADR-033](../../adr/ADR-033-reofertas-a-la-cola-automatica.md).
+5. **Preparación** (`prepare.py`): otra consulta a Amazon, con mínimo del 10 % (el que se enseña, como en lo manual), máximo del 50 %, inflados fuera, sin
+   precio mínimo, nuevo y a no más de un 10 % por encima del precio con el que entró. Texto de Telegram nuevo, con las mismas comprobaciones que los
    demás: el antiguo puede hablar de fechas, cupones o precios pasados. Título, descripción, fotos y categoría, los de la ficha.
 6. **Publicación** (`policy.py` y el worker de siempre): última consulta a Amazon con esas mismas reglas.
 7. **Panel**: de dónde viene cada candidato y cuándo se publicó por última vez.

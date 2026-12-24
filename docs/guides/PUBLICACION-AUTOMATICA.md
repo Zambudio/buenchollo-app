@@ -49,6 +49,9 @@ Procedimiento general: [`08-deployment.md`](../project/08-deployment.md). Lo par
    $DOCKER exec buenchollo-api alembic current   # la última de alembic/versions (head)
    $DOCKER restart buenchollo-scheduler
    ```
+   **Entre los dos reinicios, no pulsar «Ejecutar ahora» en la revisión de precios** (panel de tareas programadas). La API nueva podría meter en la cola un
+   chollo que vuelve, y el scheduler anterior no sabe tratarlo: fallaría en todos los turnos y no publicaría nada automático hasta reiniciarlo.
+
    La migración espera como mucho 3 s a que se liberen las tablas. Si algo las tiene ocupadas, falla sin cambiar nada
    (`lock timeout` en el log) y el contenedor se reinicia y lo repite solo. Si se repite más de un minuto, buscar qué las
    ocupa (una copia de la BD en curso o una transacción abierta en el editor SQL) y cerrarlo.
@@ -91,16 +94,21 @@ La revisión diaria de precios, de madrugada, mete en la cola dos tipos de choll
 El panel dice también cuándo se publicó por última vez. Ya no llega nada de esto al canal Admin, salvo las muestras del modo prueba. Los avisos de
 fallo siguen igual.
 
-- **Reglas**: las de los demás automáticos, incluido el máximo del 50 %, los inflados, el precio mínimo y los casi iguales. Cambian tres cosas: el
-  mínimo es el 10 %, no se mira la marca ni el tipo de producto, y suman puntos para salir de los primeros.
+- **Reglas**: las de los demás automáticos, incluido el máximo del 50 %, los inflados y los casi iguales. Cambian cuatro cosas: el descuento mínimo es
+  el 10 %, no hay precio mínimo, no se mira la marca ni el tipo de producto, y suman puntos para salir de los primeros.
 - **Justo antes de salir** se consulta Amazon dos veces, al preparar y al publicar. Si no hay stock, no cumple o ha subido más de un 10 % desde que entró, no sale.
-- **Plazo**: 10 días sin publicarse, él o una variante, en cualquier canal; si `AUTOPILOT_REPEAT_DAYS` es mayor, manda ese. Además, el mismo chollo se propone
-  como mucho una vez cada 7 días, salvo que baje más.
-- **Si el dueño lo tiene programado**, no entra. Si lo programa cuando ya estaba en cola, sale solo lo del dueño.
-- **La ficha es la misma**: conserva URL, votos, comentarios, título, textos y fotos. Al salir cambian el precio, el descuento y la fecha, y se borra el cupón
-  si lo tenía. El texto de Telegram lo escribe la IA de nuevo.
+- **Plazo**: 10 días sin publicarse, él o una variante, en cualquier canal; si `AUTOPILOT_REPEAT_DAYS` es mayor, manda ese. El que vuelve antes entra al
+  cumplirlo, si sigue en oferta. La búsqueda conserva sus 7 días: con un 20 % o 15 % puede sacar antes el mismo producto.
+- **Si el dueño lo tiene programado**, no entra. Si lo programa cuando ya estaba en cola, sale solo lo del dueño y el de la cola se cierra: hace falta otra bajada.
+- **Si se descarta por algo pasajero** (sin stock, precio, vendedor, textos o un fallo de Telegram), la revisión lo devuelve a la cola cuando vence su plazo,
+  de 12 horas o 7 días, si sigue en oferta. No se reintenta en cada turno. Lo que el dueño quita de la cola no vuelve en 7 días.
+- **Entrega dudosa en Telegram**: una de los últimos 10 días del mismo producto lo frena. Una anterior, no.
+- **La ficha es la misma**: conserva URL, votos, comentarios, título, textos y fotos, también lo que se corrija con la automática ya reservada. La revisión pone
+  al día el precio, el descuento y la fecha de madrugada, y se repasan al salir. El cupón se borra, y una descripción que hable de precios, descuentos o
+  cupones se cambia por una nueva. El texto de Telegram lo escribe la IA de nuevo.
+- **Fecha de fin**: la de Amazon sale en Telegram, pero no se guarda en la ficha. La que puso el dueño se conserva.
 - **Caducan** al día siguiente, como los demás. En marcha o en prueba, la revisión los renueva cada noche si siguen en oferta. Con el automático
-  apagado no, y no se avisa a nadie.
+  apagado no, no se avisa a nadie y al encenderlo no reaparecen: hace falta una bajada nueva.
 - **Los que publicó el sistema** no entran por aquí: vuelven por la búsqueda, con su mínimo del 20 % o 15 %.
 
 Para ver los que esperan:

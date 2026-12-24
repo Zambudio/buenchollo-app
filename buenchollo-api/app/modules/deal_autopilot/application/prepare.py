@@ -14,7 +14,8 @@ from app.core.config import Settings
 from app.modules.deal_autopilot.application.copywriter import AIUnavailable, CopyWriter
 from app.modules.deal_autopilot.application.discover import learn_parents, ref_of
 from app.modules.deal_autopilot.application.health import check_health, record_failure
-from app.modules.deal_autopilot.application.policy import MAX_RISE, PRICE_UP, RECHECK_MARGIN
+from app.modules.deal_autopilot.application.policy import PRICE_UP, RECHECK_MARGIN
+from app.modules.deal_autopilot.application.returns import web_fields
 from app.modules.deal_autopilot.domain.identity import ProductIndex, ProductRef, display_title
 from app.modules.deal_autopilot.domain.models import (
     DISCARDED,
@@ -41,7 +42,9 @@ from app.modules.deal_autopilot.domain.rhythm import (
 )
 from app.modules.deal_autopilot.domain.rules import (
     INFLATED,
+    MAX_RISE,
     NOT_NEW,
+    OWNER_REMOVED,
     REPEATED,
     SELLER_CHANGED,
     Offer,
@@ -73,9 +76,7 @@ CHECKED_AT_ONCE = 5
 # Margen para que el worker vea la programación a su hora.
 READY_BEFORE = timedelta(seconds=20)
 DISCARDED_FOR = timedelta(hours=12)
-BAD_COPY, OWNER_REMOVED, EXISTING_DRAFT, FAILED, GONE = (
-    "textos_no_validos", "retirado_a_mano", "borrador_existente", "error", "no_disponible"
-)
+BAD_COPY, EXISTING_DRAFT, FAILED, GONE = "textos_no_validos", "borrador_existente", "error", "no_disponible"
 STORE_NAME = "Amazon"
 NOTHING_GOOD, NOT_YET = "sin chollos que cumplan los filtros", "todavía no toca"
 
@@ -314,11 +315,16 @@ class PrepareDeal:
                 if copy is None:
                     await self._discard(item.id, BAD_COPY, now + self.repeat)
                     continue
-                copy = ficha.applied_to_copy(copy) if ficha else copy
+                if ficha:
+                    copy |= {"category_id": ficha.category_id, "subcategory_id": ficha.subcategory_id}
                 await self.repo.update_candidate(item.id, copy=copy)
                 await self.repo.commit()  # si no da tiempo ahora, ya estará hecho
             await self.repo.commit()
-            copy = ficha.applied_to_copy(copy) if ficha else {**copy, "title": title}
+            copy = {**copy, "title": title}
+            if ficha:
+                web = web_fields(ficha, short=copy["short"], long=copy["long"])
+                copy |= {"short": web["short_description"], "long": web["description"],
+                         "category_id": ficha.category_id, "subcategory_id": ficha.subcategory_id}
             # Los textos pueden haberle dado una categoría distinta de la buscada.
             slug = next((node.slug for node in nodes if node.id == copy["subcategory_id"]), None)
             kind = Kind(candidate.brand, product_types(slug, candidate.target))
@@ -357,7 +363,8 @@ class PrepareDeal:
         if self.clock() > slot - READY_BEFORE:
             return "preparado para el siguiente hueco"
         candidate, offer, copy, ficha = prepared.candidate, prepared.offer, prepared.copy, prepared.ficha
-        candidate_id = candidate.id
+        # Los que vuelven no traen el padre, y hace falta para reconocer una variante al publicar.
+        candidate_id, parent_asin = candidate.id, offer.parent_asin or candidate.parent_asin
         # Con el turno de programaciones cogido: ni otra pasada ni el panel pueden
         # colarse entre estas comprobaciones y el alta.
         await self.scheduled_repo.lock_schedule()
@@ -400,7 +407,8 @@ class PrepareDeal:
                     "subcategory_id": copy["subcategory_id"],
                     "brand": offer.brand,
                     "shipping_info": ficha.shipping_info if ficha else "Gestionado por Amazon",
-                    "expires_at": offer.ends_at,
+                    # La fecha de Amazon no se queda en la ficha del dueño: caducada por fecha no volvería nunca.
+                    "expires_at": ficha.expires_at if ficha else offer.ends_at,
                     "scheduled_at": slot,
                     "source": "auto",
                     "seller_id": offer.seller_id,
@@ -416,7 +424,9 @@ class PrepareDeal:
             logger.info("Candidato %s no programable: %s", offer.asin, exc)
             await self._discard(candidate_id, EXISTING_DRAFT, now + self.repeat)
             return "ya existe en el panel"
-        await self.repo.update_candidate(candidate_id, status=RESERVED, scheduled_deal_id=scheduled.id)
+        await self.repo.update_candidate(
+            candidate_id, status=RESERVED, scheduled_deal_id=scheduled.id, parent_asin=parent_asin
+        )
         await self.repo.clear_failure()
         await self.repo.commit()
         return f"programado {offer.asin} para las {slot.astimezone(MADRID):%H:%M}"

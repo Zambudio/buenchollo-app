@@ -2,9 +2,9 @@
 externa: por eso abre su propia sesión en cada uno."""
 
 from collections.abc import Callable, Iterable
-from datetime import timedelta
+from datetime import datetime, timedelta
 
-from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy import and_, func, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,9 +40,11 @@ class TelegramRelayRepository:
 
     async def open(
         self, key: str, *, channel_id: str, content: str, title: str, source: str, state: str, confirmed: bool = False,
+        doubts_since: datetime | None = None,
     ) -> str:
         """Reserva la publicación y devuelve su clave definitiva. Lanza si lo mismo se está
-        publicando o comprobando y, salvo `confirmed`, si acaba de salir o quedó en duda."""
+        publicando o comprobando y, salvo `confirmed`, si acaba de salir o quedó en duda
+        (con `doubts_since`, solo si fue desde entonces)."""
         async with self._open_session() as session:
             await close_overdue(session)
             # Lo que no salió es final: el reintento lleva otra clave.
@@ -65,7 +67,10 @@ class TelegramRelayRepository:
                 TelegramRelay.channel_id == channel_id, TelegramRelay.content == content, TelegramRelay.key != key,
                 or_(
                     and_(TelegramRelay.state == RELAY_SENT, TelegramRelay.closed_at > func.now() - REPEAT_WINDOW),
-                    and_(TelegramRelay.state == RELAY_UNKNOWN, TelegramRelay.reviewed_at.is_(None)),
+                    and_(
+                        TelegramRelay.state == RELAY_UNKNOWN, TelegramRelay.reviewed_at.is_(None),
+                        TelegramRelay.created_at >= doubts_since if doubts_since else true(),
+                    ),
                 ),
             ))))
             if conflict is None:

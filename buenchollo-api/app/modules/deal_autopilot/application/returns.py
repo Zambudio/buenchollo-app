@@ -8,14 +8,54 @@ from datetime import datetime, timedelta
 from app.core.config import Settings
 from app.modules.deal_autopilot.domain.identity import title_keys
 from app.modules.deal_autopilot.domain.models import MODE_OFF, RETURNED, UNSENT
-from app.modules.deal_autopilot.domain.returns import RETURN_TARGET, return_rules, return_score, return_window
+from app.modules.deal_autopilot.domain.returns import (
+    RETURN_TARGET,
+    Ficha,
+    return_rules,
+    return_score,
+    return_window,
+)
 from app.modules.deal_autopilot.domain.rhythm import MADRID
 from app.modules.deal_autopilot.domain.rules import Offer, Rules, offer_problems
 from app.modules.deal_autopilot.infrastructure.repository import AutopilotRepository
+from app.modules.telegram.application.reprice import may_quote_old_price
 
 logger = logging.getLogger(__name__)
 
+# El plazo puede vencer justo después de una revisión: hay que llegar a la siguiente.
+ONE_MORE_NIGHT = timedelta(days=2)
+
 _ASIN = re.compile(r"^[A-Z0-9]{10}$")
+_COUPON = re.compile(r"cup[oó]n|c[oó]digo promo", re.I)
+
+
+def web_fields(ficha: Ficha, *, short: str, long: str) -> dict:
+    """La ficha tal como la tiene el dueño. `short` y `long`, recién escritos, solo donde
+    no hay nada suyo o donde puede hablar de un precio o un cupón que ya no valen."""
+    def text(own: str | None, new: str) -> str:
+        return new if not own or _outdated(ficha, own) else own
+
+    kept = {
+        "title": ficha.title, "brand": ficha.brand, "image_url": ficha.image_url, "images": list(ficha.images),
+        "shipping_info": ficha.shipping_info,
+    }
+    return {
+        **{name: value for name, value in kept.items() if value},
+        "short_description": text(ficha.short_description, short),
+        "description": text(ficha.description, long),
+        "category_id": ficha.category_id,
+        "subcategory_id": ficha.subcategory_id,
+        "show_keepa_chart": ficha.show_keepa_chart,
+        "expires_at": ficha.expires_at,
+    }
+
+
+def _outdated(ficha: Ficha, text: str) -> bool:
+    code = (ficha.coupon_code or "").strip().lower()
+    return bool(_COUPON.search(text)) or bool(code and code in text.lower()) or may_quote_old_price(
+        text, old_price=ficha.offer_price or 0, previous_price=ficha.previous_price,
+        old_discount=ficha.discount_percentage,
+    )
 
 
 class ReturnedDeals:
@@ -43,6 +83,8 @@ class ReturnedDeals:
         past = await self.repo.past_of(deal.id)
         if past.pending:
             return "ya está programado"
+        if not past.cancelled and await self.repo.removed_by_owner(asin, now):
+            return "lo quitó el dueño de la cola"
         origin = UNSENT if past.cancelled and past.published_at is None else RETURNED
         published_at = past.published_at or (deal.created_at if origin == RETURNED else None)
         # Los avisos antiguos a Admin los reenviaba el dueño a mano: cuentan como publicados.
@@ -81,7 +123,17 @@ class ReturnedDeals:
         await self.repo.look_again()
         return None
 
+    async def pending(self, now: datetime) -> list[str]:
+        """Los que siguen en oferta y aún no se han podido proponer: no habían cumplido el
+        plazo, se cortó la noche en que volvieron o no salieron al programarlos de nuevo."""
+        return await self.repo.pending_returns(now, since=now - self.window - ONE_MORE_NIGHT)
+
     async def keep_alive(self, now: datetime) -> None:
-        """Los que siguen en oferta tras la revisión aguantan otro día en la cola."""
-        if await self.repo.mode() != MODE_OFF and await self.repo.renew_returns(now):
+        """Cierra los que ya han salido por otra vía. Los demás, si siguen en oferta tras la
+        revisión, aguantan otro día en la cola; con el automático parado, no."""
+        await self.repo.close_published_returns(now)
+        state = await self.repo.state()
+        if state is None or state.mode == MODE_OFF:
+            return
+        if await self.repo.renew_returns(now, on_since=state.mode_changed_at):
             await self.repo.look_again()

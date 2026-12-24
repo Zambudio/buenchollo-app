@@ -84,6 +84,9 @@ class AutoDealPolicy(Protocol):
     async def amazon_failed(self, exc: Exception, now: datetime) -> None: ...
     def rejects(self, scheduled: ScheduledDeal, product: ProductPreview | None, now: datetime) -> str | None: ...
     async def conflict(self, scheduled: ScheduledDeal, now: datetime) -> str | None: ...
+    def doubts_since(self, scheduled: ScheduledDeal) -> datetime | None:
+        """Desde cuándo una entrega dudosa del mismo producto impide publicarlo; None: siempre."""
+        ...
     async def publishing(self, scheduled: ScheduledDeal) -> None: ...
     async def released(self, scheduled: ScheduledDeal, reason: str, now: datetime) -> None: ...
 
@@ -628,7 +631,8 @@ class ScheduledPublicationWorker:
         """La tarjeta y el texto enviados se guardan para la copia de WhatsApp."""
         publish = None
         if self.main_channel is not None and self.main_channel.handles(chat_id):
-            publish = partial(self.main_channel.publish, **self._relay_of(scheduled))
+            since = self.auto_policy.doubts_since(scheduled) if _is_auto(scheduled) and self.auto_policy else None
+            publish = partial(self.main_channel.publish, doubts_since=since, **self._relay_of(scheduled))
         self._maybe_sent = True
         try:
             sent = await deliver_post(self.bot, post, chat_id, publish)

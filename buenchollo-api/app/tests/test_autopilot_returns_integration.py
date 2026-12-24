@@ -8,7 +8,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, inspect, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import events
 from app.modules.catalog.application.reactivation_notifier import ReactivationNotifier, notifiable_events
@@ -30,7 +31,10 @@ from app.modules.instagram.domain.models import InstagramPost
 from app.modules.products.domain.entities import ProductPreview
 from app.modules.scheduled_deals.domain.models import ScheduledDeal, ScheduledDealStatus
 from app.modules.scheduled_tasks.application.price_check_handler import PriceCheckHandler
-from app.modules.telegram.domain.models import TelegramPublication
+from app.modules.telegram.application import deal_photo
+from app.modules.telegram.application.main_channel import MainChannelPublisher
+from app.modules.telegram.domain.models import TelegramPublication, TelegramRelay
+from app.modules.telegram.infrastructure.relay_repository import TelegramRelayRepository
 from app.modules.whatsapp.application.queue import queue_whatsapp_post
 from app.modules.whatsapp.domain.models import WhatsAppPost
 from app.tests.test_autopilot_flow_integration import (  # noqa: F401
@@ -61,17 +65,20 @@ class Shop:
         return found
 
 
-async def review(world):
-    """La revisión de precios y lo que hace después con lo que vuelve."""
+async def review(world, *, alerts=None, cut=False):
+    """La revisión de precios y lo que hace después con lo que vuelve. `cut`: el proceso
+    se cae justo entre las dos cosas."""
     async with world.session() as s:
         handler = PriceCheckHandler(Shop(world), CatalogRepository(s), sleep=lambda _: None)
         applied = await handler.apply(await handler.collect(), {"price_tolerance_percent": 5}, world.now)
         await s.commit()
+        if cut:
+            return None
         run = SimpleNamespace(items=[
             SimpleNamespace(transition=c.transition, deal_id_snapshot=c.deal_id, old_price=c.old_price) for c in applied
         ])
         notifier = ReactivationNotifier(
-            SimpleNamespace(notify_matching_alerts=AsyncMock()), DealRepository(s),
+            SimpleNamespace(notify_matching_alerts=alerts or AsyncMock()), DealRepository(s),
             ReturnedDeals(AutopilotRepository(s), world.settings),
         )
         queued = await notifier.notify(notifiable_events(run), world.now)
@@ -164,6 +171,34 @@ async def send(world):
     await world.publish()
     await world.next_step(1)
     return result
+
+
+async def one_day(world, *, turns=3):
+    """De una revisión a la siguiente, con varios turnos de publicación por la mañana."""
+    night = world.now
+    await review(world)
+    await morning(world)
+    for _ in range(turns):
+        await world.discover()
+        await send(world)
+    world.now = night + timedelta(days=1)
+
+
+async def days_until_out(world, limit=15):
+    """Qué día sale (0: el primero) y que en los tres siguientes no se repite."""
+    for day in range(limit):
+        await one_day(world)
+        if world.bot.to(MAIN):
+            for _ in range(3):
+                await one_day(world)
+            assert len(world.bot.to(MAIN)) == 1
+            return day
+    return None
+
+
+async def waiting(world):
+    async with world.session() as s:
+        return await AutopilotRepository(s).queue_size(world.now)
 
 
 def silent_admin(world):
@@ -332,7 +367,8 @@ async def test_un_inflado_no_entra_y_si_ya_estaba_no_sale(world):
 
 @pytest.mark.parametrize("price,previous,enters", [
     (90.0, 100.0, True), (90.5, 100.0, True), (90.6, 100.0, False),   # el 10 % que se enseña, como en lo manual
-    (360.0, 400.0, True), (50.0, 100.0, True), (49.0, 100.0, False), (11.0, 20.0, False),
+    (360.0, 400.0, True), (50.0, 100.0, True), (49.0, 100.0, False),
+    (9.99, 19.98, True),                                             # sin precio mínimo: ya lo eligió el dueño
 ])
 async def test_del_10_al_50_por_ciento(world, price, previous, enters):
     await world.mode("live")
@@ -738,3 +774,367 @@ async def test_en_prueba_se_ensena_como_los_demas_y_no_toca_la_ficha(world):
         before.published_at, before.telegram_text, before.updated_at)
     world.now += timedelta(hours=2)
     assert await world.tick() == NOTHING                      # ya enseñado: no se repite
+
+
+# ── Publicado después de proponerse: cerrado ─────────────────────────────────
+
+@pytest.mark.parametrize("which", ["el mismo", "una variante"])
+async def test_si_lo_publica_el_dueno_no_sale_otra_vez_sin_una_bajada_nueva(world, which):
+    await world.mode("live")
+    await goes_away_and_returns(world)
+    night = world.now
+    assert await review(world) == 1
+    await morning(world)
+    if which == "el mismo":
+        await world.manual(ASIN, world.now + timedelta(minutes=4), title=TITLE, deal_id=(await ficha(world)).id)
+    else:
+        world.amazon.offers["B0MANUAL01"] = offer(1)
+        await world.manual("B0MANUAL01", world.now + timedelta(minutes=4), title=f"{TITLE} Negro")
+    world.now += timedelta(minutes=4)
+    await world.publish()
+    forget(world)
+    if which == "el mismo":
+        assert await waiting(world) == 0                      # el panel ya no lo enseña
+    world.now = night + timedelta(days=1)
+    for _ in range(14):
+        await one_day(world, turns=1)
+    assert world.bot.to(MAIN) == [] and (await candidate(world)).status == "published"
+    world.amazon.offers[ASIN] = offer(1, price=60.0)
+    assert await days_until_out(world) == 0
+
+
+async def test_si_en_la_cola_vuelve_al_precio_de_antes_ya_no_es_una_bajada(world):
+    await world.mode("live")
+    await published(world)
+    world.amazon.offers[ASIN] = offer(1, price=60.0)
+    assert await review(world) == 1
+    world.now += timedelta(days=1)
+    world.amazon.offers[ASIN] = offer(1)
+    assert await days_until_out(world, limit=3) is None
+
+
+# ── Descarte pasajero: vuelve cuando vence su plazo ──────────────────────────
+
+GOES_WRONG = {
+    "sin_stock": (dict(in_stock=False), 1), "no_disponible": (None, 1), "cambio_de_vendedor": (dict(seller_id=None), 1),
+    "precio_ha_subido": (dict(price=79.0), 1), "textos_no_validos": ({}, 8), "telegram": ({}, 8), "tarjeta": ({}, 8),
+}
+
+
+@pytest.mark.parametrize("reason", GOES_WRONG)
+async def test_un_descarte_pasajero_vuelve_a_la_cola_cuando_vence_su_plazo(world, monkeypatch, reason):
+    change, days = GOES_WRONG[reason]
+    await world.mode("live")
+    o = await goes_away_and_returns(world)
+    night = world.now
+    await review(world)
+    await morning(world)
+    with monkeypatch.context() as patch:
+        if change is None:
+            del world.amazon.offers[ASIN]
+        else:
+            world.amazon.offers[ASIN] = offer(1, **change)
+        if reason == "textos_no_validos":
+            patch.setattr(world.writer, "write", AsyncMock(return_value=None))
+        if reason == "tarjeta":
+            patch.setattr(deal_photo, "build_deal_card", lambda data, image: None)
+        world.bot.ok = reason != "telegram"
+        for _ in range(3):
+            await world.discover()
+            await send(world)
+            world.now += timedelta(minutes=30)
+    assert ((await candidate(world)).status, (await candidate(world)).discard_reason) == ("discarded", reason)
+    world.bot.ok, world.amazon.offers[ASIN] = True, o
+    calls = len(world.amazon.calls)
+    for _ in range(5):                                        # el mismo día no se vuelve a intentar
+        await send(world)
+    assert world.bot.to(MAIN) == [] and "offers" not in world.amazon.calls[calls:]
+    world.now = night + timedelta(days=1)
+    assert await days_until_out(world) == days - 1
+
+
+async def test_si_a_la_noche_siguiente_sigue_agotado_vuelve_cuando_vuelva(world):
+    """El plazo cuenta desde que salió, no desde una propuesta que no llegó a salir."""
+    await world.mode("live")
+    o = await goes_away_and_returns(world, price=88.0)
+    night = world.now
+    await review(world)
+    await morning(world)
+    world.amazon.offers[ASIN] = offer(1, price=88.0, in_stock=False)
+    assert await send(world) == NONE_LEFT
+    world.now = night + timedelta(days=1)
+    await one_day(world)
+    assert (await ficha(world)).status == "expired"
+    world.amazon.offers[ASIN] = o
+    assert await days_until_out(world) == 0
+
+
+async def test_la_busqueda_no_se_queda_con_uno_descartado_que_va_a_volver(world):
+    await world.mode("live")
+    o = await goes_away_and_returns(world)
+    night = world.now
+    await review(world)
+    await morning(world)
+    world.amazon.offers[ASIN] = offer(1, in_stock=False)
+    await send(world)
+    world.amazon.offers[ASIN] = o
+    world.amazon.pages = {t.key: [o] for t in TARGETS}
+    await world.discover()
+    assert ((await candidate(world)).origin, (await candidate(world)).status) == ("returned", "discarded")
+    world.amazon.pages = {}
+    world.now = night + timedelta(days=1)
+    assert await days_until_out(world) == 0
+
+
+async def test_al_volver_a_entrar_no_arrastra_el_plazo_del_descarte(world):
+    await world.mode("live")
+    await goes_away_and_returns(world)
+    await review(world)
+    async with world.session() as s:
+        await s.execute(update(AutopilotCandidate).values(
+            status="discarded", discard_reason="textos_no_validos", not_before=world.now + timedelta(days=7)))
+        await s.commit()
+    world.now += timedelta(days=1)
+    world.amazon.offers[ASIN] = offer(1, price=60.0)
+    assert await review(world) == 1 and await waiting(world) == 1
+
+
+async def test_el_que_quita_el_dueno_de_la_cola_no_vuelve_en_su_plazo(world):
+    await world.mode("live")
+    await goes_away_and_returns(world)
+    night = world.now
+    await review(world)
+    await morning(world)
+    assert (await world.tick()).startswith("programado")
+    async with world.session() as s:                          # borra la programación en el panel
+        await s.execute(ScheduledDeal.__table__.delete())
+        await s.commit()
+    world.now = night + timedelta(days=1)
+    for price in (90.0, 60.0, 60.0, 60.0):
+        world.amazon.offers[ASIN] = offer(1, price=price)
+        await one_day(world, turns=1)
+    assert (await candidate(world)).discard_reason == "retirado_a_mano" and world.bot.to(MAIN) == []
+
+
+# ── «Programar de nuevo» que no salió ────────────────────────────────────────
+
+@pytest.mark.parametrize("how", ["precio", "stock", "minimo"])
+async def test_programar_de_nuevo_que_no_sale_entra_cuando_vuelve_a_su_precio(world, how):
+    await world.mode("live")
+    price = 90.0 if how == "minimo" else 70.0
+    o = await published(world, days=30, price=price)
+    await morning(world)
+    night = world.now - timedelta(hours=7, minutes=27)
+    await world.manual(ASIN, world.now + timedelta(minutes=4), title=TITLE, offer_price=price,
+                       discount_percentage=round(100 - price), deal_id=(await ficha(world)).id)
+    world.now += timedelta(minutes=4)
+    world.amazon.offers[ASIN] = offer(1, **{
+        "precio": dict(price=95.0), "stock": dict(in_stock=False), "minimo": dict(price=95.0)}[how])
+    await world.publish()
+    assert world.bot.posts == [] and len(world.bot.notices) == 1 and (await ficha(world)).status == "active"
+    [row] = await world.rows(ScheduledDeal)
+    assert row.status in (ScheduledDealStatus.CANCELLED_PRICE, ScheduledDealStatus.CANCELLED_STOCK)
+    forget(world)
+    world.now = night + timedelta(days=1)
+    world.amazon.offers[ASIN] = offer(1, price=price + 1)     # aún no ha vuelto a su precio
+    assert await review(world) == 0
+    world.now += timedelta(days=1)
+    world.amazon.offers[ASIN] = o
+    assert await days_until_out(world) == 0
+
+
+# ── Dudas de Telegram ────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("days,out", [(20, 0), (3, None)])
+async def test_solo_bloquea_una_duda_reciente(world, days, out):
+    world.settings.telegram_relay_enabled = True
+    world.main_channel = MainChannelPublisher(
+        world.settings, TelegramRelayRepository(lambda: AsyncSession(bind=world.engine, expire_on_commit=False)),
+        SimpleNamespace(health=lambda: None))
+    await world.mode("live")
+    await goes_away_and_returns(world)
+    at = world.now - timedelta(days=days)
+    async with world.session() as s:
+        s.add(TelegramRelay(key="vieja", channel_id=MAIN, content=f"https://www.amazon.es/dp/{ASIN}", title=TITLE,
+                            state="sin_confirmar", source="panel", created_at=at, closed_at=at))
+        await s.commit()
+    assert await days_until_out(world, limit=4) == out
+    if out is None:
+        assert (await candidate(world)).discard_reason == "ya_en_el_canal"
+
+
+# ── Variantes con la automática reservada ────────────────────────────────────
+
+async def test_otra_variante_programada_con_la_automatica_reservada_la_frena(world):
+    await world.mode("live")
+    await goes_away_and_returns(world, back=offer(1, parent="B0PARENT01"))
+    async with world.session() as s:
+        s.add(AutopilotProduct(asin="B0MANUAL01", parent_asin="B0PARENT01"))
+        await s.commit()
+    await review(world)
+    await morning(world)
+    assert (await world.tick()).startswith("programado")
+    await world.manual("B0MANUAL01", world.now + timedelta(days=2, minutes=4), title="Cascos inalámbricos Zeta Z900 Max")
+    await world.next_step()
+    await world.publish()
+    assert world.bot.posts == [] and (await candidate(world)).discard_reason == "repetido"
+
+
+# ── Parado caducan de verdad ─────────────────────────────────────────────────
+
+@pytest.mark.parametrize("reviewed", [True, False])
+@pytest.mark.parametrize("state", ["ready", "discarded"])
+async def test_al_encender_no_reaparece_lo_caducado_salvo_que_baje_mas(world, reviewed, state):
+    await world.mode("live")
+    await goes_away_and_returns(world)
+    await review(world)
+    if state == "discarded":
+        async with world.session() as s:
+            await s.execute(update(AutopilotCandidate).values(
+                status="discarded", discard_reason="sin_stock", not_before=world.now + timedelta(hours=12)))
+            await s.commit()
+    world.now += timedelta(hours=6)
+    await world.mode("off")
+    for _ in range(2):
+        world.now += timedelta(days=1)
+        if reviewed:
+            await review(world)
+    await world.mode("live")
+    world.now += timedelta(hours=18)
+    await review(world)
+    assert await waiting(world) == 0
+    world.now += timedelta(days=1)
+    world.amazon.offers[ASIN] = offer(1, price=60.0)
+    assert await review(world) == 1 and await waiting(world) == 1
+
+
+async def test_una_noche_sin_respuesta_de_amazon_no_lo_caduca(world):
+    await world.mode("live")
+    await goes_away_and_returns(world)
+    await review(world)
+    world.now += timedelta(days=2, minutes=1)
+    await review(world)
+    assert await waiting(world) == 1
+
+
+# ── Fecha de fin de Amazon ───────────────────────────────────────────────────
+
+@pytest.mark.parametrize("own", [None, 60])
+async def test_la_fecha_de_fin_de_amazon_no_impide_que_vuelva_otra_vez(world, own):
+    await world.mode("live")
+    await goes_away_and_returns(world)
+    date = own and world.now + timedelta(days=own)
+    await set_deal(world, expires_at=date)
+    world.amazon.offers[ASIN] = offer(1, ends_at=world.now + timedelta(hours=20))
+    night = world.now
+    await one_day(world)
+    [caption] = world.bot.to(MAIN)
+    assert "Finaliza el" in caption                           # en Telegram sí se dice
+    assert (await ficha(world)).expires_at == date            # en la ficha manda la del dueño
+    forget(world)
+    world.now = night + timedelta(days=1)
+    world.amazon.offers[ASIN] = offer(1, price=97.0)
+    await one_day(world)
+    assert (await ficha(world)).offer_end_reason == "price_increase"
+    world.now += timedelta(days=14)
+    world.amazon.offers[ASIN] = offer(1, price=60.0)
+    assert await days_until_out(world) == 0
+
+
+# ── Lo que no puede perderse por el camino ───────────────────────────────────
+
+async def test_el_que_vuelve_el_dia_8_entra_al_cumplir_los_10(world):
+    await world.mode("live")
+    await goes_away_and_returns(world, days=8)
+    [sent] = await world.rows(TelegramPublication)
+    out = await days_until_out(world)
+    assert out in (2, 3)
+    [_, again] = sorted(await world.rows(TelegramPublication), key=lambda p: p.sent_at)
+    assert again.channel_id == MAIN and sent.channel_id == ADMIN
+
+
+async def test_el_que_vuelve_el_dia_8_no_entra_si_entretanto_sale_una_variante(world):
+    await world.mode("live")
+    await goes_away_and_returns(world, days=8)
+    night = world.now
+    assert await review(world) == 0
+    await morning(world)
+    world.amazon.offers["B0MANUAL01"] = offer(1)
+    await world.manual("B0MANUAL01", world.now + timedelta(minutes=4), title=f"{TITLE} Negro")
+    world.now += timedelta(minutes=4)
+    await world.publish()
+    forget(world)
+    world.now = night + timedelta(days=1)
+    for _ in range(13):
+        await one_day(world, turns=1)
+    assert world.bot.to(MAIN) == [] and await world.count(AutopilotCandidate) == 0
+
+
+async def test_el_que_vuelve_el_dia_8_y_se_va_no_entra(world):
+    await world.mode("live")
+    await goes_away_and_returns(world, days=8)
+    await one_day(world)
+    world.amazon.offers[ASIN] = offer(1, price=97.0)
+    assert await days_until_out(world, limit=5) is None
+
+
+@pytest.mark.parametrize("how", ["vuelve", "baja"])
+async def test_un_corte_entre_la_revision_y_la_cola_se_recupera_a_la_noche_siguiente(world, how):
+    await world.mode("live")
+    if how == "vuelve":
+        await goes_away_and_returns(world)
+    else:
+        await published(world)
+        world.amazon.offers[ASIN] = offer(1, price=60.0)
+    await review(world, cut=True)
+    assert await world.count(AutopilotCandidate) == 0
+    world.now += timedelta(days=1)
+    assert await days_until_out(world) == 0
+
+
+async def test_un_fallo_en_las_alertas_de_uno_no_tira_la_cola(world):
+    await world.mode("live")
+    await published(world, 1, days=0, title="Producto uno A100")
+    await morning(world)
+    await published(world, 2, title="Producto dos B200")
+    for n in (1, 2):
+        world.amazon.offers[f"B0TEST000{n}"] = offer(n, price=60.0)
+
+    async def broken(deal):                                   # un fallo de la base de datos, el peor caso
+        if deal.external_id == ASIN:
+            await inspect(deal).async_session.execute(select(func.no_existe()))
+    assert await review(world, alerts=broken) == 2
+    assert await world.count(AutopilotCandidate) == 2
+
+
+# ── Textos de la ficha ───────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("old", [
+    "Se queda en 70,00 € con el cupón AHORRA10", "Usa AHORRA10 al pagar", "Aplica el cupón de la página",
+])
+async def test_los_textos_con_un_precio_o_un_cupon_antiguo_se_rehacen(world, old):
+    await world.mode("live")
+    await goes_away_and_returns(world, back=offer(1, price=60.0))
+    await set_deal(world, short_description=old, description=f"Muy cómodos. {old}", coupon_code="AHORRA10")
+    await one_day(world)
+    assert len(world.bot.to(MAIN)) == 1
+    deal = await ficha(world)
+    assert (deal.short_description, deal.description, deal.coupon_code) == ("Sonido claro", "• Bueno", None)
+
+
+async def test_lo_que_corrige_el_dueno_con_la_automatica_reservada_se_respeta(world):
+    await world.mode("live")
+    await goes_away_and_returns(world)
+    await review(world)
+    await morning(world)
+    assert (await world.tick()).startswith("programado")
+    mine = {"title": "Auriculares corregidos X100", "description": "Texto corregido", "brand": "Sony España"}
+    async with world.session() as s:
+        await world.deals(s).update_deal((await ficha(world)).id, dict(mine))
+        await s.commit()
+    await world.next_step()
+    await world.publish()
+    assert len(world.bot.to(MAIN)) == 1
+    deal = await ficha(world)
+    assert {key: getattr(deal, key) for key in mine} == mine
+    assert (deal.status, float(deal.current_price)) == ("active", 70.0)

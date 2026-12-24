@@ -1,10 +1,11 @@
 """Lo que vuelve a estar en oferta se propone para la cola automática (ADR-033): ya no
 se escribe en Telegram. Las reglas de la cola se prueban en
 `test_autopilot_returns_integration.py`."""
+from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
@@ -26,9 +27,10 @@ def _deal(**overrides):
     })
 
 
-def _notifier(deal, *, enters=True):
+def _notifier(deal, *, enters=True, pending=()):
     return ReactivationNotifier(
-        AsyncMock(), AsyncMock(get_by_id=AsyncMock(return_value=deal)), AsyncMock(propose=AsyncMock(return_value=enters))
+        AsyncMock(), AsyncMock(get_by_id=AsyncMock(return_value=deal), savepoint=Mock(return_value=nullcontext())),
+        AsyncMock(propose=AsyncMock(return_value=enters), pending=AsyncMock(return_value=list(pending))),
     )
 
 
@@ -64,7 +66,6 @@ async def test_se_apunta_solo_si_ha_entrado_en_la_cola(enters):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("deal, alerts", [
     (None, 0), (_deal(status="expired"), 0),
-    (_deal(admin_notified_at=NOW - timedelta(days=2), admin_notified_price=Decimal("280")), 0),
     (_deal(source="auto"), 1),  # vuelve por la búsqueda, con su mínimo
 ])
 async def test_los_que_no_se_proponen(deal, alerts):
@@ -72,6 +73,32 @@ async def test_los_que_no_se_proponen(deal, alerts):
     assert await notifier.notify([EVENT], NOW) == 0
     assert notifier.matcher.notify_matching_alerts.await_count == alerts
     notifier.queue.propose.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_los_7_dias_solo_les_afecta_en_las_alertas():
+    """Una propuesta que no llegó a salir no puede impedir la siguiente."""
+    deal = _deal(admin_notified_at=NOW - timedelta(days=2), admin_notified_price=Decimal("280"))
+    notifier = _notifier(deal)
+    assert await notifier.notify([EVENT], NOW) == 1
+    notifier.matcher.notify_matching_alerts.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_los_pendientes_se_proponen_una_vez_y_sin_repetir_alertas():
+    deal = _deal()
+    notifier = _notifier(deal, pending=["deal-1", "deal-2"])
+    assert await notifier.notify([EVENT], NOW) == 2
+    assert [call.args for call in notifier.deal_repo.get_by_id.await_args_list] == [("deal-1",), ("deal-2",)]
+    notifier.matcher.notify_matching_alerts.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_un_fallo_en_las_alertas_no_impide_proponerlo():
+    notifier = _notifier(_deal())
+    notifier.matcher.notify_matching_alerts.side_effect = RuntimeError("caída")
+    assert await notifier.notify([EVENT], NOW) == 1
+    notifier.queue.keep_alive.assert_awaited_once_with(NOW)
 
 
 @pytest.mark.asyncio

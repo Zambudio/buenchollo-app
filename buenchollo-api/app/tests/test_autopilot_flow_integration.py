@@ -175,6 +175,7 @@ class World:
         self.engine = engine
         self.amazon, self.writer, self.bot = Amazon(), Writer(), Bot()
         self.published, self.alerts = [], []
+        self.main_channel = None  # solo lo ponen las pruebas del mensajero
         self.now = next_day_at(10, 1)
         self.settings = Settings(
             telegram_enabled=True, telegram_bot_token="t", telegram_main_channel_id=MAIN, telegram_admin_channel_id=ADMIN, amazon_affiliate_tag="nuestro-21",
@@ -222,6 +223,7 @@ class World:
             publications=PublicationRecorder(TelegramPublicationRepository(session), DealRepository(session),
                                              self.settings, "scheduled"),
             auto_policy=AutopilotPolicy(AutopilotRepository(session), repo, self.deals(session), self.settings),
+            main_channel=self.main_channel,
         )
 
     async def publish(self, at: datetime | None = None):

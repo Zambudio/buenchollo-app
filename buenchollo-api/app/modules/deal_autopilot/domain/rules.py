@@ -34,6 +34,11 @@ FOREIGN_TITLE = "titulo_en_otro_idioma"
 ENDS_SOON = "termina_pronto"
 SELLER_CHANGED = "cambio_de_vendedor"
 REPEATED = "repetido"  # ya programado o publicado hace poco
+OWNER_REMOVED = "retirado_a_mano"
+ENDED = "ficha_sin_oferta"  # el dueño ha terminado la ficha del que vuelve
+
+# Cuánto puede subir desde que se eligió.
+MAX_RISE = 1.10
 
 
 @dataclass(frozen=True)

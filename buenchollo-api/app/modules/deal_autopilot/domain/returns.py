@@ -4,9 +4,10 @@
 import math
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from app.core.discount import MIN_DISCOUNT
-from app.modules.deal_autopilot.domain.rules import Offer, Rules
+from app.modules.deal_autopilot.domain.rules import ENDED, OWNER_REMOVED, Offer, Rules
 
 # Los días que ya pedía la revisión diaria para volver a proponer un producto.
 RETURN_MIN_AGE = timedelta(days=10)
@@ -14,6 +15,9 @@ RETURN_MIN_AGE = timedelta(days=10)
 RETURN_TARGET = "vuelve"
 # El dueño ya los eligió una vez. Sin esto, uno del 10 % caducaría en una cola larga.
 RETURN_BONUS = 40.0
+# Lo que decidió el dueño. Cualquier otro descarte de uno que vuelve es pasajero: al
+# vencer su plazo, la revisión lo devuelve a la cola si sigue en oferta.
+FINAL_DISCARDS = (OWNER_REMOVED, ENDED)
 
 
 @dataclass(frozen=True)
@@ -31,31 +35,26 @@ class Ficha:
     shipping_info: str | None
     show_keepa_chart: bool
     expires_at: datetime | None
+    offer_price: Decimal | None
+    previous_price: Decimal | None
+    discount_percentage: int | None
+    coupon_code: str | None
 
     def applied_to(self, offer: Offer) -> Offer:
-        """La oferta de ahora con las fotos, la marca y la fecha de fin de la ficha."""
+        """La oferta de ahora con las fotos y la marca de la ficha. Acaba cuando diga lo
+        primero: Amazon o el dueño."""
         return replace(
             offer, brand=self.brand or offer.brand, image_url=self.image_url or offer.image_url,
-            images=self.images or offer.images, ends_at=offer.ends_at or self.expires_at,
+            images=self.images or offer.images,
+            ends_at=min((at for at in (offer.ends_at, self.expires_at) if at is not None), default=None),
         )
-
-    def applied_to_copy(self, copy: dict) -> dict:
-        """El texto de Telegram es nuevo; lo que escribió el dueño para la web, no."""
-        return {
-            **copy,
-            "title": self.title,
-            "short": self.short_description or copy["short"],
-            "long": self.description or copy["long"],
-            "category_id": self.category_id,
-            "subcategory_id": self.subcategory_id,
-        }
 
 
 def return_rules(rules: Rules) -> Rules:
-    """Las de todos, salvo el mínimo: el de lo manual, que se mide con el porcentaje
-    que se enseña (medio punto hacia arriba)."""
+    """Las de todos, sin precio mínimo y con el descuento mínimo de lo manual, que se
+    mide con el porcentaje que se enseña (medio punto hacia arriba)."""
     shown = MIN_DISCOUNT - 0.5
-    return replace(rules, min_discount=shown, min_discount_expensive=shown)
+    return replace(rules, min_price=0.0, min_discount=shown, min_discount_expensive=shown)
 
 
 def return_window(repeat: timedelta) -> timedelta:

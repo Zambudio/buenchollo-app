@@ -59,7 +59,7 @@ class FakeRelays:
     def __init__(self):
         self.rows, self.steps, self.fail_on = {}, [], None
 
-    async def open(self, key, *, channel_id, content, title, source, state, confirmed=False):
+    async def open(self, key, *, channel_id, content, title, source, state, confirmed=False, doubts_since=None):
         if key in self.rows:
             raise TelegramAlreadyPublished()
         self.rows[key] = state

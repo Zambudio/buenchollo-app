@@ -247,7 +247,7 @@ function Filters({ data }: { readonly data: AutopilotStatus }) {
         Descuento admitido: del {data.min_discount} % ({data.min_discount_expensive} % desde{" "}
         {data.expensive_from} €) al {data.max_discount} %; precio mínimo,{" "}
         {formatPrice(data.min_price)}. A los tuyos que vuelven a estar en oferta les basta con el 10
-        %, sin filtro de marcas.
+        %, sin precio mínimo ni filtro de marcas.
         {data.similar_hours > 0 &&
           ` Como mucho uno de la misma marca y tipo de producto cada ${data.similar_hours} horas, contando los tuyos.`}
       </p>

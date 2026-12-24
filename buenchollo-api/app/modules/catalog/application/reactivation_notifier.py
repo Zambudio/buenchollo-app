@@ -2,9 +2,9 @@
 revisión diaria: alertas de los usuarios y propuesta para la cola de publicación
 automática (ADR-033). Aquí no se publica nada ni se escribe en Telegram.
 
-Un chollo se propone como mucho una vez cada 7 días, salvo que el precio sea menor que
-el de la última vez. Los días desde su última publicación y las reglas de precio los
-mira la cola, detrás del puerto `ReturnQueue`.
+Las alertas de un chollo se miran como mucho una vez cada 7 días, salvo que el precio sea
+menor que el de la última vez. Los días desde su última publicación y las reglas de
+precio los mira la cola, detrás del puerto `ReturnQueue`.
 """
 
 import logging
@@ -30,6 +30,10 @@ class ReturnQueue(Protocol):
 
     async def propose(self, deal, now: datetime) -> bool:
         """True si el chollo ha entrado en la cola. Nunca lanza."""
+        ...
+
+    async def pending(self, now: datetime) -> list[str]:
+        """Los que volvieron otra noche, siguen en oferta y aún no han entrado."""
         ...
 
     async def keep_alive(self, now: datetime) -> None:
@@ -62,13 +66,13 @@ class ReactivationNotifier:
     async def notify(self, events: list[OfferEvent], now: datetime) -> int:
         """Devuelve cuántos han entrado en la cola."""
         queued = 0
-        for event in events:
-            deal = await self.deal_repo.get_by_id(event.deal_id)
+        changed = [event.deal_id for event in events]
+        for deal_id in dict.fromkeys([*changed, *await self.queue.pending(now)]):
+            deal = await self.deal_repo.get_by_id(deal_id)
             if deal is None or deal.status != "active":
                 continue
-            if not should_notify(deal.admin_notified_at, deal.admin_notified_price, deal.current_price, now):
-                continue
-            await self.matcher.notify_matching_alerts(deal)
+            if deal_id in changed:
+                await self._alert(deal, now)
             if getattr(deal, "source", None) == "auto":
                 continue  # lo automático ya vuelve por la búsqueda, con sus reglas
             if await self.queue.propose(deal, now):
@@ -78,3 +82,13 @@ class ReactivationNotifier:
                 queued += 1
         await self.queue.keep_alive(now)
         return queued
+
+    async def _alert(self, deal, now: datetime) -> None:
+        """Un fallo con las alertas de uno no deja sin cola a los demás."""
+        if not should_notify(deal.admin_notified_at, deal.admin_notified_price, deal.current_price, now):
+            return
+        try:
+            async with self.deal_repo.savepoint():
+                await self.matcher.notify_matching_alerts(deal)
+        except Exception:
+            logger.exception("No se pudieron avisar las alertas de %s", deal.slug)
