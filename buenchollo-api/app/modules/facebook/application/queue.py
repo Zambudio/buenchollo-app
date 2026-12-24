@@ -16,8 +16,9 @@ from datetime import datetime, timezone
 
 from PIL import Image, ImageOps
 
+from app.core.channels import counts_for
 from app.core.config import Settings
-from app.core.network_posts import has_room_for_automatic, start_of_day
+from app.core.network_posts import DEDUP_WINDOW, has_room_for_automatic, start_of_day
 from app.modules.facebook.domain.models import FacebookPost
 from app.modules.facebook.domain.text import to_facebook_text
 from app.modules.facebook.infrastructure.repository import FacebookRepository
@@ -52,15 +53,7 @@ def to_jpeg(raw: bytes | None) -> bytes | None:
 def goes_to_facebook(channel_id: str | None, settings: Settings) -> bool:
     """Si un chollo publicado en ese canal de Telegram va también a Facebook
     (`FACEBOOK_CHANNELS`: `main` y/o `admin`)."""
-    target = str(channel_id or "").strip()
-    if not target:
-        return False
-    ids = {
-        "main": (settings.telegram_main_channel_id or "").strip(),
-        "admin": (settings.telegram_admin_channel_id or "").strip(),
-    }
-    kinds = {k.strip().lower() for k in (settings.facebook_channels or "").split(",")}
-    return any(ids.get(kind) == target for kind in kinds if ids.get(kind))
+    return counts_for(channel_id, settings.facebook_channels, settings)
 
 
 async def queue_facebook_post(
@@ -81,6 +74,12 @@ async def queue_facebook_post(
         return False
     now = now or datetime.now(timezone.utc)
     try:
+        message = to_facebook_text(telegram_text, settings.facebook_hashtags, settings.facebook_disclosure)
+        async with session.begin_nested():
+            repeated = await FacebookRepository(session).has_recent(str(deal_id) if deal_id else None, message, now - DEDUP_WINDOW)
+        if repeated:
+            logger.info("Facebook: ya está publicado (o en cola) en las últimas 24 h; no se repite")
+            return False
         if automatic:
             async with session.begin_nested():
                 today = await FacebookRepository(session).queued_since(start_of_day(now))
@@ -94,7 +93,6 @@ async def queue_facebook_post(
         if not image:
             logger.warning("Facebook: chollo sin imagen utilizable; no se publica allí")
             return False
-        message = to_facebook_text(telegram_text, settings.facebook_hashtags, settings.facebook_disclosure)
         async with session.begin_nested():
             await FacebookRepository(session).add_post(
                 FacebookPost(deal_id=str(deal_id) if deal_id else None, message=message, image=image, created_at=now)

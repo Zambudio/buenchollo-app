@@ -12,7 +12,8 @@ reciente. Lo que es de un chollo ya caducado no se publica: se descarta y se avi
 Fallos:
   · sin respuesta de la pasarela → solo se repite si no se pudo ni conectar;
   · pasarela caída, WhatsApp sin vincular o mala configuración (token, Canal,
-    rol) → no cuenta como intento; un aviso al canal Admin como mucho cada 6 h;
+    rol) → no cuenta como intento; un aviso al canal Admin como mucho cada 6 h.
+    Reconectando no avisa hasta el segundo paso seguido: suele volver solo;
   · error al publicar → hasta 5 intentos; desde el 3.º, solo texto (si la imagen
     es lo que falla, el chollo sale igual con su enlace);
   · tiempo agotado después de enviar → se da por publicado y se avisa para
@@ -28,26 +29,23 @@ import logging
 import re
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
 from PIL import Image
 
 from app.core import events
 from app.core.config import Settings
 from app.core.jobs import job_session
-from app.core.network_posts import UNCONFIRMED, being_sent
+from app.core.network_posts import EXPIRED, UNCONFIRMED, being_sent, start_of_day
 from app.modules.whatsapp.domain.models import POST_ERROR, POST_PUBLISHED, WhatsAppPost
 from app.modules.whatsapp.infrastructure.gateway_client import GatewayError, WhatsAppGatewayClient
 from app.modules.whatsapp.infrastructure.repository import WhatsAppRepository
 
 logger = logging.getLogger(__name__)
 
-MADRID = ZoneInfo("Europe/Madrid")
 MAX_ATTEMPTS = 5
 TEXT_ONLY_FROM_ATTEMPT = 2  # tras 2 fallos con imagen, se publica solo el texto
 ALERT_EVERY = timedelta(hours=6)
 ADMIN_ROLES = {"OWNER", "ADMIN"}
-EXPIRED = "Caducada: el chollo ya no está en oferta"
 
 _JID = re.compile(r"^\d+@newsletter$")
 
@@ -56,6 +54,8 @@ _JID = re.compile(r"^\d+@newsletter$")
 _resolved_jid: dict[str, tuple[str, datetime]] = {}
 ROLE_RECHECK = timedelta(hours=6)
 _last_alert: dict[str, datetime] = {}
+# La última vez que se preguntó, la pasarela estaba reconectando.
+_connecting = False
 # Intentos (publicación, `sending_at`) que consta que no salieron, porque no se
 # llegó a llamar a la pasarela o porque contestó que no, por si la BD no deja
 # anotarlo. Sin esto acabarían dados por publicados.
@@ -72,11 +72,6 @@ def _aware(moment: datetime) -> datetime:
 
 def _minute(moment: datetime) -> datetime:
     return moment.replace(second=0, microsecond=0)
-
-
-def start_of_day(now: datetime) -> datetime:
-    local = now.astimezone(MADRID)
-    return local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc)
 
 
 def invite_code(channel: str) -> str:
@@ -150,6 +145,7 @@ class WhatsAppPublisher:
             return 0
 
     async def _handle(self, post: WhatsAppPost, now: datetime) -> int:
+        global _connecting
         if (post.id, post.sending_at) in _unsent:
             post.sending_at = None  # sale en el siguiente paso, si no ha caducado
             return 0
@@ -166,6 +162,10 @@ class WhatsAppPublisher:
             return 0
         try:
             status = await asyncio.to_thread(self.client.status)
+            was_connecting, _connecting = _connecting, status.connection == "connecting"
+            if _connecting and not was_connecting:
+                logger.info("WhatsApp: la pasarela está reconectando; se espera al siguiente paso")
+                return 0
             if not status.connected:
                 await self._offline(f"WhatsApp no está vinculado ({status.connection})", now, pairing=status.pairing_code)
                 return 0

@@ -53,6 +53,7 @@ def _jpeg(size=(800, 600), mode="RGB", fmt="JPEG") -> bytes:
 def _clean_state():
     pub._resolved_jid.clear()
     pub._last_alert.clear()
+    pub._connecting = False
     yield
     pub._resolved_jid.clear()
     pub._last_alert.clear()
@@ -437,6 +438,23 @@ async def test_desvinculado_no_gasta_intentos_y_avisa_como_mucho_cada_6_horas():
 
     await publisher.run(NOW + timedelta(hours=6, minutes=1))
     assert len(notices) == 2
+
+
+@pytest.mark.asyncio
+async def test_un_corte_que_se_recupera_solo_no_avisa():
+    client = _Client(connection="connecting")
+    repo = _Repo([_post()])
+    seen = []
+    for minutes, connection in enumerate(("connecting", "open", "connecting", "connecting")):
+        client.connection = connection
+        publisher, notices = _publisher(repo, client)  # uno nuevo en cada paso, como el job
+        await publisher.run(NOW + timedelta(minutes=5 * minutes))
+        seen.append(len(notices))
+        if connection == "open":
+            assert repo.posts[0].status == "published"
+            repo.posts.append(_post(id="p2"))
+    assert seen == [0, 0, 0, 1]
+    assert repo.posts[1].status == "pending" and repo.posts[1].attempts == 0
 
 
 @pytest.mark.asyncio

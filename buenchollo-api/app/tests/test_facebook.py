@@ -3,11 +3,12 @@
 import io
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import requests
 from PIL import Image
+from urllib3.exceptions import MaxRetryError, NewConnectionError, ProtocolError
 
 from app.core.config import Settings
 from app.modules.facebook.application import publisher as pub
@@ -77,8 +78,9 @@ def test_canales():
 
 
 class _Session:
-    def __init__(self):
+    def __init__(self, repeated=False):
         self.added = []
+        self.execute = AsyncMock(return_value=MagicMock(first=lambda: ("x",) if repeated else None))
         self.commits = 0
         self.rollbacks = 0
 
@@ -127,6 +129,16 @@ async def test_no_encola_si_esta_apagado_sin_imagen_o_si_falla():
     session.flush = boom
     assert not await queue_facebook_post(session, _settings(), deal_id=None, telegram_text=POST, card=b"C", image_url=None)
     assert session.added == [] or all(isinstance(p, FacebookPost) for p in session.added)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deal_id", ["d1", None])
+async def test_no_repite_lo_que_ya_salio_o_esta_en_cola(deal_id):
+    session = _Session(repeated=True)
+    assert not await queue_facebook_post(
+        session, _settings(), deal_id=deal_id, telegram_text=POST, card=b"CARD", image_url=None
+    )
+    assert session.added == []
 
 
 # ── Cliente ──────────────────────────────────────────────────────────────────
@@ -189,11 +201,48 @@ def test_tiempo_agotado_al_publicar_es_resultado_desconocido():
     assert err.value.transient and not err.value.unknown
 
 
+@pytest.mark.parametrize("exc, unknown", [
+    (requests.ConnectTimeout(), False),
+    (requests.ConnectionError(MaxRetryError(None, "/photos", NewConnectionError(None, "rechazada"))), False),
+    # Cortada con la petición en marcha: la foto pudo publicarse.
+    (requests.ConnectionError(ProtocolError("Connection aborted.", ConnectionResetError())), True),
+    (requests.ConnectionError(), True),
+    (requests.exceptions.ChunkedEncodingError(), True),
+])
+def test_al_publicar_solo_se_repite_si_no_llego_a_conectar(exc, unknown):
+    http = MagicMock()
+    http.request.side_effect = exc
+    client = FacebookGraphClient("secreto", http=http)
+    with pytest.raises(FacebookApiError) as err:
+        client.publish_photo("615", "p", b"x", "m")
+    assert (err.value.unknown, err.value.transient) == (unknown, not unknown)
+    with pytest.raises(FacebookApiError) as err:  # leer se puede repetir siempre
+        client.page_access("615")
+    assert err.value.transient and not err.value.unknown
+
+
+@pytest.mark.parametrize("status, body, unknown", [
+    (502, {}, True),  # sin respuesta de la Graph API: pudo publicarla
+    (500, {"error": {"message": "Error temporal", "code": 2}}, False),
+    (400, {"error": {"message": "Foto no válida", "code": 100}}, False),
+])
+def test_un_5xx_sin_respuesta_de_facebook_es_resultado_desconocido(status, body, unknown):
+    http = MagicMock()
+    http.request.return_value = _Resp(status, body)
+    with pytest.raises(FacebookApiError) as err:
+        FacebookGraphClient("t", http=http).publish_photo("615", "p", b"x", "m")
+    assert err.value.unknown is unknown and not (unknown and err.value.transient)
+
+
 # ── Job ──────────────────────────────────────────────────────────────────────
 
 class _Repo:
-    def __init__(self, posts):
+    def __init__(self, posts, expired_deals=()):
         self.posts = {p.id: p for p in posts}
+        self.expired_deals = set(expired_deals)
+
+    async def deal_expired(self, deal_id, now):
+        return deal_id in self.expired_deals
 
     async def pending_ids(self, limit=10):
         return [p.id for p in self.posts.values() if p.status == POST_PENDING][:limit]
@@ -277,6 +326,47 @@ async def test_job_descarta_las_caducadas():
     publisher, repo = _publisher([_post(created_at=NOW - timedelta(hours=25))], _Client(), alerts)
     assert await publisher.run(NOW) == 0
     assert repo.posts["p1"].status == POST_ERROR and len(alerts) == 1
+
+
+@pytest.mark.asyncio
+async def test_no_publica_un_chollo_que_ya_no_esta_en_oferta():
+    client, alerts = _Client(), []
+    publisher, repo = _publisher([_post(deal_id="d-caducado"), _post(id="p2", deal_id="d-vigente")], client, alerts)
+    repo.expired_deals = {"d-caducado"}
+    assert await publisher.run(NOW) == 1
+    post = repo.posts["p1"]
+    assert (post.status, post.image, post.last_error) == (POST_ERROR, None, pub.EXPIRED)
+    assert repo.posts["p2"].status == POST_PUBLISHED
+    assert len(client.published) == 1 and len(alerts) == 1 and pub.EXPIRED in alerts[0]
+
+
+@pytest.mark.asyncio
+async def test_caducada_a_mitad_de_envio_no_se_da_por_descartada():
+    client, alerts = _Client(), []
+    publisher, repo = _publisher([_post(deal_id="d", sending_at=NOW - timedelta(minutes=11))], client, alerts)
+    repo.expired_deals = {"d"}
+    assert await publisher.run(NOW) == 1
+    assert repo.posts["p1"].status == POST_PUBLISHED and client.published == []
+
+
+@pytest.mark.asyncio
+async def test_un_corte_despues_de_subir_la_foto_no_la_repite():
+    uploads = []
+
+    def request(method, *args, **kwargs):
+        if method == "GET":
+            return _Resp(200, {"name": "Página", "access_token": "p"})
+        uploads.append(1)
+        raise requests.ConnectionError(ProtocolError("Connection aborted.", ConnectionResetError()))
+
+    http = MagicMock()
+    http.request.side_effect = request
+    alerts = []
+    publisher, repo = _publisher([_post()], lambda token, version: FacebookGraphClient(token, version, http=http), alerts)
+    for minutes in range(0, 30, 5):
+        await publisher.run(NOW + timedelta(minutes=minutes))
+    assert len(uploads) == 1 and repo.posts["p1"].status == POST_PUBLISHED
+    assert len(alerts) == 1 and "revisa la página" in alerts[0]
 
 
 @pytest.mark.asyncio

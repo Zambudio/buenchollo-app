@@ -5,13 +5,15 @@ Por cada publicación pendiente: crea el contenedor con la URL pública de la
 imagen (`/v1/instagram/media/{id}.jpg`, que Instagram descarga), espera a que
 esté FINISHED y la publica. Los fallos se reintentan en los siguientes pasos
 (hasta 5 intentos y 24 h); después queda en error y se avisa al canal Admin.
+Lo de un chollo que ya no está en oferta no se publica: se descarta y se avisa.
 
 Como en Telegram, si Instagram no responde al publicar, el post pudo salir:
 se da por publicado y se avisa para revisarlo, en vez de arriesgar un duplicado.
 
 Token: el de `INSTAGRAM_ACCESS_TOKEN` siembra `instagram_account`; se renueva
 cada 7 días (dura 60) y la tabla guarda el vigente. Si se cambia en el .env, se
-usa el nuevo. Un token inválido para la cola y avisa (como mucho cada 12 h).
+usa el nuevo. Un token inválido para la cola sin gastar intentos y avisa (como
+mucho cada 12 h).
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from datetime import datetime, timedelta, timezone
 from app.core import events
 from app.core.config import Settings
 from app.core.jobs import job_session
-from app.core.network_posts import UNCONFIRMED, being_sent
+from app.core.network_posts import EXPIRED, UNCONFIRMED, being_sent
 from app.modules.instagram.domain.models import POST_ERROR, POST_PUBLISHED, InstagramAccount, InstagramPost
 from app.modules.instagram.infrastructure.graph_client import InstagramApiError, InstagramGraphClient
 from app.modules.instagram.infrastructure.repository import InstagramRepository
@@ -91,7 +93,7 @@ class InstagramPublisher:
                     published += await self._publish_one(post, client, account.user_id, now)
                 await self.session.commit()
             except _TokenInvalid as exc:
-                await self.session.commit()  # guarda el intento antes de parar
+                await self.session.commit()  # guarda el motivo antes de parar
                 await self._token_problem(str(exc), now)
                 break
             except Exception:
@@ -190,12 +192,22 @@ class InstagramPublisher:
         if now - _aware(post.created_at) > MAX_AGE or post.attempts >= MAX_ATTEMPTS:
             await self._fail(post)
             return 0
+        expired = await self.repo.deal_expired(post.deal_id, now)
+        if expired and not post.container_id:
+            post.last_error = EXPIRED
+            await self._fail(post)
+            return 0
         try:
             if not post.container_id:
                 post.container_id = await asyncio.to_thread(
                     client.create_image_container, user_id, media_url(self.settings, post.id), post.caption
                 )
             status = await asyncio.to_thread(client.container_status, post.container_id)
+            # Con el contenedor ya creado, un intento anterior pudo publicarlo.
+            if expired and status != "PUBLISHED":
+                post.last_error = EXPIRED
+                await self._fail(post)
+                return 0
             if status == "IN_PROGRESS":
                 return 0  # Instagram aún procesa la imagen: siguiente paso del job
             if status in {"ERROR", "EXPIRED"}:
@@ -218,10 +230,11 @@ class InstagramPublisher:
                 await self._notify(f"⚠️ Instagram no confirmó una publicación; revisa el feed. {post.caption[:80]}")
                 return 1
             post.sending_at = None
-            post.attempts += 1
             post.last_error = str(exc)[:500]
             if exc.token_invalid:
+                # No es culpa del post: espera al token nuevo (como mucho, sus 24 h).
                 raise _TokenInvalid(str(exc)) from None
+            post.attempts += 1
             logger.warning("Instagram: intento %d fallido para %s: %s", post.attempts, post.id, exc)
             if post.attempts >= MAX_ATTEMPTS:
                 await self._fail(post)

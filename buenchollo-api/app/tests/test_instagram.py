@@ -87,8 +87,9 @@ def test_solo_el_canal_principal():
 
 
 class _Session:
-    def __init__(self):
+    def __init__(self, repeated=False):
         self.added = []
+        self.execute = AsyncMock(return_value=MagicMock(first=lambda: ("x",) if repeated else None))
 
     @asynccontextmanager
     async def begin_nested(self):
@@ -132,6 +133,16 @@ async def test_no_encola_si_esta_apagado_o_sin_imagen():
     )
     assert not await queue_instagram_post(
         session, _settings(), deal_id=None, telegram_text=POST, card=None, image_url="u", download=lambda u: None
+    )
+    assert session.added == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("deal_id", ["d1", None])
+async def test_no_repite_lo_que_ya_salio_o_esta_en_cola(deal_id):
+    session = _Session(repeated=True)
+    assert not await queue_instagram_post(
+        session, _settings(), deal_id=deal_id, telegram_text=POST, card=b"CARD", image_url=None
     )
     assert session.added == []
 
@@ -203,9 +214,13 @@ def test_renovar_el_token_no_filtra_el_token_en_el_error():
 # ── Job de publicación ───────────────────────────────────────────────────────
 
 class _Repo:
-    def __init__(self, posts=(), account=None):
+    def __init__(self, posts=(), account=None, expired_deals=()):
         self.posts = {p.id: p for p in posts}
         self.acc = account
+        self.expired_deals = set(expired_deals)
+
+    async def deal_expired(self, deal_id, now):
+        return deal_id in self.expired_deals
 
     async def account(self, for_update=False):
         return self.acc
@@ -343,6 +358,30 @@ async def test_caducada_a_las_24_horas():
 
 
 @pytest.mark.asyncio
+async def test_no_publica_un_chollo_que_ya_no_esta_en_oferta():
+    posts = [_post(deal_id="d-caducado"), _post(id="p2", deal_id="d-vigente")]
+    client = _Client()
+    publisher, notices = _publisher(_Repo(posts, _account(), expired_deals={"d-caducado"}), client)
+
+    assert await publisher.run(NOW) == 1
+    assert (posts[0].status, posts[0].image, posts[0].last_error) == ("error", None, pub.EXPIRED)
+    assert posts[1].status == "published"
+    assert client.calls.count(("publish", "c1")) == 1 and len(notices) == 1 and pub.EXPIRED in notices[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status, final", [("FINISHED", "error"), ("IN_PROGRESS", "error"), ("PUBLISHED", "published")])
+async def test_caducada_con_el_contenedor_ya_creado_antes_pregunta_si_salio(status, final):
+    post = _post(deal_id="d", container_id="c1", attempts=1)
+    client = _Client(statuses=(status,))
+    publisher, notices = _publisher(_Repo([post], _account(), expired_deals={"d"}), client)
+
+    await publisher.run(NOW)
+    assert post.status == final and ("publish", "c1") not in client.calls
+    assert len(notices) == (final == "error")
+
+
+@pytest.mark.asyncio
 async def test_sin_confirmacion_al_publicar_no_se_repite():
     post = _post()
     repo = _Repo([post], _account())
@@ -360,9 +399,11 @@ async def test_token_invalido_para_la_cola_y_avisa_una_vez():
     client = _Client(fail={"create": InstagramApiError("Invalid OAuth", code=190)})
     publisher, notices = _publisher(repo, client)
 
-    await publisher.run(NOW)
-    await publisher.run(NOW + timedelta(minutes=2))
-    assert [p.attempts for p in posts] == [2, 0]  # se para en la primera
+    for minutes in range(0, 100, 5):
+        await publisher.run(NOW + timedelta(minutes=minutes))
+    # Se para en la primera y no gasta intentos: con el token arreglado, salen las dos.
+    assert [(p.status, p.attempts) for p in posts] == [("pending", 0)] * 2
+    assert client.calls.count(("create", "178", pub.media_url(_settings(), "p2"))) == 0
     assert len(notices) == 1 and "INSTAGRAM_ACCESS_TOKEN" in notices[0]
     assert repo.acc.last_error == "Invalid OAuth"
 
