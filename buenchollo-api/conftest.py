@@ -54,9 +54,30 @@ import app.modules.scheduled_deals.domain.models  # noqa: F401, E402
 import app.modules.blog.domain.models  # noqa: F401, E402
 import app.modules.blog_comments.domain.models  # noqa: F401, E402
 
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy.engine import make_url  # noqa: E402
+
+
+# ── Los tests de integración solo corren contra una base local ───────────────
+# Escriben y vacían tablas: con el .env de producción cargado, un `pytest` a
+# secas borraría datos reales.
+def _is_local_database(url: str | None) -> bool:
+    return bool(url) and make_url(url).host in {"localhost", "127.0.0.1", "::1"}
+
+
+def pytest_collection_modifyitems(items):
+    from app.core.config import get_settings
+
+    if _is_local_database(get_settings().database_url):
+        return
+    skip = pytest.mark.skip(reason="DATABASE_URL no apunta a una base de datos local")
+    for item in items:
+        if item.get_closest_marker("integration"):
+            item.add_marker(skip)
+
+
 # ── Fixture de cliente compartido ────────────────────────────────────────────
-import pytest
-from fastapi.testclient import TestClient
 
 
 @pytest.fixture(scope="session")
