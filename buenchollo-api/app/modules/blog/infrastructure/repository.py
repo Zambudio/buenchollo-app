@@ -1,7 +1,7 @@
 from collections.abc import Sequence
 from datetime import datetime, timezone
 
-from sqlalchemy import case, func, or_, select, text
+from sqlalchemy import Row, case, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -28,10 +28,6 @@ class BlogCategoryRepository:
 
     async def get_by_id(self, category_id: str) -> BlogCategory | None:
         result = await self.session.execute(select(BlogCategory).where(BlogCategory.id == category_id))
-        return result.scalars().first()
-
-    async def get_by_slug(self, slug: str) -> BlogCategory | None:
-        result = await self.session.execute(select(BlogCategory).where(BlogCategory.slug == slug))
         return result.scalars().first()
 
     async def create(self, category: BlogCategory) -> BlogCategory:
@@ -221,14 +217,23 @@ class BlogPostRepository:
         )
         return list(result.scalars().all())
 
-    async def get_sitemap_entries(self) -> list[BlogPost]:
+    async def published_among(self, post_ids: Sequence[str]) -> set[str]:
+        if not post_ids:
+            return set()
+        result = await self.session.execute(
+            select(BlogPost.id).where(BlogPost.id.in_(post_ids), BlogPost.status == "published")
+        )
+        return set(result.scalars().all())
+
+    async def get_sitemap_entries(self) -> list[Row]:
+        """Solo el slug y las fechas: el contenido pesa y aquí no se usa (ADR-028)."""
         now = datetime.now(timezone.utc)
         result = await self.session.execute(
-            select(BlogPost)
+            select(BlogPost.slug, BlogPost.updated_at, BlogPost.published_at)
             .where(BlogPost.status == "published", BlogPost.published_at.is_not(None), BlogPost.published_at <= now)
             .order_by(BlogPost.published_at.desc())
         )
-        return list(result.scalars().all())
+        return list(result.all())
 
     async def create(self, post: BlogPost) -> BlogPost:
         self.session.add(post)

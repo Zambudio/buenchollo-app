@@ -101,6 +101,9 @@ class FakeCatalog:
         "Rexel Momentum X410": [AmazonCandidate("B0X410", "Rexel Momentum X410 destructora", "https://m.media-amazon.com/x410.jpg")],
     }
 
+    def check(self):
+        pass
+
     def search(self, keywords):
         if keywords == "destructoras de papel":  # el tema: fija el tipo de producto
             return [AmazonCandidate(f"T{i}", "Destructora de papel", None, frozenset({"destructoras"})) for i in range(5)]

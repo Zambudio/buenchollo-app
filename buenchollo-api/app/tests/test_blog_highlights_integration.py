@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 import httpx
 import pytest
 import pytest_asyncio
-from sqlalchemy import delete
+from sqlalchemy import delete, event
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import get_settings
@@ -17,6 +17,7 @@ from app.core.rate_limit import limiter
 from app.main import app
 from app.modules.blog.domain.highlights import MIN_LIKES, MIN_VIEWS
 from app.modules.blog.domain.models import BlogCategory, BlogPost
+from app.modules.blog.infrastructure.repository import BlogPostRepository
 
 _DB_URL = get_settings().database_url or ""
 
@@ -174,3 +175,16 @@ async def test_a_web_that_does_not_ask_for_the_carousel_gets_the_complete_list(s
 
     assert page["highlights"] == []
     assert _slugs(page["items"]) == ["p01", "p02", "p03", "p04"]
+
+
+async def test_the_sitemap_only_reads_the_slug_and_the_dates(session):
+    await _posts(session, 2)
+    seen = []
+    connection = await session.connection()
+    event.listen(connection.sync_connection, "before_cursor_execute", lambda *args: seen.append(args[2]))
+
+    entries = await BlogPostRepository(session).get_sitemap_entries()
+
+    assert [entry.slug for entry in entries] == ["p01", "p02"]
+    assert entries[0].published_at == NOW - timedelta(days=1) and entries[0].updated_at
+    assert len(seen) == 1 and "content" not in seen[0]

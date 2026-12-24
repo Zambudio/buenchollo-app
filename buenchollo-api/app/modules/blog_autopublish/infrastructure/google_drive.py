@@ -6,17 +6,43 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from datetime import datetime
 
 import requests
 
-from app.modules.blog_autopublish.domain.ports import FileRef, FolderRef
+from app.modules.blog_autopublish.domain.ports import FileRef, FolderRef, SourceUnavailableError
 
 TOKEN_URL = "https://oauth2.googleapis.com/token"
 API = "https://www.googleapis.com/drive/v3/files"
 FOLDER_MIME = "application/vnd.google-apps.folder"
 # Scope completo: hay que mover carpetas que no creó esta aplicación.
 SCOPE = "https://www.googleapis.com/auth/drive"
+
+
+def _reason(resp: requests.Response) -> str:
+    """Código de error de Google: `invalid_grant`, `userRateLimitExceeded`…"""
+    try:
+        error = resp.json()["error"]
+        return error if isinstance(error, str) else str(error["errors"][0]["reason"])
+    except (ValueError, KeyError, IndexError, TypeError):
+        return ""
+
+
+def _unavailable(resp: requests.Response) -> SourceUnavailableError:
+    return SourceUnavailableError(f"HTTP {resp.status_code} {_reason(resp)}".strip())
+
+
+def _send(call: Callable[[], requests.Response]) -> requests.Response:
+    """La respuesta, si no es una caída: un 404 o un 403 pueden ser de un archivo."""
+    try:
+        resp = call()
+    except requests.RequestException as exc:
+        raise SourceUnavailableError(f"sin respuesta ({type(exc).__name__})") from exc
+    limited = resp.status_code == 403 and "LimitExceeded" in _reason(resp)
+    if resp.status_code in (401, 429) or resp.status_code >= 500 or limited:
+        raise _unavailable(resp)
+    return resp
 
 
 class GoogleDriveSource:
@@ -38,7 +64,7 @@ class GoogleDriveSource:
 
     def _headers(self) -> dict[str, str]:
         if not self._token or time.time() >= self._expires_at:
-            resp = requests.post(
+            resp = _send(lambda: requests.post(
                 TOKEN_URL,
                 data={
                     "client_id": self._client_id,
@@ -47,8 +73,9 @@ class GoogleDriveSource:
                     "grant_type": "refresh_token",
                 },
                 timeout=20,
-            )
-            resp.raise_for_status()
+            ))
+            if not resp.ok:
+                raise _unavailable(resp)
             data = resp.json()
             self._token = data["access_token"]
             self._expires_at = time.time() + int(data.get("expires_in", 3600)) - 60
@@ -68,7 +95,7 @@ class GoogleDriveSource:
             }
             if page_token:
                 params["pageToken"] = page_token
-            resp = requests.get(API, params=params, headers=self._headers(), timeout=30)
+            resp = _send(lambda: requests.get(API, params=params, headers=self._headers(), timeout=30))
             resp.raise_for_status()
             data = resp.json()
             files.extend(data.get("files", []))
@@ -77,7 +104,10 @@ class GoogleDriveSource:
                 return files
 
     def list_pending_folders(self) -> list[FolderRef]:
-        rows = self._list(f"'{self._pending}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false")
+        try:
+            rows = self._list(f"'{self._pending}' in parents and mimeType = '{FOLDER_MIME}' and trashed = false")
+        except requests.HTTPError as exc:
+            raise _unavailable(exc.response) from exc  # sin «Sin publicar» no hay nada que hacer
         return [
             FolderRef(row["id"], row["name"], datetime.fromisoformat(row["createdTime"].replace("Z", "+00:00")))
             for row in rows
@@ -88,12 +118,12 @@ class GoogleDriveSource:
         return [FileRef(row["id"], row["name"], row["mimeType"]) for row in rows if row["mimeType"] != FOLDER_MIME]
 
     def download(self, file_id: str) -> bytes:
-        resp = requests.get(
+        resp = _send(lambda: requests.get(
             f"{API}/{file_id}",
             params={"alt": "media", "supportsAllDrives": "true"},
             headers=self._headers(),
             timeout=60,
-        )
+        ))
         resp.raise_for_status()
         return resp.content
 

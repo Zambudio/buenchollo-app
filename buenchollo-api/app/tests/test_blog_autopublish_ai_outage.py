@@ -194,6 +194,9 @@ class FakeImports:
     async def commit(self):
         pass
 
+    async def rollback(self):
+        pass
+
 
 def _folders(count=8):
     return [FolderRef(f"c{i}", f"Carpeta {i}", NOW + timedelta(minutes=i)) for i in range(count)]
