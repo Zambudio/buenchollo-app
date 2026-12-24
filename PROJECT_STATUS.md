@@ -1,8 +1,22 @@
 # PROJECT_STATUS — BuenCholloTech
 
-*Última actualización de producción: 2026-12-24 (#245, release #247).*
+*Última actualización de producción: 2026-12-24 (#250, release #251).*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
+
+## 2026-12-24 · Tres avisos de alertas al día y el resto, agrupado (#250, desplegada a las 19:08)
+
+- **Problema**: desde la #245 una alerta amplia genera un aviso por publicación.
+- **Ahora** ([ADR-035](docs/adr/ADR-035-avisos-de-alertas-agrupados.md)): 3 avisos sueltos por persona y día, y uno agrupado que se actualiza sin volver a constar como
+  no leído y lleva a sus chollos. Un chollo sigue contando una vez por persona, también dentro del agrupado.
+- **De paso**: un fallo al avisar ya no deshace lo publicado a mano.
+- **Migración** `20261224210000`: una columna nula y su índice en `notifications`. Copia previa: `bct-prod-20261224T175628Z.dump`.
+- **Instalación**: release #251, `e6f4885`; web, API y scheduler. WhatsApp y el mensajero no se tocaron.
+- **Volver atrás**: parar el scheduler; `alembic downgrade 20261224120000` con el código nuevo (con la API en marcha, o parada y con `docker-compose run`, como en
+  [la guía](docs/guides/PUBLICACION-AUTOMATICA.md#volver-atrás)); volver el share a `22d9b72`; reiniciar la API y arrancar el scheduler. La web, revirtiendo la release #251.
+- **Comprobado hasta las 19:40**: salud 200 y ningún error en los registros. Las automáticas de las 19:15 y las 19:30 salieron en la web y en las redes con cupo. Quien ya
+  pasaba de 3 recibió un único agrupado, que pasó de 1 a 2 chollos sin avisar otra vez, y su página los enseña. Los 820 avisos anteriores, idénticos.
+- **Por ver**: el primer cambio de día.
 
 ## 2026-12-24 · Lo programado, con el precio real y avisando en la web (#245, desplegada a las 14:47)
 
