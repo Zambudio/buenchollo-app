@@ -152,6 +152,22 @@ def test_el_motivo_de_la_ia_respeta_las_siglas(monkeypatch):
         ("Sonos Beam", "Beam Gen 2", "Sonos Beam Barra de sonido", "Sonos Beam Gen 2"),
         ("Sonos Beam 2", "Beam Gen 2", "Sonos Beam (Gen 2)", "Sonos Beam 2"),
         ("Echo Dot", "Echo Dot (5.ª generación)", "Echo Dot (5.ª generación) Altavoz", "Echo Dot 5.ª generación"),
+        # Una medida no es un número de modelo, con o sin espacio.
+        ("Toshiba Canvio Basics", "Canvio Basics 1 TB", "Toshiba Canvio Basics 1 TB Disco", "Toshiba Canvio Basics"),
+        ("Toshiba Canvio Basics", "Canvio Basics 1", "Toshiba Canvio Basics 1 TB Disco", "Toshiba Canvio Basics"),
+        ("Anker Nano", "Nano 45 W", "Anker Nano 45 W Cargador", "Anker Nano"),
+        ("Kindle Paperwhite", "Kindle Paperwhite 16 GB", "Kindle Paperwhite 16 GB", "Kindle Paperwhite"),
+        ("LG UltraGear", 'UltraGear 27"', 'LG UltraGear 27" QHD', "LG UltraGear"),
+        *[
+            ("Marca Serie", f"Serie {amount} {unit}", f"Marca Serie {amount} {unit} Negro", "Marca Serie")
+            for amount in ("5", "20")
+            for unit in ("TB", "GB", "W", "Wh", "kWh", "mAh", "Ah", "V", "Hz", "pulgadas", "inch", "litros", "L", "ml",
+                         "kg", "g", "cm", "mm", "m", "h", "MP", "Pack", "uds", "piezas")
+        ],
+        # Las cifras de la marca no son un código.
+        ("Insta360 Ace Pro", "Ace Pro 2", "Insta360 Ace Pro 2 Cámara de acción", "Insta360 Ace Pro 2"),
+        ("8BitDo Pro", "Pro 2", "8BitDo Pro 2 Mando Bluetooth", "8BitDo Pro 2"),
+        ("Insta360 X5", "X5 CINSABNA", "Insta360 X5 CINSABNA Cámara", "Insta360 X5"),
         # Ya está, aunque vaya pegado o con guion.
         ("HP OMEN 27qG3", "OMEN 27q G3", HP_TITLE, "HP OMEN 27qG3"),
         ("HP OMEN 27q-G3", "OMEN 27q G3", HP_TITLE, "HP OMEN 27q-G3"),
@@ -249,6 +265,26 @@ def test_no_se_toca_otra_generacion_ni_otro_producto_del_articulo():
     text = "El HP OMEN 27q G2 y el HP OMEN 27q Curvo no son el HP OMEN 27q."
     expected = "El HP OMEN 27q G2 y el HP OMEN 27q Curvo no son el HP OMEN 27q G3."
     assert use_full_name(text, "HP OMEN 27q", "HP OMEN 27q G3", ["HP OMEN 27q Curvo"]) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("La Sonos Beam 2 suena bien.", "La Sonos Beam 2 suena bien."),
+        ("La Sonos Beam (2.ª generación) suena.", "La Sonos Beam (2.ª generación) suena."),
+        ("La Sonos Beam de 2ª generación suena.", "La Sonos Beam de 2ª generación suena."),
+        ("La Sonos Beam (65 cm) y la Sonos Beam 2,8 kg.", "La Sonos Beam Gen 2 (65 cm) y la Sonos Beam Gen 2 2,8 kg."),
+        ("La Sonos Beam suena.", "La Sonos Beam Gen 2 suena."),
+    ],
+)
+def test_la_generacion_no_se_repite_si_ya_va_detras(text, expected):
+    assert use_full_name(text, "Sonos Beam", "Sonos Beam Gen 2", []) == expected
+
+
+def test_el_titulo_entero_se_recorta_aunque_el_modelo_acabe_en_un_color():
+    title = "Logitech G PRO X SUPERLIGHT 2 Ratón Gaming Inalámbrico Ligero Color Negro"
+    assert short_name(title, "PRO X SUPERLIGHT 2 Negro") == "Logitech G PRO X SUPERLIGHT 2"
+    assert len(short_name(title, title).split()) == 8
 
 
 def test_la_mencion_sin_marca_no_se_toca_si_puede_ser_de_otro_producto():

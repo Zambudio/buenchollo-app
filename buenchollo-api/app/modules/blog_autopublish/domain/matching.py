@@ -105,9 +105,22 @@ _ORDINAL = re.compile(r"(\d{1,2})(?:a|o|st|nd|rd|th)?")
 # «V1», «V3.2»: suele ser la revisión del aparato. Solo cuenta si el título también la dice.
 _REVISION = re.compile(r"v\d+")
 _REGION = re.compile(r"\((?:eu|uk|us|es|de|fr|it|int|global)\)", re.I)
-_MEASURE = re.compile(r"\d+(?:gb|tb|mah|wh?|v|hz|mm|cm|m|ml|l|kg|g|pack|uds?)")
+_UNIT = (
+    r"(?:[mgt]b|[mg]bps|m?ah?|k?wh?|vatios?|v|voltios?|[kmg]?hz|mm|cm|k?m|metros?|ml|cl|l|litros?|k?g|kilos?|gramos?"
+    r"|in|inch(?:es)?|pulgadas?|h|horas?|min|minutos?|ms|fps|dpi|lm|lumens?|lumenes|db|mp|pa|bar|rpm"
+    r"|pack|uds?|unidad(?:es)?|piezas?|pcs)"
+)
+_MEASURE = re.compile(rf"\d+{_UNIT}")
+_UNIT_SIGNS = ('"', "″", "”", "''", "%", "°")
 _MAX_RUN = 5
-_OTHER_VERSION = r"[\s(\-]+(?:[a-z]{1,2}\d|gen|pro|plus|max|ultra|lite|mini|slim)\b"
+# «G2», «Pro», «2» o «(2.ª generación)» detrás del nombre; «(27 pulgadas)» y «2,5 kg» no lo son.
+_OTHER_VERSION = (
+    r"[\s(\-]+(?:(?:[a-z]{1,2}\d|gen|pro|plus|max|ultra|lite|mini|slim)\b"
+    r"|(?:de\s+)?\d{1,2}(?:\.?[ªº]|a)(?!\w)"
+    rf"|\d{{1,2}}(?!\w|[.,]\d|\s*(?:{_UNIT}\b|[\"″”%°]|'')))"
+)
+# «Insta360», «8BitDo»: las cifras de la marca no son un código de modelo.
+_BRAND_WITH_DIGITS = re.compile(r"\d*[a-z]{4,}\d*")
 
 _Unit = tuple[str, list[str]]  # texto tal cual y sus palabras normalizadas
 
@@ -138,6 +151,20 @@ def _units(text: str) -> list[_Unit]:
         units.append((word, [code] if glued else tokens))
         index += 1
     return units
+
+
+def _join_measures(units: list[_Unit]) -> list[_Unit]:
+    """«1 TB», «45 W» y «27"» como una sola palabra: son medidas, no un número de modelo."""
+    joined: list[_Unit] = []
+    for text, tokens in units:
+        before = "".join(joined[-1][1]) if joined else ""
+        if before.isdigit() and _MEASURE.fullmatch(before + "".join(tokens)):
+            joined[-1] = (f"{joined[-1][0]} {text}", [before + "".join(tokens)])
+        elif "".join(tokens).isdigit() and text.rstrip("(),;|").endswith(_UNIT_SIGNS):
+            joined.append((text, ["".join(tokens) + "pulgadas"]))
+        else:
+            joined.append((text, tokens))
+    return joined
 
 
 def _runs(units: list[_Unit]) -> dict[str, int]:
@@ -184,12 +211,16 @@ def complete_model(name: str, model: str, title: str) -> str:
     regiones y referencias internas («V1», «(EU)», «HX9992/12») que no dicen nada al lector."""
     own = _units(name)
     brand = _tokens(name)[:1]
-    parts = [unit for unit in _units(_REGION.sub(" ", model)) if unit[1] != brand]
-    in_title = _found(parts, _units(title))
+    parts = [unit for unit in _join_measures(_units(_REGION.sub(" ", model))) if unit[1] != brand]
+    title_units = _join_measures(_units(title))
+    in_title = _found(parts, title_units)
     if not any(end is not None and len("".join(tokens)) > 1 for end, (_, tokens) in zip(in_title, parts)):
         return name
-    title_runs = _runs(_units(title))
-    has_code = any(c.isdigit() for c in name)
+    title_runs = _runs(title_units)
+    own_words = _tokens(name)
+    if own_words and _BRAND_WITH_DIGITS.fullmatch(own_words[0]):
+        own_words = own_words[1:]
+    has_code = any(c.isdigit() for word in own_words for c in word)
     in_name = _found(parts, own)
     position = len(own)
     added: list[tuple[int, str]] = []

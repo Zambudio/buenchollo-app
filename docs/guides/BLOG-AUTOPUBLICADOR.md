@@ -68,7 +68,7 @@ otra a tiempo para ese día.
   menciones en el resto del texto. La IA recibe también el modelo que da Amazon, y el nombre tiene que distinguir el producto enlazado de
   otros de la marca: «HP OMEN 27q» (165 Hz) no es el «OMEN 27q G3» (240 Hz). Si al nombre le falta la generación («G3», «Gen 2») o la
   variante («Pro») de ese modelo, se añade en todas las menciones del artículo (`complete_model`, `use_full_name`). Una cifra suelta va siempre
-  con su palabra («SUPERLIGHT 2», nunca «PRO X 2»), y el nombre no se acorta si se pierde parte del modelo. No se añaden las referencias
+  con su palabra («SUPERLIGHT 2», nunca «PRO X 2»), y el nombre no se corta por medio del modelo (tope: 8 palabras). No se añaden las medidas («1 TB», «45 W»), las referencias
   internas («90LM0C80-B01171»), la región («(EU)») ni la revisión del aparato («V1»; «v2» solo si también sale en el título). La mención sin
   marca («el OMEN 27q») se completa solo si lleva un código que ningún otro producto del artículo comparte.
   Si trae un código que no está en el título ni en el modelo, el sustituto se descarta; el guion y el espacio dan igual («WH-1000XM5» y

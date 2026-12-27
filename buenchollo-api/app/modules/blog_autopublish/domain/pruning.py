@@ -105,18 +105,21 @@ def swap_tag(tags: list[str], old: str, new: str | None) -> list[str]:
 
 
 MAX_NAME_WORDS = 5
+MAX_MODEL_NAME_WORDS = 8
 _PARTICLES = {"a", "al", "con", "de", "del", "el", "en", "la", "las", "los", "para", "por", "sin", "y", "-", "–", "|"}
 
 
 def short_name(name: str, model: str = "") -> str:
-    """Marca + modelo: la IA a veces devuelve el título entero de Amazon. No se corta nada que
-    esté en el modelo que da Amazon («Logitech G PRO X SUPERLIGHT 2»)."""
+    """Marca + modelo: la IA a veces devuelve el título entero de Amazon. No se corta por
+    medio del modelo que da Amazon («Logitech G PRO X SUPERLIGHT 2»); lo que siga («Ratón … Negro»), sí."""
     words = name.split()
     if len(words) <= MAX_NAME_WORDS:
         return name
     known = set(_words(model)) - _PARTICLES
-    last = max((i for i, word in enumerate(words) if known & set(_words(word))), default=0)
-    words = words[:max(4, last + 1)]
+    stop = 4
+    while stop < min(len(words), MAX_MODEL_NAME_WORDS) and known & set(_words(words[stop])):
+        stop += 1
+    words = words[:stop]
     # «SwitchBot Monitor Calidad del» no es un nombre: fuera la partícula final.
     while len(words) > 1 and words[-1].lower() in _PARTICLES:
         words.pop()
