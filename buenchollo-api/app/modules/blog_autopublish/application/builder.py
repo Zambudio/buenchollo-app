@@ -12,6 +12,7 @@ import io
 import re
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from PIL import Image
@@ -25,6 +26,7 @@ from app.modules.blog_autopublish.domain.article import (
     parse_article,
     parse_inline,
     plain,
+    tidy_reason,
 )
 from app.modules.blog_autopublish.domain.editor_doc import ProductAssets, build_document
 from app.modules.blog_autopublish.domain.grounding import (
@@ -36,9 +38,12 @@ from app.modules.blog_autopublish.domain.grounding import (
 from app.modules.blog_autopublish.domain.matching import (
     article_topic,
     best_candidates,
+    complete_model,
     exact_name_match,
     is_bundle_or_accessory,
     match_category,
+    names_only_known_codes,
+    use_full_name,
 )
 from app.modules.blog_autopublish.domain.product_type import ProductType, infer_type
 from app.modules.blog_autopublish.domain.pruning import (
@@ -362,7 +367,8 @@ class ArticleBuilder:
             return None
 
     def _rewrite(self, article: Article, fragments: list[tuple[Slot, str]], instruction: str,
-                 built: BuiltArticle, sources: list[str] | None = None) -> Article:
+                 built: BuiltArticle, sources: list[str] | None = None,
+                 polish: Callable[[str], str] = str) -> Article:
         if not fragments:
             return article
         texts = self._assistant.rewrite_fragments([text for _, text in fragments], instruction)
@@ -372,7 +378,7 @@ class ArticleBuilder:
         if sources is not None:
             # Cifras solo del fragmento original o de la ficha del sustituto.
             texts = [grounded_text(new, [old, *sources]) for (_, old), new in zip(fragments, texts)]
-        return apply_rewrites(article, [(slot, text) for (slot, _), text in zip(fragments, texts)])
+        return apply_rewrites(article, [(slot, polish(text)) for (slot, _), text in zip(fragments, texts)])
 
     def _remove(self, article: Article, removed: list[str], built: BuiltArticle) -> Article:
         old = len(article.products)
@@ -424,18 +430,31 @@ class ArticleBuilder:
             return None
         # Sin revisión humana: la IA juzga cada afirmación contra la ficha y,
         # además, fuera toda frase con cifras que no constan o que habla de la ficha.
-        sources = [chosen.title, *chosen.features]
+        sources = [chosen.title, chosen.model, *chosen.features]
         verdicts = self._assistant.check_claims(chosen, section_claims(data))
         data = ground_section(keep_supported(data, verdicts), sources) if verdicts is not None else None
         if data is None:
             built.notes.append(f"«{chosen.title[:60]}»: su sección no superó la comprobación de datos")
             return None
+        written = data["name"].strip()
+        if not written or not names_only_known_codes(written, f"{chosen.brand} {chosen.model}", chosen.title):
+            built.notes.append(f"«{written}»: el nombre no es el del producto de Amazon ({chosen.asin}), se descarta")
+            return None
+        name = complete_model(short_name(written, chosen.model), chosen.model, chosen.title)
+        others = [p.name for p in article.products if p is not product]
+
+        def full(text: str) -> str:
+            return use_full_name(text, written, name, others)
+
+        def texts(key: str) -> list[str]:
+            return [full(text) for text in data[key] if text.strip()]
+
         new = ProductSection(
-            name=short_name(data["name"].strip()),
-            reason=(data.get("reason") or "").strip() or None,
-            body=[Paragraph(parse_inline(text)) for text in data["paragraphs"] if text.strip()],
-            pros=[parse_inline(text) for text in data["pros"] if text.strip()],
-            cons=[parse_inline(text) for text in data["cons"] if text.strip()],
+            name=name,
+            reason=tidy_reason(data.get("reason") or "") or None,
+            body=[Paragraph(parse_inline(text)) for text in texts("paragraphs")],
+            pros=[parse_inline(text) for text in texts("pros")],
+            cons=[parse_inline(text) for text in texts("cons")],
         )
         article = Article(
             title=article.title,
@@ -453,7 +472,7 @@ class ArticleBuilder:
             f"{', '.join(p.name for p in article.products if p.name != new.name)}."
         )
         article = self._rewrite(article, fragments_to_rewrite(article, [product.name], 0), instruction, built,
-                                sources=sources)
+                                sources=sources, polish=full)
 
         report = ProductReport(name=new.name, asin=chosen.asin, amazon_title=chosen.title)
         report.affiliate_url = self._catalog.affiliate_url(chosen.asin)

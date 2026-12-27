@@ -205,7 +205,8 @@ class StationCatalog(FakeCatalog):
         return next((r for k, r in {"Bresser": [BRESSER], "Ecowitt": [ECOWITT]}.items() if keywords.startswith(k)), [])
 
     def facts(self, asins):
-        return [ProductFacts(a, f"Producto {a}", "Marca", ("Mide la temperatura",), "https://m.media-amazon.com/x.jpg", True)
+        return [ProductFacts(a, f"Producto {a}", "Marca", ("Mide la temperatura",), "https://m.media-amazon.com/x.jpg", True,
+                             model=a)
                 for a in asins]
 
 

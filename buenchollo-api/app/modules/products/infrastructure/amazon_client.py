@@ -66,6 +66,7 @@ RESOURCES = [
     "itemInfo.byLineInfo",
     "itemInfo.features",
     "itemInfo.productInfo",
+    "itemInfo.manufactureInfo",
     "itemInfo.technicalInfo",
     "itemInfo.classifications",
     "images.primary.large",
@@ -400,6 +401,7 @@ class AmazonProductClient:
         raw_title = _j(item, "itemInfo", "title", "displayValue", default="")
         product.title = self._clean_title(raw_title)
         product.brand = _j(item, "itemInfo", "byLineInfo", "brand", "displayValue", default="")
+        product.model = _j(item, "itemInfo", "manufactureInfo", "model", "displayValue", default="") or ""
         product.category = self._extract_category(item)
         product.features = _j(item, "itemInfo", "features", "displayValues", default=[]) or []
         product.description = " ".join(product.features[:2]) if product.features else ""
