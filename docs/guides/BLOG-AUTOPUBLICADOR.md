@@ -289,6 +289,8 @@ que tenían manchas).
 
 ## Problemas conocidos
 
+- **Nombres que pueden quedar cortos**: «Xperia 1 V» y «5 V» (la V se lee como voltios), «Smart Band 9 Pack», «70mai» y otros dos casos. Detalle en la TD-123
+  ([`10-technical-debt.md`](../project/10-technical-debt.md)).
 - **Marco de un monitor a escalones** (ASUS XG27AQDMES, 2026-12-27; foto corregida a mano). isnet solo vio el logotipo y el pie, y u2net,
   la pantalla sin todo el marco negro. El recorte rehecho recupera lo que no es del color del fondo, pero descarta los trozos de menos de
   5 px de ancho por si son ruido, y ahí el marco ronda esa medida: queda donde llega y falta donde no. Se pierde cerca del 2 % del producto y
