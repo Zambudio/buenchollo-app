@@ -113,6 +113,9 @@ Si el repositorio de otro proyecto del propietario necesita llegar al NAS sin sh
 3. **`docker-compose` con guion** y **`scp -O`**.
 4. **No pegar claves ni secretos en el chat ni en logs.**
 5. **No tocar contenedores de otros proyectos** del propietario sin confirmación.
+6. **Consultas de solo lectura a la base de producción**: abre la transacción con `SET TRANSACTION READ ONLY`. Nunca `set_session(readonly=True, autocommit=True)` ni otro `SET` de
+   sesión: PgBouncer reutiliza la conexión con ese ajuste puesto y los trabajos de la aplicación fallan a ratos con `cannot execute UPDATE in a read-only transaction` (pasó el 2026-12-27).
+   Arreglo: `RESET default_transaction_read_only` en las conexiones afectadas.
 
 ## 7. Si la conexión falla
 

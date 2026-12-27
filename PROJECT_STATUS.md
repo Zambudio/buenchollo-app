@@ -1,8 +1,22 @@
 # PROJECT_STATUS — BuenCholloTech
 
-*Última actualización de producción: 2026-12-24 (#250, release #251).*
+*Última actualización de producción: 2026-12-27 (#254, release #255).*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
+
+## 2026-12-27 · El blog nombra el producto que enlaza (#254, desplegada a las 10:54)
+
+- **Problema**: el artículo de monitores llamaba «HP OMEN 27q» (165 Hz) al «OMEN 27q G3» (240 Hz) que enlazaba, y dejaba opiniones entre paréntesis dentro del nombre.
+  El artículo del 27 se corrigió a mano: contenido y una foto (copia en `buenchollo-api/backups/monitores-20261227/`, solo en el NAS).
+- **Ahora** ([guía](docs/guides/BLOG-AUTOPUBLICADOR.md)): las consultas de fichas a Amazon traen también el modelo, y con él se completa el nombre en todas las menciones.
+  Un sustituto con el código de otro modelo se descarta, el paréntesis que opina pasa a ser el motivo y se respetan las siglas.
+- **Fuera**: los casos de la TD-123, entre ellos los Xperia 1 V y 5 V.
+- **Instalación**: release #255, `ce40aad`; API y scheduler reiniciados. Sin migración, variables ni dependencias nuevas.
+- **Volver atrás**: el share a `9fea85f` y `docker restart buenchollo-api buenchollo-scheduler`.
+- **Comprobado**: salud 200 y registros sin errores. Fichas con el modelo; en 8 chollos activos, el precio de Amazon coincide con el publicado. El artículo de las 21:00 no ha cambiado.
+- **Por ver**: el primer artículo que monte el publicador con esta versión.
+- **Incidencia ese día (9:09-10:39)**: unas consultas de diagnóstico dejaron conexiones del pooler en solo lectura y varios trabajos fallaron a ratos. Se restablecieron
+  y no se perdió ninguna publicación. Cómo evitarlo: [`NAS-SSH.md`](docs/guides/NAS-SSH.md#6-precauciones-y-trampas-conocidas).
 
 ## 2026-12-24 · Tres avisos de alertas al día y el resto, agrupado (#250, desplegada a las 19:08)
 
