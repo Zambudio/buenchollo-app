@@ -346,3 +346,80 @@ def test_el_titulo_seo_se_guarda_sin_la_marca():
     assert clean_seo_title("Mejores SAI de 2026 | BuenChollo") == "Mejores SAI de 2026"
     assert clean_seo_title("Mejores SAI – BuenChollo Tech ") == "Mejores SAI"
     assert clean_seo_title("Mejores SAI de 2026") == "Mejores SAI de 2026"
+
+
+class OmenAssistant(FakeAssistant):
+    """La IA acorta el nombre del sustituto, como con el HP OMEN 27q (2026-12-27)."""
+
+    code = ""
+
+    def write_section(self, article_title, section, product):
+        return {
+            "name": f"HP OMEN 27q{self.code}",
+            "reason": "qhd fluido",
+            "paragraphs": ["El HP OMEN 27q es fluido."],
+            "pros": ["El OMEN 27q G3 es nítido."],
+            "cons": ["Voluminoso."],
+        }
+
+    def rewrite_fragments(self, fragments, instruction):
+        self.rewrites.append((fragments, instruction))
+        return [f.replace("Hama Premium M10", "HP OMEN 27q G3") for f in fragments]
+
+
+class OmenCatalog(FakeCatalog):
+    def facts(self, asins):
+        title = "HyperX OMEN Monitor gaming 27q, QHD"
+        return [ProductFacts(a, title, "HP", ("Panel QHD",), "https://m.media-amazon.com/o.jpg", True, "OMEN 27q G3")
+                for a in asins]
+
+    def search(self, keywords):
+        found = super().search(keywords)
+        if keywords != "destructora minicorte":
+            return found
+        title = "HyperX OMEN Monitor gaming 27q, destructora de papel QHD"
+        return [AmazonCandidate("B012MS", title, "https://m.media-amazon.com/o.jpg", frozenset({"destructoras"}))]
+
+
+def test_el_sustituto_se_nombra_con_el_modelo_de_amazon_en_todo_el_articulo():
+    assistant = OmenAssistant()
+    built = ArticleBuilder(FakeSource(), OmenCatalog(), FakeRemover(), FakeStore(), assistant).build(FOLDER, CATEGORIES)
+
+    assert built.complete, built.missing
+    texts = _texts(built.fields["content"])
+    assert "HP OMEN 27q G3: QHD fluido" in texts
+    assert "QHD fluido" in texts, "también en la tabla"
+    assert "El HP OMEN 27q G3 es fluido." in texts
+    assert "El OMEN 27q G3 es nítido." in texts, "la cifra del modelo consta: no se quita"
+    assert "La HP OMEN 27q G3 es para empezar; la Fellowes LX85, para oficinas." in texts
+    assert "«HP OMEN 27q G3»" in assistant.rewrites[0][1]
+    assert not [t for t in texts if "27q" in t and "27q G3" not in t]
+
+
+def test_un_sustituto_con_el_codigo_de_otro_modelo_se_descarta():
+    assistant = OmenAssistant()
+    assistant.code = " G2"
+    built = ArticleBuilder(FakeSource(), OmenCatalog(), FakeRemover(), FakeStore(), assistant).build(FOLDER, CATEGORIES)
+
+    assert [p.asin for p in built.products] == ["B0LX85", "B0X410"]
+    assert any("«HP OMEN 27q G2»" in n and "no es el del producto" in n for n in built.notes)
+
+
+def test_un_sustituto_sin_nombre_se_descarta():
+    assistant = OmenAssistant()
+    write = assistant.write_section
+    assistant.write_section = lambda *args: {**write(*args), "name": " "}
+    built = ArticleBuilder(FakeSource(), OmenCatalog(), FakeRemover(), FakeStore(), assistant).build(FOLDER, CATEGORIES)
+
+    assert [p.asin for p in built.products] == ["B0LX85", "B0X410"]
+
+
+def test_el_parentesis_que_opina_no_se_usa_al_buscar():
+    source, catalog, searched = FakeSource(), FakeCatalog(), []
+    source.files["md"] = ARTICLE.replace("### Fellowes LX85: para oficina", "### Fellowes LX85 (la de oficina)").encode()
+    search = catalog.search
+    catalog.search = lambda keywords: searched.append(keywords) or search(keywords)
+    built = ArticleBuilder(source, catalog, FakeRemover(), FakeStore(), FakeAssistant()).build(FOLDER, CATEGORIES)
+
+    assert "Fellowes LX85" in searched and not any("(" in k for k in searched)
+    assert "Fellowes LX85: la de oficina" in _texts(built.fields["content"])

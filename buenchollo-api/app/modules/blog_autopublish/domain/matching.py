@@ -98,6 +98,51 @@ def best_candidates(name: str, titles: list[str]) -> list[int]:
 _VARIANT_WORDS = {"s", "sl", "slim", "mini", "pro", "plus", "max", "xl", "lite", "ultra", "se", "air", "active"}
 
 
+# «G3», «V2», «Gen4», «MK2»: la generación. Más largo suele ser una referencia interna.
+_GENERATION = re.compile(r"[a-z]{1,2}\d|[a-z]\d{2}|gen\d")
+_MEASURE = re.compile(r"\d+(?:gb|tb|mah|wh?|v|hz|mm|cm|m|ml|l|kg|g|pack|uds?)")
+
+
+def complete_model(name: str, model: str, title: str) -> str:
+    """El nombre con lo que distingue al modelo de Amazon y le falta: «HP OMEN 27q» con
+    modelo «OMEN 27q G3» es otro monitor. Solo añade la generación («G3», «V2») y la variante
+    («Pro») y, si el nombre no tiene ningún código, el que también salga en el título. Lo demás
+    son referencias internas («HX9992/12», «6281») que no dicen nada al lector."""
+    words = name.split()
+    brand = _tokens(name)[:1]
+    in_title = _token_set(title)
+    has_code = any(c.isdigit() for c in name)
+
+    def has(tokens: set[str], word: str) -> bool:
+        parts = _tokens(word)
+        return "".join(parts) in tokens or all(part in tokens for part in parts)
+
+    model_words = [w for w in (raw.strip("(),;|") for raw in model.split()) if _tokens(w) and _tokens(w) != brand]
+    if not any(has(in_title, word) for word in model_words):
+        return name
+    position = len(words)
+    for word in model_words:
+        code = "".join(_tokens(word))
+        at = next((i for i, own in enumerate(words) if "".join(_tokens(own)) == code), None)
+        if at is not None:
+            position = at + 1
+            continue
+        if has(_token_set(" ".join(words)), word) or _MEASURE.fullmatch(code):
+            continue
+        tells = any(c.isdigit() for c in code) and (not code.isdigit() or len(code) == 1)
+        only_code = tells and not has_code and has(in_title, word)
+        if code in _VARIANT_WORDS or _GENERATION.fullmatch(code) or only_code:
+            words.insert(position, word)
+            position += 1
+    return " ".join(words)
+
+
+def names_only_known_codes(name: str, model: str, title: str) -> bool:
+    """Los códigos con cifras del nombre están en el título o el modelo de Amazon."""
+    known = _token_set(title) | _token_set(model)
+    return all(token in known for token in _tokens(name) if any(c.isdigit() for c in token))
+
+
 def _other_model(token: str, codes: list[str]) -> bool:
     """Lo que sigue al nombre lo convierte en otro modelo: una variante («Slim»)
     o, si el nombre no tiene código, un número («MX Brio 705»)."""

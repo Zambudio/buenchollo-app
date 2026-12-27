@@ -307,14 +307,58 @@ def _is_affiliate_disclosure(token: _Token) -> bool:
     return "enlaces de afiliado" in key and "comision" in key
 
 
+# Siglas que en un motivo siempre van en mayúsculas. Sin las que también son
+# palabras en español («va» es un panel y un verbo).
+_ACRONYMS = re.compile(
+    r"(?<!\w)(?:qd-oled|w?oled|qled|amoled|lcd|led|ips|uw?qhd|wqhd|qhd|fhd|uhd|hdr\d*|[48]k|rgb|usb(?:-[abc])?|hdmi"
+    r"|ssd|hdd|nas|nvme|pcie|gps|nfc|anc|enc|kvm|poe|ia|pc|tv)(?!\w)",
+    re.I,
+)
+_ACRONYM_SPELLING = {"nvme": "NVMe", "pcie": "PCIe", "poe": "PoE"}
+# Nombres propios con los que puede empezar un motivo.
+_PROPER = {"alexa", "android", "apple", "bluetooth", "google", "matter", "thread", "windows", "zigbee"}
+
+
+def tidy_reason(text: str) -> str:
+    """El motivo, con minúscula inicial y las siglas y nombres propios bien escritos."""
+    text = _ACRONYMS.sub(lambda m: _ACRONYM_SPELLING.get(m[0].lower(), m[0].upper()), text.strip())
+    first = re.match(r"\w*", text)[0]
+    if first.lower() in _PROPER or not (first[1:].islower() or len(first) == 1):
+        return text
+    return text[:1].lower() + text[1:]
+
+
+_TRAILING_PARENTHESIS = re.compile(r"^(.*\S)\s*\(([^()]+)\)$")
+# «la puerta de entrada», «para exigentes», «gama alta»: opinan sobre el producto.
+_OPINION = re.compile(r"^(?:el|la|los|las|lo|un|una|para|ideal|gama)\s", re.I)
+# «la versión infantil», «el modelo grande»: dicen cuál es.
+_IDENTIFIES = re.compile(r"\d|\b(?:version|modelo|edicion|generacion|gen|talla|tamano|serie|pack|kit)\b")
+
+
+def _split_parenthesis(name: str) -> tuple[str, str | None]:
+    """Separa un paréntesis final que opina («LG 27GR95QE-B (el salto a OLED)»). El que
+    identifica el modelo («(Gen 2)», «(2 TB)», «(sin Ray-Ban)») es parte del nombre; ante la
+    duda, también. Y si delante solo queda la marca, no basta para buscar el producto."""
+    match = _TRAILING_PARENTHESIS.match(name)
+    if (
+        match
+        and len(match[1].split()) > 1
+        and _OPINION.match(match[2])
+        and not _IDENTIFIES.search(normalize_key(match[2]))
+    ):
+        return match[1], match[2]
+    return name, None
+
+
 def _split_name(heading: str) -> tuple[str, str | None]:
     text = plain(parse_inline(heading))
+    reason = ""
     for sep in (":", " — ", " – "):
         if sep in text:
-            name, reason = text.split(sep, 1)
-            reason = reason.strip()
-            return name.strip(), (reason[:1].lower() + reason[1:]) if reason else None
-    return text, None
+            text, reason = (part.strip() for part in text.split(sep, 1))
+            break
+    name, opinion = _split_parenthesis(text)
+    return name, tidy_reason(reason or opinion or "") or None
 
 
 def _product(heading: str, tokens: list[_Token]) -> ProductSection:

@@ -25,6 +25,7 @@ from app.modules.blog_autopublish.domain.article import (
     parse_article,
     parse_inline,
     plain,
+    tidy_reason,
 )
 from app.modules.blog_autopublish.domain.editor_doc import ProductAssets, build_document
 from app.modules.blog_autopublish.domain.grounding import (
@@ -36,9 +37,11 @@ from app.modules.blog_autopublish.domain.grounding import (
 from app.modules.blog_autopublish.domain.matching import (
     article_topic,
     best_candidates,
+    complete_model,
     exact_name_match,
     is_bundle_or_accessory,
     match_category,
+    names_only_known_codes,
 )
 from app.modules.blog_autopublish.domain.product_type import ProductType, infer_type
 from app.modules.blog_autopublish.domain.pruning import (
@@ -424,18 +427,28 @@ class ArticleBuilder:
             return None
         # Sin revisión humana: la IA juzga cada afirmación contra la ficha y,
         # además, fuera toda frase con cifras que no constan o que habla de la ficha.
-        sources = [chosen.title, *chosen.features]
+        sources = [chosen.title, chosen.model, *chosen.features]
         verdicts = self._assistant.check_claims(chosen, section_claims(data))
         data = ground_section(keep_supported(data, verdicts), sources) if verdicts is not None else None
         if data is None:
             built.notes.append(f"«{chosen.title[:60]}»: su sección no superó la comprobación de datos")
             return None
+        written = data["name"].strip()
+        if not written or not names_only_known_codes(written, f"{chosen.brand} {chosen.model}", chosen.title):
+            built.notes.append(f"«{written}»: el nombre no es el del producto de Amazon ({chosen.asin}), se descarta")
+            return None
+        name = complete_model(short_name(written), chosen.model, chosen.title)
+
+        def texts(key: str) -> list[str]:
+            """Los textos de la sección citan el producto con su nombre completo."""
+            return [t if name in t else t.replace(written, name) for t in data[key] if t.strip()]
+
         new = ProductSection(
-            name=short_name(data["name"].strip()),
-            reason=(data.get("reason") or "").strip() or None,
-            body=[Paragraph(parse_inline(text)) for text in data["paragraphs"] if text.strip()],
-            pros=[parse_inline(text) for text in data["pros"] if text.strip()],
-            cons=[parse_inline(text) for text in data["cons"] if text.strip()],
+            name=name,
+            reason=tidy_reason(data.get("reason") or "") or None,
+            body=[Paragraph(parse_inline(text)) for text in texts("paragraphs")],
+            pros=[parse_inline(text) for text in texts("pros")],
+            cons=[parse_inline(text) for text in texts("cons")],
         )
         article = Article(
             title=article.title,

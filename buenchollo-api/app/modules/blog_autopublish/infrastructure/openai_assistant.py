@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import base64
 
+from app.modules.blog_autopublish.domain.article import tidy_reason
 from app.modules.blog_autopublish.domain.ports import NO_PHOTO, AmazonCandidate, ProductFacts
 from app.modules.blog_autopublish.infrastructure.image_tools import preview_jpeg
 from app.modules.blog_autopublish.infrastructure.openai_chat import OpenAIChat
@@ -89,7 +90,8 @@ class OpenAIEditorialAssistant:
             f"En un artículo comparativo, el producto «{name}» se describe así:\n{analysis[:1500]}\n\n"
             "Escribe el motivo corto por el que se recomienda, para un subtítulo con el formato "
             "«{nombre}: {motivo}» (p. ej. «la opción más equilibrada», «la mejor para empezar "
-            "gastando menos»). En español, minúscula inicial, entre 3 y 8 palabras, sin el nombre "
+            "gastando menos»). En español, minúscula inicial (las siglas, en mayúsculas: "
+            "QHD, OLED), entre 3 y 8 palabras, sin el nombre "
             f"del producto, sin precios ni comillas.{avoid} Responde solo JSON: {{\"reason\": \"...\"}}."
         )
         reason = (answer or {}).get("reason")
@@ -98,7 +100,7 @@ class OpenAIEditorialAssistant:
         reason = reason.strip().strip("«»\"'.").strip()
         if not reason or len(reason) > 70 or name.lower() in reason.lower():
             return None
-        return reason[:1].lower() + reason[1:]
+        return tidy_reason(reason)
 
     def choose_category(self, wanted: str, title: str, options: list[str]) -> int | None:
         listing = "\n".join(f"{i}. {name}" for i, name in enumerate(options, start=1))
@@ -136,6 +138,11 @@ class OpenAIEditorialAssistant:
         )
 
 
+    @staticmethod
+    def _identity(product: ProductFacts) -> str:
+        model = f"Modelo: {product.model}\n" if product.model else ""
+        return f"Título: {product.title}\nMarca: {product.brand}\n{model}"
+
     def choose_substitute(self, article_title: str, section: str, candidates: list[ProductFacts]) -> int | None:
         answer = self._ask(
             f"Artículo comparativo «{article_title}». Hay que sustituir este producto, que no se "
@@ -162,7 +169,7 @@ class OpenAIEditorialAssistant:
         answer = self._ask(
             f"Artículo comparativo «{article_title}». Esta sección trata de un producto que no se "
             f"vende en Amazon.es y se sustituye por otro:\n\n{section[:2500]}\n\n"
-            f"Producto sustituto (ficha de Amazon.es):\nTítulo: {product.title}\nMarca: {product.brand}\n"
+            f"Producto sustituto (ficha de Amazon.es):\n{self._identity(product)}"
             f"Características:\n{facts}\n\n"
             "Escribe la sección del sustituto como la escribiría el mismo autor: mismo tono cercano "
             "y con algo de humor, misma estructura y longitud parecida. Es decir: 2 párrafos de "
@@ -174,7 +181,10 @@ class OpenAIEditorialAssistant:
             "punto debe poder señalarse en una línea de la ficha.Puedes usar **negrita** para 1-2 datos clave como "
             "el original. Sin precios. El nombre es marca + modelo comercial, corto y con la marca "
             "bien escrita (p. ej. «Fellowes Powershred 8Cd»; nunca una referencia de catálogo como "
-            "«2104571EU»), y el motivo, de 3 a 8 palabras en minúscula, resume su papel en la "
+            "«2104571EU»). Tiene que distinguirlo de otros modelos de la marca: si el modelo de la "
+            "ficha añade una generación o una variante que el título no dice («G3», «V2», «Pro»), "
+            "ponla en el nombre y siempre que lo cites. El motivo, de 3 a 8 palabras con minúscula "
+            "inicial y las siglas en mayúsculas (QHD, OLED), resume su papel en la "
             "comparativa sin decir que es un sustituto. Los puntos «a tener en cuenta» hablan del "
             "producto, nunca de la ficha («la ficha no indica…» o «no se especifica…» no valen): si la ficha no da "
             "limitaciones, usa las que se deducen de sus datos (tamaño, formato, capacidad). "
@@ -201,7 +211,7 @@ class OpenAIEditorialAssistant:
         facts = "\n".join(f"- {f}" for f in product.features) or "- (sin viñetas)"
         listing = "\n".join(f"{i}. {text}" for i, text in enumerate(claims, start=1))
         prompt = (
-            f"Ficha de Amazon.es:\nTítulo: {product.title}\nMarca: {product.brand}\n"
+            f"Ficha de Amazon.es:\n{self._identity(product)}"
             f"Características:\n{facts}\n\nFrases escritas sobre este producto:\n{listing}\n\n"
             "Para cada frase, di si TODO lo que afirma sobre el producto (datos, cifras, funciones, "
             "comparaciones, valoraciones de calidad como «avanzada» o «estable», historia de la marca) "

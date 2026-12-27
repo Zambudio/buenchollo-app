@@ -44,6 +44,12 @@ otra a tiempo para ese día.
   añade.
 - **Destacado**: nunca se marca, aunque la ficha diga «Artículo destacado: Sí». El carrusel de la portada del blog se elige a mano
   en el panel ([`BLOG-CARRUSEL.md`](BLOG-CARRUSEL.md)).
+- **Nombre y motivo de cada producto**: salen del título `### Nombre: motivo`. Un paréntesis final que opina
+  («LG 27GR95QE-B (el salto a OLED)», «(gama alta)») es el motivo y no se usa al buscar en Amazon. El que identifica el modelo
+  («(Gen 2)», «(2 TB)», «(49")», «(sin Ray-Ban)») se queda en el nombre, y también si delante solo queda la marca. Para que cuente como
+  opinión tiene que empezar por un artículo, «para», «ideal» o «gama» y no llevar cifras ni palabras como «versión» o «modelo»; ante la
+  duda, se queda. El motivo empieza en minúscula, pero las siglas conocidas (QHD, OLED, IPS, USB-C…) salen siempre en mayúsculas en el título
+  y en la tabla (`tidy_reason`, en `domain/article.py`; ahí se añade la que falte).
 - **Productos**: búsqueda en Amazon (Creators API). Solo se acepta un anuncio cuyo título nombra la marca y el código
   de modelo, sin packs ni recambios, preferiblemente con stock. Si hay duda, decide la IA. Foto: la de Amazon, sin
   fondo (abajo, «Foto sin fondo»), centrada en un lienzo WebP transparente de 600 × 600, igual para todas. Bajo la foto, la ficha «Producto manual» con el enlace
@@ -58,7 +64,11 @@ otra a tiempo para ese día.
   papel» no vale). En los artículos sobre fundas, soportes o cargadores esas palabras son el propio tema y no se descartan.
 - **Producto que no está en Amazon.es**: se busca un **sustituto** del mismo tipo y papel en la comparativa. La IA
   reescribe su sección (H4, análisis, ventajas y «a tener en cuenta») solo con datos de su ficha, y ajusta sus
-  menciones en el resto del texto. Solo se le ofrecen a la IA candidatos del
+  menciones en el resto del texto. La IA recibe también el modelo que da Amazon, y el nombre tiene que distinguir el producto enlazado de
+  otros de la marca: «HP OMEN 27q» (165 Hz) no es el «OMEN 27q G3» (240 Hz). Si al nombre le falta la generación («G3», «V2») o la
+  variante («Pro») de ese modelo, se añade en todo el artículo (`complete_model`); las referencias internas («90LM0C80-B01171») se ignoran.
+  Si trae un código que no está en el título ni en el modelo, el sustituto se descarta. Cuando Amazon no da el modelo o solo da una
+  referencia interna, manda el título. Solo se le ofrecen a la IA candidatos del
   **mismo tipo** según Amazon (`domain/product_type.py`): al buscar el tema del artículo se ve qué categoría domina
   en los resultados y qué palabras comparten sus títulos, y el candidato tiene que cumplir ambas. La categoría es **una sola**:
   la tienen al menos el 60 % de los resultados y ninguna otra reúne, entre los demás, más de la mitad que ella. Así un medidor de CO₂ no sustituye a una
@@ -274,6 +284,10 @@ que tenían manchas).
 
 ## Problemas conocidos
 
+- **Marco de un monitor a escalones** (ASUS XG27AQDMES, 2026-12-27; foto corregida a mano). isnet solo vio el logotipo y el pie, y u2net,
+  la pantalla sin todo el marco negro. El recorte rehecho recupera lo que no es del color del fondo, pero descarta los trozos de menos de
+  5 px de ancho por si son ruido, y ahí el marco ronda esa medida: queda donde llega y falta donde no. Se pierde cerca del 2 % del producto y
+  nada lo detecta, porque el control del borde solo mira contornos poco contrastados.
 - Recortes que mejoran o se mantienen, pero siguen con defectos: **Ecowitt WS2910** (casi no se ve una cazoleta del anemómetro y falta un
   icono de nube en la pantalla; como hoy), **RingConn Gen 2** (el hueco del anillo sale gris, como hoy, y ahora con motas blancas: el recorte
   normal no vacía los huecos), **RENPHO con pantalla grande** (falta un tramo fino del borde superior) y **Sainlogic SA9** (dientes y restos

@@ -169,6 +169,7 @@ class AmazonCatalog:
                 features=tuple(preview.features or ()),
                 image_url=preview.image_url or None,
                 in_stock=bool(preview.in_stock and preview.current_price),
+                model=preview.model or "",
             )
             for asin in asins
             if (preview := previews.get(asin)) is not None
