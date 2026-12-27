@@ -248,6 +248,12 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
 - **TD-122 — El recorte rehecho puede dejar a escalones un marco fino.** Pasó con el ASUS XG27AQDMES el 2026-12-27 (causa en
   [`BLOG-AUTOPUBLICADOR.md`](../guides/BLOG-AUTOPUBLICADOR.md), «Problemas conocidos»). Posible arreglo: cuando lo que falta contrasta mucho con
   un fondo liso, tomar el contorno por color, que en esa foto sale entero. Medirlo antes con las fotos ya validadas.
+- **TD-123 — Nombres del publicador del blog que aún pueden salir cortos o mal** (PR #254). Ninguno está en la cola medida el 2026-12-27:
+  - «Sony Xperia 1 V» y «5 V»: la V se lee como voltios y el nombre se queda en «Sony Xperia». Por la forma no se distinguen de un cargador de 5 V.
+  - «Smart Band 9 Pack»: «9 Pack» se lee como un lote de 9 y no se añade el 9.
+  - «70mai»: la marca tiene solo tres letras seguidas, así que sus cifras cuentan como código y no se completa el modelo.
+  - Si Amazon solo da una referencia interna, `short_name` corta el nombre largo en la cuarta palabra, aunque lo siguiente sea del modelo.
+  - «de segunda generación», en letra, detrás del nombre: no se reconoce y la generación se repite.
 
 ## 🟠 Media — revisión general (2026-12-24)
 
