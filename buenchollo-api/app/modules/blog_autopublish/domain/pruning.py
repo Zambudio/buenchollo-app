@@ -108,12 +108,15 @@ MAX_NAME_WORDS = 5
 _PARTICLES = {"a", "al", "con", "de", "del", "el", "en", "la", "las", "los", "para", "por", "sin", "y", "-", "–", "|"}
 
 
-def short_name(name: str) -> str:
-    """Marca + modelo: la IA a veces devuelve el título entero de Amazon."""
+def short_name(name: str, model: str = "") -> str:
+    """Marca + modelo: la IA a veces devuelve el título entero de Amazon. No se corta nada que
+    esté en el modelo que da Amazon («Logitech G PRO X SUPERLIGHT 2»)."""
     words = name.split()
     if len(words) <= MAX_NAME_WORDS:
         return name
-    words = words[:4]
+    known = set(_words(model)) - _PARTICLES
+    last = max((i for i, word in enumerate(words) if known & set(_words(word))), default=0)
+    words = words[:max(4, last + 1)]
     # «SwitchBot Monitor Calidad del» no es un nombre: fuera la partícula final.
     while len(words) > 1 and words[-1].lower() in _PARTICLES:
         words.pop()

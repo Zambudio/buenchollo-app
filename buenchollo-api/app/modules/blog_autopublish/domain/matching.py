@@ -98,49 +98,164 @@ def best_candidates(name: str, titles: list[str]) -> list[int]:
 _VARIANT_WORDS = {"s", "sl", "slim", "mini", "pro", "plus", "max", "xl", "lite", "ultra", "se", "air", "active"}
 
 
-# «G3», «V2», «Gen4», «MK2»: la generación. Más largo suele ser una referencia interna.
-_GENERATION = re.compile(r"[a-z]{1,2}\d|[a-z]\d{2}|gen\d")
+# «G3», «X24», «MK2»: la generación. Más largo suele ser una referencia interna.
+_GENERATION = re.compile(r"[a-z]{1,2}\d|[a-z]\d{2}|gen\d{1,2}")
+_GENERATION_WORDS = {"gen", "generacion", "generation"}
+_ORDINAL = re.compile(r"(\d{1,2})(?:a|o|st|nd|rd|th)?")
+# «V1», «V3.2»: suele ser la revisión del aparato. Solo cuenta si el título también la dice.
+_REVISION = re.compile(r"v\d+")
+_REGION = re.compile(r"\((?:eu|uk|us|es|de|fr|it|int|global)\)", re.I)
 _MEASURE = re.compile(r"\d+(?:gb|tb|mah|wh?|v|hz|mm|cm|m|ml|l|kg|g|pack|uds?)")
+_MAX_RUN = 5
+_OTHER_VERSION = r"[\s(\-]+(?:[a-z]{1,2}\d|gen|pro|plus|max|ultra|lite|mini|slim)\b"
+
+_Unit = tuple[str, list[str]]  # texto tal cual y sus palabras normalizadas
+
+
+def _units(text: str) -> list[_Unit]:
+    """Las palabras del texto, con «Gen 2», «2.ª generación» o «MK 2» como una sola."""
+    words = [(word, _tokens(word)) for word in text.split()]
+    words = [(word, tokens) for word, tokens in words if tokens]
+    units: list[_Unit] = []
+    index = 0
+    while index < len(words):
+        word, tokens = words[index]
+        code = "".join(tokens)
+        following = "".join(words[index + 1][1]) if index + 1 < len(words) else ""
+        glued = re.fullmatch(r"gen(\d{1,2})", code)
+        ordinal = _ORDINAL.fullmatch(code)
+        pair = None
+        if code in _GENERATION_WORDS and re.fullmatch(r"\d{1,2}", following):
+            pair = f"gen{following}"
+        elif ordinal and following in _GENERATION_WORDS:
+            pair = f"gen{ordinal[1]}"
+        elif code == "mk" and re.fullmatch(r"\d", following):
+            pair = f"mk{following}"
+        if pair:
+            units.append((f"{word} {words[index + 1][0]}", [pair]))
+            index += 2
+            continue
+        units.append((word, [code] if glued else tokens))
+        index += 1
+    return units
+
+
+def _runs(units: list[_Unit]) -> dict[str, int]:
+    """Cada secuencia de palabras seguidas, pegada, y en qué unidad acaba: así da igual
+    «WH-1000XM5», «WH 1000XM5» o «WH1000XM5»."""
+    flat = [(token, owner) for owner, (_, tokens) in enumerate(units) for token in tokens]
+    runs: dict[str, int] = {}
+    for start in range(len(flat)):
+        joined = ""
+        for token, owner in flat[start:start + _MAX_RUN]:
+            joined += token
+            runs.setdefault(joined, owner)
+    for token, owner in flat:  # «Beam 2» y «Beam Gen 2» dicen la misma generación
+        if token.isdigit():
+            runs.setdefault(f"gen{token}", owner)
+        elif re.fullmatch(r"gen\d+", token):
+            runs.setdefault(token[3:], owner)
+    return runs
+
+
+def _found(units: list[_Unit], other: list[_Unit]) -> list[int | None]:
+    """Para cada unidad, tras cuál de `other` está dicha (`None`: no está)."""
+    runs = _runs(other)
+    flat = [(token, owner) for owner, (_, tokens) in enumerate(units) for token in tokens]
+    where: list[int | None] = [None] * len(flat)
+    for start in range(len(flat)):
+        for stop in range(start + 1, min(len(flat), start + _MAX_RUN) + 1):
+            end = runs.get("".join(token for token, _ in flat[start:stop]))
+            if end is not None:
+                for index in range(start, stop):
+                    where[index] = end if where[index] is None else where[index]
+    result: list[int | None] = []
+    for owner in range(len(units)):
+        ends = [end for end, (_, own) in zip(where, flat) if own == owner]
+        result.append(None if None in ends else max(ends))
+    return result
 
 
 def complete_model(name: str, model: str, title: str) -> str:
     """El nombre con lo que distingue al modelo de Amazon y le falta: «HP OMEN 27q» con
-    modelo «OMEN 27q G3» es otro monitor. Solo añade la generación («G3», «V2») y la variante
-    («Pro») y, si el nombre no tiene ningún código, el que también salga en el título. Lo demás
-    son referencias internas («HX9992/12», «6281») que no dicen nada al lector."""
-    words = name.split()
+    modelo «OMEN 27q G3» es otro monitor. Solo añade la generación («G3», «Gen 2») y la
+    variante («Pro») y, si el nombre no tiene ningún código, el que también salga en el título.
+    Una cifra suelta va siempre con su palabra («SUPERLIGHT 2»). Lo demás son revisiones,
+    regiones y referencias internas («V1», «(EU)», «HX9992/12») que no dicen nada al lector."""
+    own = _units(name)
     brand = _tokens(name)[:1]
-    in_title = _token_set(title)
-    has_code = any(c.isdigit() for c in name)
-
-    def has(tokens: set[str], word: str) -> bool:
-        parts = _tokens(word)
-        return "".join(parts) in tokens or all(part in tokens for part in parts)
-
-    model_words = [w for w in (raw.strip("(),;|") for raw in model.split()) if _tokens(w) and _tokens(w) != brand]
-    if not any(has(in_title, word) for word in model_words):
+    parts = [unit for unit in _units(_REGION.sub(" ", model)) if unit[1] != brand]
+    in_title = _found(parts, _units(title))
+    if not any(end is not None and len("".join(tokens)) > 1 for end, (_, tokens) in zip(in_title, parts)):
         return name
-    position = len(words)
-    for word in model_words:
-        code = "".join(_tokens(word))
-        at = next((i for i, own in enumerate(words) if "".join(_tokens(own)) == code), None)
-        if at is not None:
-            position = at + 1
+    title_runs = _runs(_units(title))
+    has_code = any(c.isdigit() for c in name)
+    in_name = _found(parts, own)
+    position = len(own)
+    added: list[tuple[int, str]] = []
+    previous = None  # texto de la palabra anterior del modelo si falta en el nombre
+    for index, (text, tokens) in enumerate(parts):
+        text, code = text.strip("(),;|"), "".join(tokens)
+        missing, previous = previous, None
+        if in_name[index] is not None:
+            position = in_name[index] + 1
             continue
-        if has(_token_set(" ".join(words)), word) or _MEASURE.fullmatch(code):
+        said = in_title[index] is not None
+        if code.isdigit():
+            pair = "".join(parts[index - 1][1]) + code if index else ""
+            if has_code or len(code) > 2 or pair not in title_runs:
+                continue
+            text = f"{missing} {text}" if missing else text
+        elif _MEASURE.fullmatch(code) or (_REVISION.fullmatch(code) and not said):
             continue
-        tells = any(c.isdigit() for c in code) and (not code.isdigit() or len(code) == 1)
-        only_code = tells and not has_code and has(in_title, word)
-        if code in _VARIANT_WORDS or _GENERATION.fullmatch(code) or only_code:
-            words.insert(position, word)
-            position += 1
-    return " ".join(words)
+        elif not (
+            code in _VARIANT_WORDS
+            or _GENERATION.fullmatch(code)
+            or (any(c.isdigit() for c in code) and not has_code and said)
+        ):
+            previous = text
+            continue
+        added.append((position, text))
+    words = [text for text, _ in own]
+    for place, text in reversed(added):
+        words.insert(place, text)
+    return " ".join(words) if added else name
 
 
 def names_only_known_codes(name: str, model: str, title: str) -> bool:
     """Los códigos con cifras del nombre están en el título o el modelo de Amazon."""
-    known = _token_set(title) | _token_set(model)
-    return all(token in known for token in _tokens(name) if any(c.isdigit() for c in token))
+    units = _units(name)
+    places = zip(units, _found(units, _units(title)), _found(units, _units(model)))
+    return all(
+        in_title is not None or in_model is not None
+        for (_, tokens), in_title, in_model in places
+        if any(c.isdigit() for token in tokens for c in token)
+    )
+
+
+def use_full_name(text: str, written: str, name: str, others: list[str]) -> str:
+    """El texto con `name` donde la IA escribió el nombre corto. La mención sin marca («el
+    OMEN 27q») solo se completa si lleva un código y ningún otro producto lo comparte."""
+    if not written or written == name:
+        return text
+    text = _replace_name(text, written, name, others)
+    short, long = (value.split(maxsplit=1)[1:] for value in (written, name))
+    if not short or not long or written.split()[0] != name.split()[0]:
+        return text
+    has_code = len(short[0].split()) > 1 and any(c.isdigit() for c in short[0])
+    if not has_code or not set(written.split()) <= set(name.split()):
+        return text
+    if any("".join(_tokens(short[0])) in "".join(_tokens(other)) for other in others):
+        return text
+    return _replace_name(text, short[0], long[0], [])
+
+
+def _replace_name(text: str, short: str, name: str, others: list[str]) -> str:
+    """Cambia `short` por `name`, con límites de palabra y sin tocar lo que ya está completo, el
+    nombre de otro producto ni otra generación o variante («HP OMEN 27q G2», «Crucial X9 Plus»)."""
+    keep = "|".join(r"[\s(\-]*".join(re.escape(word) for word in full.split()) for full in [*others, name])
+    pattern = re.compile(rf"(?<!\w)(?:({keep})|{re.escape(short)}(?!{_OTHER_VERSION}))(?!\w|-\w)", re.I)
+    return pattern.sub(lambda match: match[0] if match[1] else name, text)
 
 
 def _other_model(token: str, codes: list[str]) -> bool:

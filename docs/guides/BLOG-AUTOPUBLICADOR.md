@@ -46,7 +46,8 @@ otra a tiempo para ese día.
   en el panel ([`BLOG-CARRUSEL.md`](BLOG-CARRUSEL.md)).
 - **Nombre y motivo de cada producto**: salen del título `### Nombre: motivo`. Un paréntesis final que opina
   («LG 27GR95QE-B (el salto a OLED)», «(gama alta)») es el motivo y no se usa al buscar en Amazon. El que identifica el modelo
-  («(Gen 2)», «(2 TB)», «(49")», «(sin Ray-Ban)») se queda en el nombre, y también si delante solo queda la marca. Para que cuente como
+  («(Gen 2)», «(2 TB)», «(49")», «(sin Ray-Ban)») se queda en el nombre, y también si delante solo queda la marca
+  o si sin él dos productos del artículo se llamarían igual («Xbox Series (la digital)» y «Xbox Series (la de disco)»). Para que cuente como
   opinión tiene que empezar por un artículo, «para», «ideal» o «gama» y no llevar cifras ni palabras como «versión» o «modelo»; ante la
   duda, se queda. El motivo empieza en minúscula, pero las siglas conocidas (QHD, OLED, IPS, USB-C…) salen siempre en mayúsculas en el título
   y en la tabla (`tidy_reason`, en `domain/article.py`; ahí se añade la que falte).
@@ -65,9 +66,13 @@ otra a tiempo para ese día.
 - **Producto que no está en Amazon.es**: se busca un **sustituto** del mismo tipo y papel en la comparativa. La IA
   reescribe su sección (H4, análisis, ventajas y «a tener en cuenta») solo con datos de su ficha, y ajusta sus
   menciones en el resto del texto. La IA recibe también el modelo que da Amazon, y el nombre tiene que distinguir el producto enlazado de
-  otros de la marca: «HP OMEN 27q» (165 Hz) no es el «OMEN 27q G3» (240 Hz). Si al nombre le falta la generación («G3», «V2») o la
-  variante («Pro») de ese modelo, se añade en todo el artículo (`complete_model`); las referencias internas («90LM0C80-B01171») se ignoran.
-  Si trae un código que no está en el título ni en el modelo, el sustituto se descarta. Cuando Amazon no da el modelo o solo da una
+  otros de la marca: «HP OMEN 27q» (165 Hz) no es el «OMEN 27q G3» (240 Hz). Si al nombre le falta la generación («G3», «Gen 2») o la
+  variante («Pro») de ese modelo, se añade en todas las menciones del artículo (`complete_model`, `use_full_name`). Una cifra suelta va siempre
+  con su palabra («SUPERLIGHT 2», nunca «PRO X 2»), y el nombre no se acorta si se pierde parte del modelo. No se añaden las referencias
+  internas («90LM0C80-B01171»), la región («(EU)») ni la revisión del aparato («V1»; «v2» solo si también sale en el título). La mención sin
+  marca («el OMEN 27q») se completa solo si lleva un código que ningún otro producto del artículo comparte.
+  Si trae un código que no está en el título ni en el modelo, el sustituto se descarta; el guion y el espacio dan igual («WH-1000XM5» y
+  «WH1000XM5», «Gen 2» y «Gen2»). Cuando Amazon no da el modelo o solo da una
   referencia interna, manda el título. Solo se le ofrecen a la IA candidatos del
   **mismo tipo** según Amazon (`domain/product_type.py`): al buscar el tema del artículo se ve qué categoría domina
   en los resultados y qué palabras comparten sus títulos, y el candidato tiene que cumplir ambas. La categoría es **una sola**:

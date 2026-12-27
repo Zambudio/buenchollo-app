@@ -396,6 +396,37 @@ def test_el_sustituto_se_nombra_con_el_modelo_de_amazon_en_todo_el_articulo():
     assert not [t for t in texts if "27q" in t and "27q G3" not in t]
 
 
+def test_todas_las_menciones_cortas_llevan_el_modelo_aunque_una_ya_este_completa():
+    assistant = OmenAssistant()
+    write = assistant.write_section
+    paragraph = "El HP OMEN 27q G3 es bueno. El HP OMEN 27q brilla y el OMEN 27q es nítido."
+    assistant.write_section = lambda *args: {**write(*args), "paragraphs": [paragraph]}
+    assistant.rewrite_fragments = lambda fragments, instruction: [
+        f.replace("Hama Premium M10", "HP OMEN 27q") for f in fragments]
+    built = ArticleBuilder(FakeSource(), OmenCatalog(), FakeRemover(), FakeStore(), assistant).build(FOLDER, CATEGORIES)
+
+    texts = " ".join(_texts(built.fields["content"]))
+    assert "El HP OMEN 27q G3 brilla y el OMEN 27q G3 es nítido." in texts
+    assert "La HP OMEN 27q G3 es para empezar" in texts, "también en el resto del artículo"
+    assert texts.count("27q") == texts.count("27q G3")
+
+
+def test_el_nombre_largo_del_sustituto_no_pierde_su_modelo():
+    class Catalog(OmenCatalog):
+        def facts(self, asins):
+            title = "Logitech G PRO X SUPERLIGHT 2 Ratón Gaming"
+            return [ProductFacts(a, title, "Logitech G", ("Ratón ligero",), "https://m.media-amazon.com/o.jpg", True,
+                                 "PRO X SUPERLIGHT 2") for a in asins]
+
+    assistant = OmenAssistant()
+    write = assistant.write_section
+    assistant.write_section = lambda *args: {**write(*args), "name": "Logitech G PRO X SUPERLIGHT 2",
+                                             "paragraphs": ["Ratón ligero."], "pros": ["Ligero."]}
+    built = ArticleBuilder(FakeSource(), Catalog(), FakeRemover(), FakeStore(), assistant).build(FOLDER, CATEGORIES)
+
+    assert "Logitech G PRO X SUPERLIGHT 2" in [p.name for p in built.products]
+
+
 def test_un_sustituto_con_el_codigo_de_otro_modelo_se_descarta():
     assistant = OmenAssistant()
     assistant.code = " G2"

@@ -12,6 +12,7 @@ import io
 import re
 import logging
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from PIL import Image
@@ -42,6 +43,7 @@ from app.modules.blog_autopublish.domain.matching import (
     is_bundle_or_accessory,
     match_category,
     names_only_known_codes,
+    use_full_name,
 )
 from app.modules.blog_autopublish.domain.product_type import ProductType, infer_type
 from app.modules.blog_autopublish.domain.pruning import (
@@ -365,7 +367,8 @@ class ArticleBuilder:
             return None
 
     def _rewrite(self, article: Article, fragments: list[tuple[Slot, str]], instruction: str,
-                 built: BuiltArticle, sources: list[str] | None = None) -> Article:
+                 built: BuiltArticle, sources: list[str] | None = None,
+                 polish: Callable[[str], str] = str) -> Article:
         if not fragments:
             return article
         texts = self._assistant.rewrite_fragments([text for _, text in fragments], instruction)
@@ -375,7 +378,7 @@ class ArticleBuilder:
         if sources is not None:
             # Cifras solo del fragmento original o de la ficha del sustituto.
             texts = [grounded_text(new, [old, *sources]) for (_, old), new in zip(fragments, texts)]
-        return apply_rewrites(article, [(slot, text) for (slot, _), text in zip(fragments, texts)])
+        return apply_rewrites(article, [(slot, polish(text)) for (slot, _), text in zip(fragments, texts)])
 
     def _remove(self, article: Article, removed: list[str], built: BuiltArticle) -> Article:
         old = len(article.products)
@@ -437,11 +440,14 @@ class ArticleBuilder:
         if not written or not names_only_known_codes(written, f"{chosen.brand} {chosen.model}", chosen.title):
             built.notes.append(f"«{written}»: el nombre no es el del producto de Amazon ({chosen.asin}), se descarta")
             return None
-        name = complete_model(short_name(written), chosen.model, chosen.title)
+        name = complete_model(short_name(written, chosen.model), chosen.model, chosen.title)
+        others = [p.name for p in article.products if p is not product]
+
+        def full(text: str) -> str:
+            return use_full_name(text, written, name, others)
 
         def texts(key: str) -> list[str]:
-            """Los textos de la sección citan el producto con su nombre completo."""
-            return [t if name in t else t.replace(written, name) for t in data[key] if t.strip()]
+            return [full(text) for text in data[key] if text.strip()]
 
         new = ProductSection(
             name=name,
@@ -466,7 +472,7 @@ class ArticleBuilder:
             f"{', '.join(p.name for p in article.products if p.name != new.name)}."
         )
         article = self._rewrite(article, fragments_to_rewrite(article, [product.name], 0), instruction, built,
-                                sources=sources)
+                                sources=sources, polish=full)
 
         report = ProductReport(name=new.name, asin=chosen.asin, amazon_title=chosen.title)
         report.affiliate_url = self._catalog.affiliate_url(chosen.asin)

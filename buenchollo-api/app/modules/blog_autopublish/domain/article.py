@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field
 
 
@@ -350,19 +351,19 @@ def _split_parenthesis(name: str) -> tuple[str, str | None]:
     return name, None
 
 
-def _split_name(heading: str) -> tuple[str, str | None]:
+def _split_name(heading: str, keep_parenthesis: bool = False) -> tuple[str, str | None]:
     text = plain(parse_inline(heading))
     reason = ""
     for sep in (":", " — ", " – "):
         if sep in text:
             text, reason = (part.strip() for part in text.split(sep, 1))
             break
-    name, opinion = _split_parenthesis(text)
+    name, opinion = (text, None) if keep_parenthesis else _split_parenthesis(text)
     return name, tidy_reason(reason or opinion or "") or None
 
 
-def _product(heading: str, tokens: list[_Token]) -> ProductSection:
-    name, reason = _split_name(heading)
+def _product(heading: str, tokens: list[_Token], keep_parenthesis: bool) -> ProductSection:
+    name, reason = _split_name(heading, keep_parenthesis)
     section = ProductSection(name=name, reason=reason)
     target: str = "body"
     for token in tokens:
@@ -415,10 +416,17 @@ def parse_article(markdown: str) -> Article:
             body = body[:i]
             break
 
+    def is_product(heading: _Token | None, tokens: list[_Token]) -> bool:
+        return heading is not None and heading.level >= 3 and any(_label(t) == "pros" for t in tokens)
+
+    segments = _segments(_tokenize(body))
+    names = Counter(normalize_key(_split_name(h.text)[0]) for h, tokens in segments if is_product(h, tokens))
     blocks: list[Block] = []
-    for heading, tokens in _segments(_tokenize(body)):
-        if heading is not None and heading.level >= 3 and any(_label(t) == "pros" for t in tokens):
-            blocks.append(_product(heading.text, tokens))
+    for heading, tokens in segments:
+        if is_product(heading, tokens):
+            # «Xbox Series (la digital)» y «Xbox Series (la de disco)»: sin el paréntesis serían el mismo.
+            repeated = names[normalize_key(_split_name(heading.text)[0])] > 1
+            blocks.append(_product(heading.text, tokens, repeated))
             continue
         if heading is not None:
             text = plain(parse_inline(heading.text))

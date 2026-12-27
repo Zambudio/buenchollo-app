@@ -9,14 +9,16 @@ import pytest
 
 from app.modules.blog_autopublish.domain.article import parse_article, tidy_reason
 from app.modules.blog_autopublish.domain.editor_doc import ProductAssets, build_document
-from app.modules.blog_autopublish.domain.matching import complete_model, names_only_known_codes
+from app.modules.blog_autopublish.domain.matching import complete_model, names_only_known_codes, use_full_name
 from app.modules.blog_autopublish.domain.ports import ProductFacts
+from app.modules.blog_autopublish.domain.pruning import short_name
 from app.modules.blog_autopublish.infrastructure.amazon_catalog import AmazonCatalog
 from app.modules.blog_autopublish.infrastructure.openai_assistant import OpenAIEditorialAssistant
 from app.modules.products.domain.entities import ProductPreview
 from app.modules.products.infrastructure.amazon_client import RESOURCES, AmazonProductClient
 
 HP_TITLE = "HyperX OMEN Monitor gaming 27q, 27'', QHD, 240 Hz, 1 ms GtG, Nvidia G-sync | IPS, 99% sRGB"
+SUPERLIGHT_TITLE = "Logitech G PRO X SUPERLIGHT 2 Ratón Gaming Inalámbrico"
 ASUS_TITLE = 'ASUS ROG Strix XG27AQDMES - Monitor Gaming QD-OLED 240Hz de 27" | 1440p, 240 Hz'
 
 
@@ -80,6 +82,20 @@ def test_parentesis_dentro_del_motivo():
     assert product.reason == "el más bonito (el que menos se nota en la mochila)"
 
 
+@pytest.mark.parametrize(
+    "names",
+    [
+        ("Xbox Series (la digital)", "Xbox Series (la de disco)"),
+        ("Echo Show (el negro)", "Echo Show (el blanco)"),
+        ("Echo Show", "Echo Show (el negro)"),
+    ],
+)
+def test_el_parentesis_se_queda_si_dos_productos_acabarian_con_el_mismo_nombre(names):
+    sections = "".join(f"### {name}\n\nTexto.\n\n**Ventajas:**\n\n- Una.\n\n" for name in names)
+    products = parse_article(f"# Mejores cosas\n\n{sections}").products
+    assert [(p.name, p.reason) for p in products] == [(name, None) for name in names]
+
+
 # ── siglas ───────────────────────────────────────────────────────────────────
 
 
@@ -131,6 +147,20 @@ def test_el_motivo_de_la_ia_respeta_las_siglas(monkeypatch):
         # Referencia de catálogo: no dice nada al lector y no está en el título.
         ("ASUS ROG Strix XG27AQDMES", "90LM0C80-B01171", ASUS_TITLE, "ASUS ROG Strix XG27AQDMES"),
         # El nombre cortado había perdido el código, que sí está en el título.
+        ("Logitech G PRO X", "PRO X SUPERLIGHT 2", SUPERLIGHT_TITLE, "Logitech G PRO X SUPERLIGHT 2"),
+        ("Sonos Beam", "Beam Gen 2", "Sonos Beam (Gen 2) Barra de sonido", "Sonos Beam Gen 2"),
+        ("Sonos Beam", "Beam Gen 2", "Sonos Beam Barra de sonido", "Sonos Beam Gen 2"),
+        ("Sonos Beam 2", "Beam Gen 2", "Sonos Beam (Gen 2)", "Sonos Beam 2"),
+        ("Echo Dot", "Echo Dot (5.ª generación)", "Echo Dot (5.ª generación) Altavoz", "Echo Dot 5.ª generación"),
+        # Ya está, aunque vaya pegado o con guion.
+        ("HP OMEN 27qG3", "OMEN 27q G3", HP_TITLE, "HP OMEN 27qG3"),
+        ("HP OMEN 27q-G3", "OMEN 27q G3", HP_TITLE, "HP OMEN 27q-G3"),
+        ("Crucial X9Pro", "X9 Pro", "Crucial X9 Pro 1TB SSD", "Crucial X9Pro"),
+        ("Sony WH1000XM5", "WH-1000XM5", "Sony WH-1000XM5 Auriculares", "Sony WH1000XM5"),
+        # Revisión del aparato y región; «v2» en el título sí es el nombre comercial.
+        ("TP-Link Tapo C200", "Tapo C200(EU) V1", "TP-Link Tapo C200 Cámara", "TP-Link Tapo C200"),
+        ("TP-Link Tapo", "Tapo C200(EU) V1", "TP-Link Tapo C200 Cámara", "TP-Link Tapo C200"),
+        ("Jackery Explorer 1000", "Explorer 1000 v2", "Jackery Explorer 1000 v2 Estación", "Jackery Explorer 1000 v2"),
         ("ASUS ROG Strix OLED", "ROG Strix XG27AQDMES", ASUS_TITLE, "ASUS ROG Strix XG27AQDMES OLED"),
         ("Crucial X9", "X9 Pro", "Crucial X9 Pro 1TB SSD portátil", "Crucial X9 Pro"),
         # Lo que añade el modelo no distingue nada: el color no es otro producto.
@@ -162,6 +192,70 @@ def test_un_nombre_con_un_codigo_que_no_es_del_producto_no_vale():
     assert names_only_known_codes("HP OMEN 27q G3", "OMEN 27q G3", HP_TITLE)
     assert not names_only_known_codes("HP OMEN 27q G2", "OMEN 27q G3", HP_TITLE)
     assert names_only_known_codes("Leitz IQ P4", "", "Leitz IQ P-4 Destructora")
+
+
+@pytest.mark.parametrize(
+    ("name", "title"),
+    [
+        ("Sony WH-1000XM5", "Sony WH1000XM5 Auriculares"),
+        ("Sony WH1000XM5", "Sony WH-1000XM5 Auriculares"),
+        ("Sonos Beam Gen 2", "Sonos Beam Gen2 Barra"),
+        ("Sonos Beam Gen2", "Sonos Beam (Gen 2) Barra"),
+        ("Echo Dot Gen 5", "Echo Dot (5.ª generación)"),
+        ("SanDisk Extreme 1 TB", "SanDisk Extreme 1TB SSD"),
+        ("HP OMEN 27qG3", "HP OMEN 27q G3"),
+    ],
+)
+def test_un_codigo_escrito_con_otro_guion_o_espacio_es_el_mismo(name, title):
+    assert names_only_known_codes(name, "", title)
+
+
+@pytest.mark.parametrize(
+    ("name", "title"),
+    [
+        ("Sony WH-1000XM5", "Sony WH-1000XM4 Auriculares"),
+        ("Tapo C200", "TP-Link Tapo C2000 Cámara"),
+        ("Tapo C200", "TP-Link Tapo C200X Cámara"),
+        ("Sonos Beam Gen 2", "Sonos Beam Gen 1"),
+    ],
+)
+def test_un_codigo_parecido_no_es_el_mismo(name, title):
+    assert not names_only_known_codes(name, "", title)
+
+
+def test_el_nombre_largo_no_pierde_lo_que_esta_en_el_modelo():
+    assert short_name("Logitech G PRO X SUPERLIGHT 2", "PRO X SUPERLIGHT 2") == "Logitech G PRO X SUPERLIGHT 2"
+    assert short_name(SUPERLIGHT_TITLE, "PRO X SUPERLIGHT 2") == "Logitech G PRO X SUPERLIGHT 2"
+    assert short_name("RENPHO Balanza Peso Corporal con Pantalla Grande", "ES-CS20M") == "RENPHO Balanza Peso Corporal"
+    assert short_name("RENPHO Balanza Peso Corporal con Pantalla de Datos", "Balanza de Peso") == "RENPHO Balanza Peso Corporal"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("El HP OMEN 27q G3 es bueno. El HP OMEN 27q brilla.", "El HP OMEN 27q G3 es bueno. El HP OMEN 27q G3 brilla."),
+        ("Los HP OMEN 27qs y el HP OMEN 27q-X.", "Los HP OMEN 27qs y el HP OMEN 27q-X."),
+        ("El OMEN 27q es QHD; el OMEN 27q G3, también.", "El OMEN 27q G3 es QHD; el OMEN 27q G3, también."),
+        ("El **HP OMEN 27q** y el HP OMEN 27q (G3).", "El **HP OMEN 27q G3** y el HP OMEN 27q (G3)."),
+        ("El HP OMEN 27qG3.", "El HP OMEN 27qG3."),
+        ("La gama OMEN gusta.", "La gama OMEN gusta."),
+    ],
+)
+def test_todas_las_menciones_llevan_el_nombre_completo(text, expected):
+    assert use_full_name(text, "HP OMEN 27q", "HP OMEN 27q G3", ["MSI MAG 272F X24"]) == expected
+
+
+def test_no_se_toca_otra_generacion_ni_otro_producto_del_articulo():
+    text = "El HP OMEN 27q G2 y el HP OMEN 27q Curvo no son el HP OMEN 27q."
+    expected = "El HP OMEN 27q G2 y el HP OMEN 27q Curvo no son el HP OMEN 27q G3."
+    assert use_full_name(text, "HP OMEN 27q", "HP OMEN 27q G3", ["HP OMEN 27q Curvo"]) == expected
+
+
+def test_la_mencion_sin_marca_no_se_toca_si_puede_ser_de_otro_producto():
+    text = "El OMEN 27q es QHD."
+    assert use_full_name(text, "HP OMEN 27q", "HP OMEN 27q G3", ["HyperX OMEN 27q"]) == text
+    # Sin código («el Beam») es una palabra corriente.
+    assert use_full_name("El Beam suena bien.", "Sonos Beam", "Sonos Beam Gen 2", []) == "El Beam suena bien."
 
 
 def test_la_ficha_lleva_el_modelo_de_amazon():
