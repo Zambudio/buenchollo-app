@@ -106,18 +106,20 @@ _ORDINAL = re.compile(r"(\d{1,2})(?:a|o|st|nd|rd|th)?")
 _REVISION = re.compile(r"v\d+")
 _REGION = re.compile(r"\((?:eu|uk|us|es|de|fr|it|int|global)\)", re.I)
 _UNIT = (
-    r"(?:[mgt]b|[mg]bps|m?ah?|k?wh?|vatios?|v|voltios?|[kmg]?hz|mm|cm|k?m|metros?|ml|cl|l|litros?|k?g|kilos?|gramos?"
+    r"(?:[mgt]b|[mg]bps|m?ah|ma|amp|k?wh?|vatios?|v|voltios?|[kmg]?hz|mm|cm|km|metros?|ml|cl|l|litros?|k?g|kilos?|gramos?"
     r"|in|inch(?:es)?|pulgadas?|h|horas?|min|minutos?|ms|fps|dpi|lm|lumens?|lumenes|db|mp|pa|bar|rpm"
     r"|pack|uds?|unidad(?:es)?|piezas?|pcs)"
 )
 _MEASURE = re.compile(rf"\d+{_UNIT}")
+# Solo con espacio («16 A», «5 m»): pegadas son modelos («Pixel 8a», «Adventurer 5M»).
+_SPACED_UNITS = {"a": "amp", "m": "metros"}
 _UNIT_SIGNS = ('"', "″", "”", "''", "%", "°")
 _MAX_RUN = 5
 # «G2», «Pro», «2» o «(2.ª generación)» detrás del nombre; «(27 pulgadas)» y «2,5 kg» no lo son.
 _OTHER_VERSION = (
     r"[\s(\-]+(?:(?:[a-z]{1,2}\d|gen|pro|plus|max|ultra|lite|mini|slim)\b"
     r"|(?:de\s+)?\d{1,2}(?:\.?[ªº]|a)(?!\w)"
-    rf"|\d{{1,2}}(?!\w|[.,]\d|\s*(?:{_UNIT}\b|[\"″”%°]|'')))"
+    rf"|\d{{1,2}}(?!\w|[.,]\d|\s*(?:{_UNIT}\b|m\b|[\"″”%°]|'')))"
 )
 # «Insta360», «8BitDo»: las cifras de la marca no son un código de modelo.
 _BRAND_WITH_DIGITS = re.compile(r"\d*[a-z]{4,}\d*")
@@ -158,8 +160,9 @@ def _join_measures(units: list[_Unit]) -> list[_Unit]:
     joined: list[_Unit] = []
     for text, tokens in units:
         before = "".join(joined[-1][1]) if joined else ""
-        if before.isdigit() and _MEASURE.fullmatch(before + "".join(tokens)):
-            joined[-1] = (f"{joined[-1][0]} {text}", [before + "".join(tokens)])
+        unit = _SPACED_UNITS.get("".join(tokens), "".join(tokens))
+        if before.isdigit() and _MEASURE.fullmatch(before + unit):
+            joined[-1] = (f"{joined[-1][0]} {text}", [before + unit])
         elif "".join(tokens).isdigit() and text.rstrip("(),;|").endswith(_UNIT_SIGNS):
             joined.append((text, ["".join(tokens) + "pulgadas"]))
         else:

@@ -161,9 +161,14 @@ def test_el_motivo_de_la_ia_respeta_las_siglas(monkeypatch):
         *[
             ("Marca Serie", f"Serie {amount} {unit}", f"Marca Serie {amount} {unit} Negro", "Marca Serie")
             for amount in ("5", "20")
-            for unit in ("TB", "GB", "W", "Wh", "kWh", "mAh", "Ah", "V", "Hz", "pulgadas", "inch", "litros", "L", "ml",
+            for unit in ("TB", "GB", "W", "Wh", "kWh", "mAh", "Ah", "A", "V", "Hz", "pulgadas", "inch", "litros", "L", "ml",
                          "kg", "g", "cm", "mm", "m", "h", "MP", "Pack", "uds", "piezas")
         ],
+        # Pegada a la cifra, la «a» o la «m» es parte del modelo.
+        ("Google Pixel", "Pixel 8a", "Google Pixel 8a 128 GB", "Google Pixel 8a"),
+        ("Nothing Phone", "Phone (2a)", "Nothing Phone (2a) 128 GB", "Nothing Phone 2a"),
+        ("Xiaomi Redmi", "Redmi 9A", "Xiaomi Redmi 9A 32 GB", "Xiaomi Redmi 9A"),
+        ("Flashforge Adventurer", "Adventurer 5M", "Flashforge Adventurer 5M Impresora 3D", "Flashforge Adventurer 5M"),
         # Las cifras de la marca no son un código.
         ("Insta360 Ace Pro", "Ace Pro 2", "Insta360 Ace Pro 2 Cámara de acción", "Insta360 Ace Pro 2"),
         ("8BitDo Pro", "Pro 2", "8BitDo Pro 2 Mando Bluetooth", "8BitDo Pro 2"),
@@ -273,7 +278,7 @@ def test_no_se_toca_otra_generacion_ni_otro_producto_del_articulo():
         ("La Sonos Beam 2 suena bien.", "La Sonos Beam 2 suena bien."),
         ("La Sonos Beam (2.ª generación) suena.", "La Sonos Beam (2.ª generación) suena."),
         ("La Sonos Beam de 2ª generación suena.", "La Sonos Beam de 2ª generación suena."),
-        ("La Sonos Beam (65 cm) y la Sonos Beam 2,8 kg.", "La Sonos Beam Gen 2 (65 cm) y la Sonos Beam Gen 2 2,8 kg."),
+        ("La Sonos Beam (65 cm), la Sonos Beam (1 m) y la Sonos Beam 2,8 kg.", "La Sonos Beam Gen 2 (65 cm), la Sonos Beam Gen 2 (1 m) y la Sonos Beam Gen 2 2,8 kg."),
         ("La Sonos Beam suena.", "La Sonos Beam Gen 2 suena."),
     ],
 )
