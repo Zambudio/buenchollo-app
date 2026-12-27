@@ -54,6 +54,9 @@ class ProductFacts:
     features: tuple[str, ...]
     image_url: str | None
     in_stock: bool
+    # El que da Amazon: a veces el comercial («OMEN 27q G3») y a veces una
+    # referencia de catálogo («90LM0C80-B01171»).
+    model: str = ""
 
 
 class ProductCatalog(Protocol):

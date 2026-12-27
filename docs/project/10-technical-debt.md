@@ -245,6 +245,9 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
 - **TD-83 — Hilo gris en las esquinas de la tarjeta clara, en tema claro.** El color se atenúa con la transparencia para que el recorte no
   deje un hilo blanco sobre la web oscura; en la tarjeta, sobre fondo claro, se ve una línea gris muy fina en las esquinas. En tema oscuro
   no se nota. Afecta a QNAP TS-233, Deco BE65 y Thunrlge. Arreglo: no atenuar el color en `_framed` ni en el lienzo cuando es una tarjeta.
+- **TD-122 — El recorte rehecho puede dejar a escalones un marco fino.** Pasó con el ASUS XG27AQDMES el 2026-12-27 (causa en
+  [`BLOG-AUTOPUBLICADOR.md`](../guides/BLOG-AUTOPUBLICADOR.md), «Problemas conocidos»). Posible arreglo: cuando lo que falta contrasta mucho con
+  un fondo liso, tomar el contorno por color, que en esa foto sale entero. Medirlo antes con las fotos ya validadas.
 
 ## 🟠 Media — revisión general (2026-12-24)
 

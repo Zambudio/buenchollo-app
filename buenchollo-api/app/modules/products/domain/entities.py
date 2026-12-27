@@ -9,6 +9,7 @@ class ProductPreview:
 
     title: str = ""
     brand: str = ""
+    model: str = ""
     asin: str = ""
     product_url: str = ""
     affiliate_url: str = ""
