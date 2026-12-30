@@ -142,11 +142,12 @@ def _download_with_retries(bot, image_url: str) -> bytes | None:
 def caption_for(text: str, *, card_sent: bool, data: DealCardData | None) -> str:
     """Texto del post según la imagen: con tarjeta, sin las líneas de precio y
     ahorro (ya están en la imagen); sin ella, con esas líneas aunque la plantilla
-    las omitiera, para que ningún post salga sin precio."""
-    if card_sent:
-        return strip_price_lines(text)
+    las omitiera, para que ningún post salga sin precio. Sin datos de tarjeta (el
+    collage del resumen semanal), el texto tal cual."""
     if data is None:
         return text
+    if card_sent:
+        return strip_price_lines(text)
     return with_price_lines(text, data.current_price, data.previous_price, data.discount,
                             recommended=data.recommended)
 

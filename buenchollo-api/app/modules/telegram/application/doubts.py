@@ -14,7 +14,9 @@ from app.core.config import Settings
 from app.core.jobs import job_session
 from app.modules.telegram.application.delivery import unconfirmed_notice
 from app.modules.telegram.application.relay_watch import private_chat
-from app.modules.telegram.domain.models import RELAY_NOT_SENT, RELAY_OPEN, RELAY_SENT, RELAY_UNKNOWN, TelegramRelay
+from app.modules.telegram.domain.models import (
+    RELAY_NOT_SENT, RELAY_OPEN, RELAY_SENT, RELAY_UNKNOWN, WEEKLY_CONTENT, TelegramRelay,
+)
 from app.modules.telegram.infrastructure.doubt_repository import TelegramDoubtRepository
 from app.modules.telegram.infrastructure.relay_client import REJECTED, SENT, RelayClient
 from app.modules.telegram.infrastructure.relay_repository import TelegramRelayRepository, close_overdue
@@ -47,7 +49,10 @@ def notice(doubts: list[TelegramRelay]) -> str:
             lines += ["", heading, *(f"• {title[:120]}" for title in titles[:MAX_LISTED])]
             if len(titles) > MAX_LISTED:
                 lines.append(f"… y {len(titles) - MAX_LISTED} más")
-    return "\n".join([*lines, "", "No se repiten solos. También están marcados en el panel de administración."])
+    lines += ["", "No se repiten solos. También están marcados en el panel de administración."]
+    if any(d.state == RELAY_NOT_SENT and d.content.startswith(WEEKLY_CONTENT) for d in doubts):
+        lines.append("El resumen semanal sí se reintenta esa misma noche, si le quedan intentos.")
+    return "\n".join(lines)
 
 
 class DoubtResolver:

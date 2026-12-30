@@ -14,7 +14,7 @@ class FakeRepo:
     def __init__(self):
         self.args = None
 
-    async def get_top_discount_active_since(self, since, limit):
+    async def get_top_discount_active_since(self, since, limit, offset=0):
         self.args = (since, limit)
         return []
 
@@ -30,7 +30,7 @@ async def test_usa_la_semana_natural_en_hora_de_madrid_y_como_mucho_10():
 @pytest.mark.asyncio
 async def test_omite_los_de_redes_que_no_cumplen_las_reglas_y_corta_en_el_limite():
     class Repo(FakeRepo):
-        async def get_top_discount_active_since(self, since, limit):
+        async def get_top_discount_active_since(self, since, limit, offset=0):
             self.args = (since, limit)
             return [
                 SimpleNamespace(slug="awin", affiliate_url="https://www.awin1.com/cread.php?a=1", data_source="awin"),
@@ -43,6 +43,22 @@ async def test_omite_los_de_redes_que_no_cumplen_las_reglas_y_corta_en_el_limite
 
     deals = await weekly_top(Repo(), Guard(), limit=10)
     assert [d.slug for d in deals] == [f"amz-{i}" for i in range(10)]
+
+
+@pytest.mark.asyncio
+async def test_sigue_buscando_si_los_primeros_no_se_pueden_publicar():
+    blocked = [SimpleNamespace(slug="awin", affiliate_url="https://www.awin1.com/x", data_source="awin")] * 60
+    good = [SimpleNamespace(slug=f"amz-{i}", affiliate_url=f"https://amzn.to/{i}") for i in range(12)]
+
+    class Repo:
+        async def get_top_discount_active_since(self, since, limit, offset=0):
+            return [*blocked, *good][offset : offset + limit]
+
+    class Guard:
+        async def blockers_for(self, data):
+            return ["affiliate_program"]
+
+    assert [d.slug for d in await weekly_top(Repo(), Guard())] == [f"amz-{i}" for i in range(10)]
 
 
 def test_endpoint_no_lo_captura_la_ruta_por_slug(integration_client):
@@ -74,3 +90,4 @@ async def test_la_semana_se_mide_por_la_primera_publicacion_no_por_la_reactivaci
     where = str(Session.statement.whereclause)
     assert "deals.first_published_at >=" in where
     assert "deals.published_at >=" not in where
+    assert "deals.expires_at IS NULL OR deals.expires_at > now()" in where

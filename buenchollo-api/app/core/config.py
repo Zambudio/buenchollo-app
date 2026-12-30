@@ -258,7 +258,7 @@ class Settings(BaseSettings):
     telegram_relay_token: str = ""
     # Base de los enlaces a la web en avisos (canal Admin de Telegram).
     public_site_url: str = "https://buenchollotech.com"
-    # Resumen «Los chollos de la semana» al canal Admin (domingos 22:30, Madrid).
+    # Resumen «Los chollos de la semana» en el canal principal (domingos 22:32, Madrid).
     weekly_digest_enabled: bool = True
     # Imagen de cada chollo en Telegram: tarjeta «Simple claro» (deal_card.py) en
     # lugar de la foto tal cual. false → se publica la foto original como antes.

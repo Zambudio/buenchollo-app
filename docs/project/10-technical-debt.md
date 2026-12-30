@@ -13,7 +13,7 @@
 Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle está allí.
 
 - **Revisar en Admin antes de publicar.** Con `main,admin` en `INSTAGRAM_CHANNELS`, `FACEBOOK_CHANNELS` y `WHATSAPP_CHANNELS`, enviar un chollo a Admin para
-  revisarlo ya lo publica en las redes. Quitar `admin` lo evita, pero el resumen del domingo dejaría de salir solo en el Canal de WhatsApp.
+  revisarlo ya lo publica en las redes. Quitar `admin` lo evita. El resumen del domingo ya no depende de eso: sale por `main`.
 - **Retraso máximo de una programada manual.** No tiene tope: tras una caída larga sale igual, si el chollo no ha caducado.
 - **Cuánto conservar** en las tablas que crecen sin límite (TD-117).
 - **Otras ya apuntadas**: comportamiento del editor del blog (TD-107), antigüedad del precio «ANTES» (TD-101) y qué herramienta lee `.agents` (TD-112).
@@ -474,7 +474,7 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
 
 Arreglado en el PR #175 (desplegado el 2026-12-10): logs en `json-file` con rotación, logging por cola que no bloquea, `apscheduler` en `WARNING`, `command_timeout` de asyncpg y aviso de las programaciones con más de 15 min de retraso al chat privado `TELEGRAM_OPS_CHAT_ID`, nunca al canal Admin. A 2026-12-13 esa variable no está configurada en producción, así que el aviso queda solo en el log de la API ([pasos](08-deployment.md#-variables-clave-del-env-del-nas)). Queda:
 
-- **TD-72 — Sin vigilancia del scheduler en sí.** El aviso solo salta si hay programaciones pendientes: si el scheduler se para un día sin programaciones, nadie se entera (revisión de precios, colas de redes, resúmenes). Opción: latido del scheduler (fichero o fila en la BD) y `healthcheck` del contenedor o aviso desde la API si no avanza. Además, los trabajos viven en memoria: lo que toque con el contenedor parado se pierde (el correo de las 21:00, el resumen del domingo, los catálogos de Awin). Guardar la última ejecución de cada uno permitiría recuperarlo y serviría de latido.
+- **TD-72 — Sin vigilancia del scheduler en sí.** El aviso solo salta si hay programaciones pendientes: si el scheduler se para un día sin programaciones, nadie se entera (revisión de precios, colas de redes, resúmenes). Opción: latido del scheduler (fichero o fila en la BD) y `healthcheck` del contenedor o aviso desde la API si no avanza. Además, los trabajos viven en memoria: lo que toque con el contenedor parado se pierde (el correo de las 21:00, los catálogos de Awin; el resumen del domingo, solo si está parado de 22:32 a medianoche, y el lunes a las 09:03 se avisa). Guardar la última ejecución de cada uno permitiría recuperarlo y serviría de latido.
 - **TD-73 — Timeouts por lectura, no totales.** `requests` aplica el timeout a cada lectura: un servidor que manda datos muy despacio puede alargar una llamada (Amazon, descargas de imágenes) mucho más que el timeout nominal. Los clientes de supabase-py (portadas, blog) van con el timeout por defecto de su versión. Fijar plazos totales donde importe.
 
 ## 🟡 Baja — observabilidad y hardening de cuenta

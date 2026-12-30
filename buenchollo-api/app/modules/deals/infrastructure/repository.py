@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import all_, exists, false, func, select, text
+from sqlalchemy import all_, exists, false, func, or_, select, text
 from sqlalchemy.orm import selectinload
 from sqlalchemy.dialects.postgresql import array, insert as pg_insert
 from app.modules.deals.domain.models import Deal, DealVote, Favorite
@@ -91,13 +91,17 @@ class DealRepository:
         )
         return int(result.scalar() or 0)
 
-    async def get_top_discount_active_since(self, since, limit: int = 10) -> list[Deal]:
+    async def get_top_discount_active_since(self, since, limit: int = 10, offset: int = 0) -> list[Deal]:
         """Los activos publicados por primera vez desde `since` con más
         descuento: el ranking «chollos de la semana». Un chollo antiguo que se
         reactiva (vuelve a estar en oferta) no cuenta como de la semana."""
         result = await self.session.execute(
             self._base_deal_query()
-            .where(Deal.status == "active", Deal.first_published_at >= since, Deal.current_price > 0)
+            .where(
+                Deal.status == "active", Deal.first_published_at >= since, Deal.current_price > 0,
+                # Puede haber caducado y seguir activo hasta el siguiente paso del limpiador.
+                or_(Deal.expires_at.is_(None), Deal.expires_at > func.now()),
+            )
             .order_by(
                 # El mismo descuento que muestra el resumen: el guardado o, si
                 # falta, el calculado con el precio anterior.
@@ -111,6 +115,7 @@ class DealRepository:
                 Deal.id.desc(),
             )
             .limit(limit)
+            .offset(offset)
         )
         return list(result.scalars().all())
 

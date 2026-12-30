@@ -124,9 +124,9 @@ class TelegramDoubtResponse(BaseModel):
 
 
 class WeeklyDigestResponse(BaseModel):
-    # Pie de foto de la publicación de Telegram (máx. 1024 caracteres).
+    # Pie de foto de la publicación de Telegram (máx. 1024 caracteres), con los enlaces ocultos.
     telegram_text: str | None
-    # Texto completo (respaldo sin imagen; base de la versión WhatsApp).
+    # El mismo resumen con las URL a la vista (base de la versión WhatsApp).
     full_text: str | None = None
     whatsapp_text: str | None
     count: int

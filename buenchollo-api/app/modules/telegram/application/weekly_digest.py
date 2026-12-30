@@ -1,41 +1,42 @@
-"""«Los chollos de la semana»: resumen de los domingos a las 22:30 (Madrid).
+"""«Los chollos de la semana»: qué lleva el resumen de los domingos y cómo se escribe.
 
-Toma los chollos activos publicados por primera vez en los 7 días naturales
-anteriores (hora de Madrid) con más descuento y envía al canal Admin de
-Telegram dos mensajes: la publicación de Telegram (un collage vertical con la
-foto, el número, el precio y el descuento de cada chollo, y el texto con los
-enlaces como pie de foto, como los chollos) y la versión de WhatsApp con el
-texto completo, para que el admin la reenvíe al canal oficial y la copie al
-Canal de WhatsApp a mano. Nunca publica directamente en el canal público.
+Los 10 activos con más descuento publicados por primera vez en los 7 días naturales
+anteriores (hora de Madrid): la lista de `deals.application.weekly_top`, con el precio
+de ahora (`weekly_prices.py`). El post es un collage con la foto, el número, el precio y
+el descuento de cada uno, y el texto como pie de foto, con cada enlace de afiliado
+detrás de «Ver en Amazon». La versión de WhatsApp lleva los mismos con la URL a la vista.
 
-La lista es la de `deals.application.weekly_top` (la misma que el lateral
-«Top de la semana» de la web), que ya deja fuera los chollos de Awin/Tradedoubler
-que no cumplen las reglas de publicación.
+Un chollo nunca se quita por falta de espacio: se acorta el texto. El envío al canal
+principal está en `weekly_publication.py`.
 """
 
 import asyncio
 import logging
+import re
 from concurrent.futures import ThreadPoolExecutor, wait
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from app.core.channels import whatsapp_publishes
 from app.core.config import Settings
-from app.core.jobs import job_session
-from app.modules.deals.application.weekly_top import weekly_top
-from app.modules.deals.domain.week import WeekWindow, week_window
-from app.modules.telegram.application.weekly_collage import CollageItem, build_collage
+from app.modules.deals.application.weekly_top import weekly_ranking
 from app.modules.deals.domain.price_reference import has_recommended_price
-from app.modules.telegram.application.post_generator import LINK_TEXT, _format_price_es
-from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
+from app.modules.deals.domain.week import WeekWindow, week_window
+from app.modules.products.infrastructure.amazon_client import MAX_ITEMS_PER_REQUEST, AmazonProductClient
+from app.modules.telegram.application.deal_photo import store_name_of
+from app.modules.telegram.application.post_generator import (
+    AMAZON_LINK_ICON, LINK_EMOJI, LINK_TEXT, TelegramPostGenerator, _format_price_es, link_icon_for,
+)
+from app.modules.telegram.application.weekly_collage import CollageItem, build_collage
+from app.modules.telegram.application.weekly_prices import DigestPrices, PriceSource, with_current_prices
 from app.modules.telegram.application.whatsapp_formatter import to_whatsapp_text
+from app.modules.telegram.infrastructure.telegram_bot import TelegramBot
 
 logger = logging.getLogger(__name__)
 
 WEEKLY_DIGEST_LIMIT = 10
-# Telegram admite 4096 caracteres por mensaje; se deja margen.
-MAX_TEXT_LENGTH = 3900
+# La cola de WhatsApp corta en 4000 caracteres, y su versión añade algunos.
+MAX_TEXT_LENGTH = 3800
 
 _MONTHS = [
     "", "enero", "febrero", "marzo", "abril", "mayo", "junio",
@@ -68,34 +69,42 @@ def _discount(deal) -> int | None:
     return discount or None
 
 
+def _title(deal) -> str:
+    return " ".join(deal.title.split())
+
+
 def _shorten(title: str, max_chars: int | None) -> str:
     if max_chars is None or len(title) <= max_chars:
         return title
-    return title[: max_chars - 1].rstrip(" ,.-(") + "…"
+    cut = title[: max_chars - 1]
+    if title[max_chars - 1] != " ":
+        words = cut.rpartition(" ")[0]
+        if len(words) >= max_chars * 0.6:  # si no, la palabra a medias dice más
+            cut = words
+    return cut.rstrip(" ,.-(") + "…"
+
+
+def _ficha(deal, site_url: str) -> str:
+    return f"{site_url.rstrip('/')}/chollo/{deal.slug}"
+
+
+def _link(deal, site_url: str) -> str:
+    return deal.affiliate_url or _ficha(deal, site_url)
 
 
 def _deal_block(
-    position: int,
-    deal,
-    site_url: str,
-    *,
-    with_previous: bool = True,
-    with_price: bool = True,
-    title_max: int | None = None,
+    position: int, deal, link: str, *, with_previous: bool = True, title_max: int | None = None,
 ) -> str:
+    """`link`: la URL o, si va escondida, el texto que la lleva detrás."""
     price = float(deal.current_price)
     previous = float(deal.previous_price) if deal.previous_price else None
     discount = _discount(deal)
-    link = deal.affiliate_url or f"{site_url.rstrip('/')}/chollo/{deal.slug}"
-    block = f"{number_emoji(position)} {_shorten(deal.title, title_max)}\n"
-    if with_price:
-        line = f"💶 {_format_price_es(price)} €"
-        if discount:
-            line += f" | -{discount} %"
-        if with_previous and previous and previous > price:
-            line += f" | {'PVP' if has_recommended_price(deal) else 'antes'}: {_format_price_es(previous)} €"
-        block += line + "\n"
-    return block + f"🛒 {link}\n\n"
+    line = f"💶 {_format_price_es(price)} €"
+    if discount:
+        line += f" | -{discount} %"
+    if with_previous and previous and previous > price:
+        line += f" | {'PVP' if has_recommended_price(deal) else 'antes'}: {_format_price_es(previous)} €"
+    return f"{number_emoji(position)} {_shorten(_title(deal), title_max)}\n{line}\n{LINK_EMOJI} {link}\n\n"
 
 
 def _header(window: WeekWindow) -> str:
@@ -105,59 +114,87 @@ def _header(window: WeekWindow) -> str:
 _FOOTER = f"🔗 {LINK_TEXT}\n\n"
 
 
-def build_weekly_digest(deals: list, window: WeekWindow, site_url: str) -> tuple[str | None, int]:
-    """Texto completo del resumen (versión WhatsApp y respaldo sin imagen) y
-    cuántos chollos lleva (None, 0 si no hay). Si no caben todos en un mensaje,
-    se corta la lista (nunca un chollo a medias)."""
+# De más a menos completo: (título, URL). Una URL más larga se cambia por la de la ficha.
+_FULL_LEVELS = ((None, None), (80, None), (40, None), (40, 200))
+
+
+def build_weekly_digest(deals: list, window: WeekWindow, site_url: str) -> str | None:
+    """Texto completo, con las URL a la vista: el de WhatsApp, que no sabe esconderlas,
+    y el que se registra. También lleva siempre todos los chollos."""
     if not deals:
-        return None, 0
-    header = _header(window)
-    body = ""
-    included = 0
-    for deal in deals:
-        block = _deal_block(included + 1, deal, site_url)
-        if len(header) + len(body) + len(block) + len(_FOOTER) > MAX_TEXT_LENGTH:
+        return None
+    for title_max, url_max in _FULL_LEVELS:
+        body = ""
+        for position, deal in enumerate(deals, 1):
+            link = _link(deal, site_url)
+            if url_max and len(link) > url_max:
+                link = _ficha(deal, site_url)
+            body += _deal_block(position, deal, link, title_max=title_max)
+        text = _header(window) + body + _FOOTER
+        if len(text) <= MAX_TEXT_LENGTH:
             break
-        body += block
-        included += 1
-    return header + body + _FOOTER, included
+    return text
 
 
-# Telegram limita a 1024 caracteres (UTF-16) el texto que acompaña a una foto.
+# Telegram limita a 1024 caracteres (UTF-16) el texto que acompaña a una foto. La URL
+# de un enlace detrás de un texto no cuenta.
 CAPTION_LIMIT = 1024
-# De más a menos completo: el pie se va recortando hasta caber. Primero se
-# acortan los títulos (el collage ya identifica cada producto) para conservar el
-# precio anterior; después se quita el «antes» y, en último caso, el precio.
-# Los enlaces siempre van enteros.
-_CAPTION_LEVELS = (
-    {"with_previous": True, "with_price": True, "title_max": None},
-    {"with_previous": True, "with_price": True, "title_max": 45},
-    {"with_previous": True, "with_price": True, "title_max": 32},
-    {"with_previous": True, "with_price": True, "title_max": 24},
-    {"with_previous": True, "with_price": True, "title_max": 20},
-    {"with_previous": True, "with_price": True, "title_max": 16},
-    {"with_previous": False, "with_price": True, "title_max": 32},
-    {"with_previous": False, "with_price": True, "title_max": 24},
-    {"with_previous": False, "with_price": False, "title_max": 24},
-)
+# El precio anterior se quita solo si, con él, los títulos quedarían por debajo de esto.
+MIN_TITLE = 24
 
 
 def _utf16_len(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
-def build_caption(deals: list, window: WeekWindow, site_url: str) -> tuple[str | None, int]:
-    """Texto para publicar junto al collage, en un solo mensaje (como los
-    chollos): el más completo que quepa en el pie de foto de Telegram."""
+def _link_label(deal) -> str:
+    if not deal.affiliate_url:
+        return "Ver en la web"
+    if link_icon_for(deal.affiliate_url) == AMAZON_LINK_ICON:
+        return "Ver en Amazon"
+    store = store_name_of(deal)
+    return f"Ver en {store}" if store and len(store) <= 20 else "Ver oferta"
+
+
+def build_caption(deals: list, window: WeekWindow, site_url: str) -> str | None:
+    """Texto junto al collage, con todos los chollos y los enlaces ocultos (los pone
+    `digest_entities`). Si no cabe, se acortan los títulos lo justo; nunca se quita uno."""
     if not deals:
-        return None, 0
-    for count in range(len(deals), 0, -1):
-        for level in _CAPTION_LEVELS:
-            body = "".join(_deal_block(i, deal, site_url, **level) for i, deal in enumerate(deals[:count], 1))
-            text = (_header(window) + body + _FOOTER).rstrip()
-            if _utf16_len(text) <= CAPTION_LIMIT:
-                return text, count
-    return None, 0
+        return None
+    longest = max(len(_title(deal)) for deal in deals)
+    levels = [(True, chars) for chars in range(longest, min(longest, MIN_TITLE) - 1, -1)]
+    levels += [(False, chars) for chars in range(longest, 0, -1)]
+    for with_previous, title_max in levels:
+        body = "".join(
+            _deal_block(i, deal, _link_label(deal), with_previous=with_previous, title_max=title_max)
+            for i, deal in enumerate(deals, 1)
+        )
+        text = (_header(window) + body + _FOOTER).rstrip()
+        if _utf16_len(text) <= CAPTION_LIMIT:
+            break
+    return text
+
+
+def digest_entities(
+    build_entities: Callable[[str], list[dict]], deals: list, site_url: str,
+) -> Callable[[str], list[dict]]:
+    """Las entidades de siempre (iconos animados y negrita) más el enlace de cada chollo
+    detrás de su texto, con el icono de su tienda."""
+    def entities_for(text: str) -> list[dict]:
+        entities = build_entities(text)
+        lines = (m.start() for m in re.finditer(f"^{LINK_EMOJI} ", text, re.M))
+        for deal, start in zip(deals, lines):
+            offset, label = _utf16_len(text[:start]), text[start + len(LINK_EMOJI) + 1 :].partition("\n")[0]
+            url = _link(deal, site_url)
+            for entity in entities:
+                if entity["type"] == "custom_emoji" and entity["offset"] == offset:
+                    entity["custom_emoji_id"] = link_icon_for(url, store_name_of(deal))
+            entities.append({
+                "type": "text_link", "offset": offset + _utf16_len(f"{LINK_EMOJI} "), "length": _utf16_len(label), "url": url,
+            })
+        return entities
+
+    return entities_for
 
 
 def whatsapp_version(telegram_text: str) -> str:
@@ -175,18 +212,22 @@ def whatsapp_version(telegram_text: str) -> str:
 
 @dataclass
 class WeeklyDigest:
-    # Texto de la publicación de Telegram: el pie de foto del collage (máx. 1024
-    # caracteres) o, si no cabe ni un chollo, el texto completo.
+    # Pie de foto del collage, con los enlaces ocultos.
     telegram_text: str | None
     whatsapp_text: str | None
-    count: int
-    # Los chollos que van en el mensaje, en orden (para el collage).
+    window: WeekWindow
+    # Los que van en el mensaje, en orden.
     deals: list = field(default_factory=list)
-    window: WeekWindow | None = None
-    # Texto completo (con precio anterior y títulos enteros): respaldo sin imagen.
+    # El mismo resumen con las URL a la vista.
     full_text: str | None = None
-    # Si `telegram_text` cabe como pie de foto del collage.
-    caption_fits: bool = True
+
+    @property
+    def count(self) -> int:
+        return len(self.deals)
+
+    @property
+    def title(self) -> str:
+        return f"Los chollos de la semana · {week_label(self.window)}"
 
 
 # Tiempo máximo para bajar todas las fotos del collage (en paralelo): una tienda
@@ -218,167 +259,96 @@ def collage_items(deals: list, download: Callable[[str], bytes | None]) -> list[
     return items
 
 
-def build_digest_collage(digest: "WeeklyDigest", download: Callable[[str], bytes | None]) -> bytes | None:
+def build_digest_collage(digest: WeeklyDigest, download: Callable[[str], bytes | None]) -> bytes | None:
     """JPEG con la foto y el número de cada chollo del resumen (None si no hay)."""
-    if not digest.deals or digest.window is None:
+    if not digest.deals:
         return None
     subtitle = f"{week_label(digest.window)}  ·  buenchollotech.com"
     return build_collage(collage_items(digest.deals, download), "LOS CHOLLOS DE LA SEMANA", subtitle)
 
 
 class WeeklyDigestService:
+    """Prepara el resumen. No envía nada."""
+
     def __init__(
         self,
         deal_repo,
-        bot,
+        prices: PriceSource,
         build_entities: Callable[[str], list[dict]],
-        admin_chat_id: str,
+        download_image: Callable[[str], bytes | None],
         site_url: str,
         guard=None,
-        whatsapp_copy: bool = True,
     ):
-        # Copia «versión WhatsApp» al canal Admin; con el Canal automático
-        # (WHATSAPP_ENABLED) el resumen va a WhatsApp por la cola (`announce_to_whatsapp`).
-        self.whatsapp_copy = whatsapp_copy
-        self.last_image: bytes | None = None
         self.deal_repo = deal_repo
-        self.bot = bot
+        self.prices = prices
         self.build_entities = build_entities
-        self.admin_chat_id = admin_chat_id
+        self.download_image = download_image
         self.site_url = site_url
         self.guard = guard
 
     async def preview(self, now: datetime | None = None) -> WeeklyDigest:
+        """El resumen tal y como saldría ahora. Lanza si Amazon no deja comprobar los precios."""
         now = now or datetime.now(timezone.utc)
         window = week_window(now)
-        # El mismo ranking que el lateral «Top de la semana» de la web.
-        deals = await weekly_top(self.deal_repo, self.guard, WEEKLY_DIGEST_LIMIT, now)
-        caption, count = build_caption(deals, window, self.site_url)
-        # El collage, el pie, el texto completo y WhatsApp llevan los mismos chollos.
-        full, full_count = build_weekly_digest(deals[:count] if caption else deals, window, self.site_url)
-        if caption is None:
-            logger.warning("Resumen semanal: el texto no cabe como pie de foto; irá aparte del collage")
-            count = full_count
+        deals = await self._best(now)
+        if len(deals) < WEEKLY_DIGEST_LIMIT:
+            logger.warning(
+                "Resumen semanal: solo hay %d chollos de la semana que se puedan publicar", len(deals)
+            )
+        full = build_weekly_digest(deals, window, self.site_url)
         return WeeklyDigest(
-            caption or full,
+            build_caption(deals, window, self.site_url),
             whatsapp_version(full) if full else None,
-            count,
-            deals[:count],
             window,
+            deals,
             full_text=full,
-            caption_fits=caption is not None,
         )
+
+    async def _best(self, now: datetime) -> list:
+        """Los 10 mejores que siguen valiendo. El que ya no, deja su sitio al siguiente."""
+        valid: list = []
+        batch: list = []
+        prices = DigestPrices(self.prices)
+
+        async def check() -> None:
+            valid.extend(await asyncio.to_thread(with_current_prices, batch[:], prices))
+            batch.clear()
+
+        async for deal in weekly_ranking(self.deal_repo, self.guard, now):
+            batch.append(deal)
+            if len(batch) == MAX_ITEMS_PER_REQUEST:
+                await check()
+                # Los que faltan tienen como mucho el descuento de este: uno que ha subido
+                # de precio no puede quitarles el sitio.
+                floor = _discount(deal) or 0
+                if sum((_discount(v) or 0) >= floor for v in valid) >= WEEKLY_DIGEST_LIMIT:
+                    break
+        if batch:
+            await check()
+        valid.sort(key=lambda deal: _discount(deal) or 0, reverse=True)
+        return valid[:WEEKLY_DIGEST_LIMIT]
+
+    def entities_for(self, digest: WeeklyDigest) -> Callable[[str], list[dict]]:
+        return digest_entities(self.build_entities, digest.deals, self.site_url)
 
     def collage(self, digest: WeeklyDigest) -> bytes | None:
         try:
-            return build_digest_collage(digest, self.bot.download_image)
+            return build_digest_collage(digest, self.download_image)
         except Exception:
             logger.exception("No se pudo generar el collage del resumen semanal")
             return None
-
-    def send(self, digest: WeeklyDigest) -> bool:
-        """Envía al canal Admin la publicación de Telegram (collage con el texto
-        como pie de foto, en un solo mensaje, como los chollos) y después la
-        versión de WhatsApp. Si el collage falla, sale el texto completo sin
-        imagen. Devuelve si salió la publicación de Telegram."""
-        if not digest.telegram_text or not self.admin_chat_id:
-            return False
-        image = self.collage(digest)
-        self.last_image = image
-        sent = False
-        if image and digest.caption_fits:
-            sent = self.bot.send_photo_bytes(
-                image,
-                chat_id=self.admin_chat_id,
-                caption=digest.telegram_text,
-                entities=self.build_entities(digest.telegram_text),
-            )
-            if not sent and getattr(self.bot, "last_delivery_unknown", False):
-                # Sin respuesta (p. ej. tiempo agotado): Telegram pudo haberla
-                # publicado. No se reenvía en texto para no duplicar el resumen.
-                logger.error("Resumen semanal: no se sabe si llegó la publicación; no se reenvía")
-                return False
-            if not sent:
-                logger.warning("No se pudo enviar el collage del resumen: %s", getattr(self.bot, "last_error", None))
-        elif image:
-            # El texto no cabe como pie: collage suelto y después el texto completo.
-            self.bot.send_photo_bytes(image, chat_id=self.admin_chat_id)
-        if not sent:
-            text = digest.full_text or digest.telegram_text
-            sent = self.bot.send_preformatted(
-                text=text,
-                entities=self.build_entities(text),
-                image_url=None,
-                chat_id=self.admin_chat_id,
-            )
-        if not sent:
-            logger.error("Telegram rechazó el resumen semanal: %s", getattr(self.bot, "last_error", None))
-            return False
-        if not self.whatsapp_copy:
-            return True
-        send_whatsapp_copy(
-            self.bot,
-            chat_id=self.admin_chat_id,
-            telegram_text=digest.telegram_text,
-            whatsapp_text=digest.whatsapp_text,
-        )
-        return True
 
 
 def build_weekly_digest_service(session, settings: Settings) -> WeeklyDigestService:
     from app.modules.affiliates.application.programs import PublicationGuard
     from app.modules.affiliates.infrastructure.repository import AffiliateRepository
     from app.modules.deals.infrastructure.repository import DealRepository
-    from app.modules.telegram.application.post_generator import TelegramPostGenerator
-    from app.modules.telegram.infrastructure.telegram_bot import TelegramBot
 
-    generator = TelegramPostGenerator(settings=settings)
     return WeeklyDigestService(
         deal_repo=DealRepository(session),
-        bot=TelegramBot(settings.telegram_bot_token),
-        build_entities=generator.build_entities,
-        admin_chat_id=settings.telegram_admin_channel_id,
+        prices=AmazonProductClient(settings),
+        build_entities=TelegramPostGenerator(settings=settings).build_entities,
+        download_image=TelegramBot(settings.telegram_bot_token).download_image,
         site_url=settings.public_site_url,
         guard=PublicationGuard(AffiliateRepository(session)),
-        whatsapp_copy=not whatsapp_publishes(settings.telegram_admin_channel_id, settings),
     )
-
-
-async def announce_to_whatsapp(service: WeeklyDigestService, digest: WeeklyDigest, settings: Settings) -> None:
-    """Con el Canal de WhatsApp automático, el resumen (collage y texto completo)
-    va también allí. Lo encola el módulo `whatsapp` (bus de eventos). Nunca lanza."""
-    # Sale en el canal Admin: va a WhatsApp solo si ese canal cuenta (WHATSAPP_CHANNELS).
-    if not whatsapp_publishes(settings.telegram_admin_channel_id, settings) or not digest.telegram_text:
-        return
-    from app.core import events
-
-    await events.publish(events.WhatsAppPostRequested(
-        telegram_text=digest.full_text or digest.telegram_text,
-        whatsapp_text=digest.whatsapp_text,
-        image=service.last_image,
-    ))
-
-
-async def _run(settings: Settings) -> bool:
-    if not settings.weekly_digest_enabled:
-        logger.info("Resumen semanal desactivado (WEEKLY_DIGEST_ENABLED=false)")
-        return False
-    if not settings.telegram_admin_channel_id or not settings.telegram_bot_token:
-        logger.warning("Resumen semanal sin canal Admin o token de Telegram: no se envía")
-        return False
-    async with job_session(settings) as session:
-        service = build_weekly_digest_service(session, settings)
-        digest = await service.preview()
-    if not digest.telegram_text:
-        logger.info("Resumen semanal: ningún chollo activo de la semana; no se envía")
-        return False
-    sent = service.send(digest)
-    logger.info("Resumen semanal enviado al canal Admin: %s (%d chollos)", sent, digest.count)
-    if sent:
-        await announce_to_whatsapp(service, digest, settings)
-    return sent
-
-
-def run_weekly_deals_digest(settings: Settings) -> bool:
-    """Job de APScheduler (síncrono): domingos a las 22:30, hora de Madrid."""
-    return asyncio.run(_run(settings))
