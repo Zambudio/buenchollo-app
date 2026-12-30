@@ -4,6 +4,15 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-30 · «Los chollos de la semana», siempre con 10 y en el canal principal (pendiente de desplegar)
+
+- **Problema**: el del 27-dic salió con 7 chollos y solo en Admin. Había de sobra (159 publicados esa semana), pero las URL a la vista no cabían en los 1024
+  caracteres del pie de foto y se quitaban chollos. A WhatsApp fueron los mismos 7. El envío a Admin era el diseño original.
+- **Ahora** ([detalle](docs/project/11-current-state.md)): enlaces detrás de «Ver en Amazon», precio consultado en Amazon al salir y publicación por el mensajero,
+  una sola vez por semana, con reintento tras un reinicio y aviso si no sale ([ADR-031](docs/adr/ADR-031-mensajero-telegram.md)).
+- **Hora**: 22:32 en vez de 22:30, para no coincidir con las programadas y automáticas (pasos cada 5 min). El 27-dic una automática salió a la vez.
+- **Sin** migración, variables ni dependencias nuevas.
+
 ## 2026-12-27 · El blog nombra el producto que enlaza (#254, desplegada a las 10:54)
 
 - **Problema**: el artículo de monitores llamaba «HP OMEN 27q» (165 Hz) al «OMEN 27q G3» (240 Hz) que enlazaba, y dejaba opiniones entre paréntesis dentro del nombre.

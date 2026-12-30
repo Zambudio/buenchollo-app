@@ -18,7 +18,7 @@ from app.modules.scheduled_tasks.application.scheduler import run_due_scheduled_
 from app.modules.analytics.application.cleanup import run_analytics_cleanup
 from app.modules.emails.application.digest_worker import run_due_alert_digest
 from app.modules.affiliates.application.feed_sync_job import run_awin_feed_sync
-from app.modules.telegram.application.weekly_digest import run_weekly_deals_digest
+from app.modules.telegram.application.weekly_publication import run_weekly_deals_digest, run_weekly_digest_check
 from app.modules.facebook.application.publisher import run_facebook_queue
 from app.modules.instagram.application.publisher import run_instagram_queue
 from app.modules.whatsapp.application.publisher import run_whatsapp_queue
@@ -89,17 +89,26 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         args=[settings],
         id="sync_awin_feeds",
     )
-    # «Los chollos de la semana» al canal Admin: domingos a las 22:30, con hasta una
-    # hora de margen si empieza tarde. Los jobs viven en memoria: si el contenedor
-    # está parado a esa hora, el resumen de esa semana no se envía.
+    # «Los chollos de la semana» al canal principal: domingos desde las 22:32, dos minutos
+    # después del paso de las programadas para no coincidir. Los pasos siguientes, hasta
+    # medianoche, solo actúan si no ha salido (reinicio, Amazon caído, rechazo).
     scheduler.add_job(
         run_weekly_deals_digest,
         "cron",
         day_of_week="sun",
-        hour=22,
-        minute=30,
+        hour="22-23",
+        minute="2-59/5",
         args=[settings],
         id="weekly_deals_digest",
+    )
+    scheduler.add_job(
+        run_weekly_digest_check,
+        "cron",
+        day_of_week="mon",
+        hour=9,
+        minute=3,
+        args=[settings],
+        id="weekly_deals_digest_check",
         misfire_grace_time=3600,
     )
     # Las colas de redes van cada 5 min y desfasadas 2-4 min respecto a las

@@ -21,7 +21,8 @@ JOBS = {
     "run_analytics_cleanup": ("cleanup_analytics", "cron[hour='3', minute='30']"),
     "run_due_alert_digest": ("nightly_alert_digest", "cron[hour='21', minute='0']"),
     "run_awin_feed_sync": ("sync_awin_feeds", "cron[hour='5', minute='17']"),
-    "run_weekly_deals_digest": ("weekly_deals_digest", "cron[day_of_week='sun', hour='22', minute='30']"),
+    "run_weekly_deals_digest": ("weekly_deals_digest", "cron[day_of_week='sun', hour='22-23', minute='2-59/5']"),
+    "run_weekly_digest_check": ("weekly_deals_digest_check", "cron[day_of_week='mon', hour='9', minute='3']"),
     "run_instagram_queue": ("publish_instagram_queue", "cron[minute='2-59/5']"),
     "run_whatsapp_queue": ("publish_whatsapp_queue", "cron[minute='4-59/5']"),
     "run_facebook_queue": ("publish_facebook_queue", "cron[minute='3-59/5']"),
@@ -55,7 +56,7 @@ def test_un_arranque_con_retraso_no_salta_el_trabajo_del_dia():
     scheduler.start(paused=True)
     try:
         for job in scheduler.get_jobs():
-            grace = 3600 if job.id == "weekly_deals_digest" else 300
+            grace = 3600 if job.id == "weekly_deals_digest_check" else 300
             assert (job.misfire_grace_time, job.coalesce, job.max_instances) == (grace, True, 1), job.func.__name__
     finally:
         scheduler.shutdown(wait=False)

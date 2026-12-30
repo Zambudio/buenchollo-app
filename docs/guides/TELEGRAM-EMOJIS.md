@@ -26,8 +26,8 @@ Cómo se elige (`link_icon_for`):
 
 1. Si se conoce el chollo (publicación desde el panel con `deal_id`), manda el **nombre de
    su tienda**: el enlace de Awin (`tidd.ly`, `awin1.com`) no dice de qué tienda es.
-2. Si no, el **dominio** del enlace de esa línea (cada 🛒 del resumen semanal se decide
-   por separado).
+2. Si no, el **dominio** del enlace de esa línea. En el resumen semanal cada 🛒 se decide
+   por separado, con la tienda y el enlace de su chollo.
 3. Si nada coincide, el genérico.
 
 ## Añadir el icono de una tienda
