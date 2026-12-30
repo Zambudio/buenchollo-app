@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core import events
 from app.core.config import get_settings
+from app.modules.deals.domain.week import MADRID
 from app.modules.telegram.application import weekly_publication as wp
 from app.modules.telegram.application.post_generator import TelegramPostGenerator
 from app.modules.telegram.application.weekly_digest import WeeklyDigestService
@@ -28,8 +29,8 @@ pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
 async def world(monkeypatch):
     engine = create_async_engine(get_settings().database_url, connect_args={"statement_cache_size": 0})
     channel_id = f"-100{uuid.uuid4().int % 10**10}"
-    # La clave es la semana: cada prueba usa la suya.
-    now = NOW + timedelta(days=7 * (uuid.uuid4().int % 5000))
+    # La clave es la semana: cada prueba usa la suya, siempre a las 22:30 de Madrid (también en verano).
+    now = (NOW.astimezone(MADRID) + timedelta(weeks=uuid.uuid4().int % 5000)).astimezone(timezone.utc)
     settings = SETTINGS.model_copy(update={"telegram_main_channel_id": channel_id, "whatsapp_enabled": False,
                                            "telegram_admin_channel_id": ""})
 
