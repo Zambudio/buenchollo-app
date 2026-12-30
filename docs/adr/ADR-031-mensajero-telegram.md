@@ -36,5 +36,8 @@ del 2026-12-23 conservó iconos, formato y enlaces, sin remitente. El dueño qui
 - Un contenedor más, con 192 MB como máximo, y una sesión que Telegram puede cerrar: entonces avisa una vez y sigue el bot.
 - Quien administre el NAS controla la cuenta. Telegram puede limitar cuentas automatizadas; el ritmo es bajo, sin garantía.
 - Publicar en el canal principal un chollo que salió hace menos de 10 minutos pide confirmación.
+- **El resumen del domingo sale por la misma vía** (2026-12-30): una clave por semana (`w-<domingo>`) impide repetirlo. Solo se reintenta lo
+  que es seguro que no salió (un rechazo, o una duda que el mensajero cierra como `no_salio`), hasta 3 veces y sin volver a encolar WhatsApp. A mano solo
+  se admite en domingo: otro día llevaría otra clave y esa semana saldría dos veces. Sus rechazos (`source = panel`) no gastan los intentos de la noche.
 - **Las manuales salen directas al canal principal** (2026-12-23): el paso por Admin y el reenvío a mano solo servían para los iconos. Admin queda para
   revisar algo antes.

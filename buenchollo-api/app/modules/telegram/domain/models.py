@@ -26,7 +26,7 @@ class TelegramPublication(Base):
     )
     channel_id: Mapped[str] = mapped_column(String(100), nullable=False)
     channel_kind: Mapped[str] = mapped_column(String(16), nullable=False)  # main | admin | other
-    source: Mapped[str] = mapped_column(String(16), nullable=False)  # panel | scheduled
+    source: Mapped[str] = mapped_column(String(16), nullable=False)  # panel | scheduled | weekly
     text: Mapped[str] = mapped_column(Text, nullable=False)
     image_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     price: Mapped[float | None] = mapped_column(Numeric(10, 2), nullable=True)
@@ -49,6 +49,8 @@ RELAY_OPEN = (RELAY_CALLING, RELAY_BOT, RELAY_DOUBTFUL)
 # se enseñan en el panel y se avisan.
 RELAY_SENT, RELAY_FAILED = "enviado", "fallido"
 RELAY_NOT_SENT, RELAY_UNKNOWN = "no_salio", "sin_confirmar"
+# Así empieza el `content` del resumen semanal; sigue el domingo.
+WEEKLY_CONTENT = "resumen:"
 
 
 class TelegramRelay(Base):

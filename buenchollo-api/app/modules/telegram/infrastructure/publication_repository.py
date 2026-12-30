@@ -1,4 +1,6 @@
-from sqlalchemy import select
+from datetime import datetime
+
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.telegram.domain.models import TelegramPublication
@@ -30,3 +32,9 @@ class TelegramPublicationRepository:
             .limit(1)
         )
         return result.scalars().first()
+
+    async def exists_since(self, channel_id: str, source: str, since: datetime) -> bool:
+        return bool(await self.session.scalar(select(exists().where(
+            TelegramPublication.channel_id == channel_id, TelegramPublication.source == source,
+            TelegramPublication.sent_at >= since,
+        ))))

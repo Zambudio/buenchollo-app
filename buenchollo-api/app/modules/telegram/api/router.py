@@ -28,7 +28,8 @@ from app.modules.telegram.application.main_channel import build_main_channel_pub
 from app.modules.telegram.application.post_generator import TelegramPostGenerator
 from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
 from app.modules.telegram.application.whatsapp_formatter import to_whatsapp_text
-from app.modules.telegram.application.weekly_digest import announce_to_whatsapp, build_weekly_digest_service
+from app.modules.telegram.application.weekly_digest import build_weekly_digest_service
+from app.modules.telegram.application.weekly_publication import build_weekly_publisher
 from app.modules.telegram.application.publications import (
     channel_kind, record_safely, repeated_on_purpose, with_current_price,
 )
@@ -467,18 +468,18 @@ async def send_weekly_digest(
     settings: Settings = Depends(get_settings),
     current_user=Depends(require_admin),
 ):
-    """Envía ahora el resumen semanal al canal Admin y, con WHATSAPP_ENABLED, al Canal de WhatsApp."""
-    service = build_weekly_digest_service(db, settings)
-    digest = await service.preview()
-    sent = await run_in_threadpool(service.send, digest)
-    if sent:
-        await announce_to_whatsapp(service, digest, settings)
+    """Publica ahora el resumen semanal en el canal principal y, con WHATSAPP_ENABLED, en el
+    Canal de WhatsApp. Solo en domingo: cuenta como el de esa semana y la tarea ya no lo repite."""
+    _require_telegram(settings)
+    if not settings.telegram_main_channel_id:
+        raise TelegramChannelNotConfigured()
+    digest, sent = await build_weekly_publisher(db, settings).publish_by_hand(datetime.now(timezone.utc))
     await audit_log(
         db,
         user_id=str(current_user.id),
         action="telegram.weekly_digest.send",
         target_type="channel",
-        target_id="admin",
+        target_id="main",
         payload={"count": digest.count, "sent": sent},
     )
     return WeeklyDigestResponse(

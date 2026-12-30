@@ -253,6 +253,24 @@ def test_get_product_previews_respuesta_vacia_sin_errores_por_item_es_fallo_del_
         other.get_product_previews(["B0AAAAAAAA"])
 
 
+def test_sin_datos_se_distingue_de_amazon_caido(monkeypatch) -> None:
+    """Sigue siendo un fallo del proveedor para todos; quien quiera, puede distinguirlo."""
+    from app.modules.products.application.preview_product_from_url import (
+        ProductDataMissingError, ProductProviderUnavailableError,
+    )
+
+    assert issubclass(ProductDataMissingError, ProductProviderUnavailableError)
+    with pytest.raises(ProductDataMissingError):
+        _previews_client(monkeypatch, [], []).get_product_previews(["B0AAAAAAAA"])
+    throttled = _previews_client(monkeypatch, [], [{"code": "TooManyRequests", "message": "B0AAAAAAAA throttled"}])
+    with pytest.raises(ProductProviderUnavailableError) as error:
+        throttled.get_product_previews(["B0AAAAAAAA"])
+    assert not isinstance(error.value, ProductDataMissingError)
+    # Un error solo de ese producto no es Amazon caído.
+    with pytest.raises(ProductDataMissingError):
+        _previews_client(monkeypatch, [], [{"code": "ItemError", "message": "x"}]).get_product_previews(["B0AAAAAAAA"])
+
+
 def test_get_product_previews_vacio_no_llama_a_amazon(monkeypatch) -> None:
     settings = Settings(amazon_client_id="client", amazon_client_secret="secret", amazon_affiliate_tag="tag-21")
     client = AmazonProductClient(settings)

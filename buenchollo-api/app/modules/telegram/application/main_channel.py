@@ -87,16 +87,18 @@ class MainChannelPublisher:
 
     async def publish(
         self, bot, *, key: str, content: str, title: str, source: str, confirmed: bool = False,
-        doubts_since: datetime | None = None, **post,
+        doubts_since: datetime | None = None, use_relay: bool = True, **post,
     ) -> str | None:
         """Como `send_deal_post`: el texto que salió, o None si no se publicó. Lo que
-        pasó queda en `bot.last_*`, igual que si lo hubiera enviado él."""
+        pasó queda en `bot.last_*`, igual que si lo hubiera enviado él. Con `use_relay`
+        en False (mensajero apagado), el bot, con el mismo encargo."""
         photo, usable = await self._photo(bot, post)
-        health = await asyncio.to_thread(self._client.health) if usable else None
+        health = await asyncio.to_thread(self._client.health) if usable and use_relay else None
         ready = health is not None and health.ready
         if not ready:
             logger.warning("Post del canal principal por el bot, sin iconos animados: %s", (
                 "la foto no se puede pasar al mensajero" if not usable
+                else "el mensajero está apagado" if not use_relay
                 else health.reason if health else "el mensajero no responde"
             ))
         key = await self._relays.open(

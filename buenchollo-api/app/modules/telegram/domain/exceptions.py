@@ -39,6 +39,11 @@ class TelegramUnresolvedDoubt(TelegramAlreadyPublished):
         super().__init__("Un envío anterior de este chollo quedó sin confirmar. Míralo en el canal y márcalo como revisado en el panel antes de repetirlo.")
 
 
+class WeeklyDigestOnlyOnSunday(ConflictError):
+    def __init__(self) -> None:
+        super().__init__("El resumen semanal solo se puede publicar a mano en domingo: otro día saldría dos veces.")
+
+
 class TelegramDoubtNotFound(NotFoundError):
     def __init__(self) -> None:
         super().__init__("Esa publicación ya no está en la lista")

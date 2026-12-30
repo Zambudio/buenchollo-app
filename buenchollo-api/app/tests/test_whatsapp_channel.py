@@ -679,27 +679,6 @@ async def test_strip_prices_false_conserva_los_precios_aunque_haya_imagen():
     assert "29,99" in session.add.call_args.args[0].text
 
 
-@pytest.mark.asyncio
-async def test_resumen_semanal_avisa_a_whatsapp_solo_si_esta_activo(monkeypatch):
-    from app.core import events
-    from app.modules.telegram.application.weekly_digest import announce_to_whatsapp
-
-    seen = []
-
-    async def fake_publish(event):
-        seen.append(event)
-
-    monkeypatch.setattr(events, "publish", fake_publish)
-    service = MagicMock(last_image=b"IMG")
-    digest = MagicMock(telegram_text="pie", full_text="completo", whatsapp_text="*wa*")
-
-    await announce_to_whatsapp(service, digest, _settings(whatsapp_enabled=False))
-    await announce_to_whatsapp(service, digest, _settings(whatsapp_channels="main"))
-    assert seen == []
-    await announce_to_whatsapp(service, digest, _settings())
-    assert seen[0].telegram_text == "completo" and seen[0].image == b"IMG" and seen[0].whatsapp_text == "*wa*"
-
-
 # ── Sin copia «versión WhatsApp» al canal Admin con el Canal automático ──────
 
 @pytest.mark.asyncio
@@ -717,32 +696,6 @@ async def test_programadas_sin_copia_al_admin(monkeypatch):
     # Un canal que no publica en WhatsApp conserva la copia manual.
     await worker._send_whatsapp_copy(MagicMock(telegram_text="t", image_url=None), "-100otro")
     copy.assert_called_once()
-
-
-def test_resumen_semanal_sin_copia_al_admin(monkeypatch):
-    from app.modules.telegram.application import weekly_digest as wd
-
-    copy = MagicMock()
-    monkeypatch.setattr(wd, "send_whatsapp_copy", copy)
-    bot = MagicMock()
-    bot.send_photo_bytes.return_value = True
-    service = wd.WeeklyDigestService(MagicMock(), bot, lambda t: [], "-100admin", "https://x", whatsapp_copy=False)
-    monkeypatch.setattr(service, "collage", lambda digest: b"IMG")
-    digest = MagicMock(telegram_text="pie", caption_fits=True)
-
-    assert service.send(digest) is True
-    copy.assert_not_called()
-    assert service.last_image == b"IMG"
-
-
-def test_el_resumen_semanal_apaga_la_copia_con_whatsapp_activo():
-    from app.modules.telegram.application.weekly_digest import build_weekly_digest_service
-
-    session = MagicMock()
-    assert build_weekly_digest_service(session, _settings()).whatsapp_copy is False
-    # Con solo `main`, el resumen (que sale en el Admin) no va a WhatsApp: se conserva la copia.
-    assert build_weekly_digest_service(session, _settings(whatsapp_channels="main")).whatsapp_copy is True
-
 
 
 # ── Revisión de código (2026-11-26) ─────────────────────────────────────────

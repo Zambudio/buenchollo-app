@@ -106,7 +106,7 @@ de los identificadores seudónimos, no descifra datos anteriores.
 | `TELEGRAM_RELAY_ENABLED` | `false` por defecto; `true`: el canal principal lo publica el mensajero y el bot queda de reserva ([ADR-031](../adr/ADR-031-mensajero-telegram.md), guía [`MENSAJERO-SERVICIO.md`](../guides/MENSAJERO-SERVICIO.md)) |
 | `TELEGRAM_RELAY_URL` | URL interna del mensajero (`http://buenchollo-mensajero:8080`) |
 | `TELEGRAM_RELAY_TOKEN` | Secreto compartido entre la API y el mensajero |
-| `WEEKLY_DIGEST_ENABLED` | `true` (por defecto): resumen semanal de los domingos |
+| `WEEKLY_DIGEST_ENABLED` | `true` (por defecto): resumen semanal de los domingos, en el canal principal de Telegram |
 | `PUBLIC_SITE_URL` | URL pública de la web para los enlaces (`https://buenchollotech.com`) |
 | `DEAL_CARD_ENABLED` | `true` (por defecto): la imagen de cada chollo es la tarjeta de oferta ([ADR-021](../adr/ADR-021-tarjeta-oferta-telegram.md)); `false`: la foto del producto tal cual |
 
