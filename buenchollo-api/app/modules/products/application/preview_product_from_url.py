@@ -25,6 +25,10 @@ class ProductProviderBusyError(ProductProviderUnavailableError):
         self.rate_limited = rate_limited
 
 
+class ProductDataMissingError(ProductProviderUnavailableError):
+    """El proveedor ha contestado, pero sin datos de lo que se le pidió."""
+
+
 # ── Puertos (abstracciones del dominio/aplicación) ───────────────────────────
 
 class ProductPreviewProvider(Protocol):

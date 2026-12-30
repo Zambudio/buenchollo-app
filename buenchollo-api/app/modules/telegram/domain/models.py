@@ -49,6 +49,8 @@ RELAY_OPEN = (RELAY_CALLING, RELAY_BOT, RELAY_DOUBTFUL)
 # se enseñan en el panel y se avisan.
 RELAY_SENT, RELAY_FAILED = "enviado", "fallido"
 RELAY_NOT_SENT, RELAY_UNKNOWN = "no_salio", "sin_confirmar"
+# Así empieza el `content` del resumen semanal; sigue el domingo.
+WEEKLY_CONTENT = "resumen:"
 
 
 class TelegramRelay(Base):

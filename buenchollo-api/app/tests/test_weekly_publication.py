@@ -9,9 +9,10 @@ import pytest
 from app.core import events
 from app.core.config import Settings
 from app.modules.telegram.application import weekly_publication as wp
+from app.modules.telegram.application.doubts import notice
 from app.modules.telegram.application.post_generator import TelegramPostGenerator
 from app.modules.telegram.application.weekly_digest import WeeklyDigestService
-from app.modules.telegram.domain.exceptions import TelegramAlreadyPublished
+from app.modules.telegram.domain.exceptions import TelegramAlreadyPublished, WeeklyDigestOnlyOnSunday
 from app.tests.test_main_channel import ADMIN, MAIN, SETTINGS, Channel, FakeBot, FakeRelays, FakeService, publisher
 from app.tests.test_weekly_digest import NOW, FakeAmazon, FakeRepo, _deal, _png
 
@@ -24,17 +25,28 @@ class Relays(FakeRelays):
     def __init__(self):
         super().__init__()
         self.closed_at = datetime.now(timezone.utc) - timedelta(minutes=10)
+        self.sources, self.reported = {}, set()
 
     async def open(self, key, *, content, **kwargs):
-        failed = sum(state == "fallido" for state in self.rows.values())
+        failed = sum(state in ("fallido", "no_salio") for state in self.rows.values())
         self.content = content
-        return await super().open(f"{key}.{failed + 1}" if failed else key, content=content, **kwargs)
+        key = await super().open(f"{key}.{failed + 1}" if failed else key, content=content, **kwargs)
+        self.sources[key] = kwargs["source"]
+        return key
+
+    async def claim_notice(self, key):
+        first = key not in self.reported
+        self.reported.add(key)
+        return first
 
     async def attempts(self, channel_id, content):
         assert channel_id == MAIN
         return [
-            SimpleNamespace(state=s, created_at=self.closed_at, closed_at=self.closed_at, message_id=77)
-            for s in self.rows.values()
+            SimpleNamespace(
+                key=k, state=s, source=self.sources.get(k, "auto"), created_at=self.closed_at, closed_at=self.closed_at,
+                message_id=77,
+            )
+            for k, s in self.rows.items()
         ]
 
 
@@ -198,6 +210,22 @@ async def test_si_el_proceso_cae_tras_enviarlo_se_avisa_una_vez_de_whatsapp(monk
 
 
 @pytest.mark.asyncio
+async def test_el_aviso_de_whatsapp_sale_una_vez_aunque_no_se_pueda_registrar(monkeypatch):
+    world = World(monkeypatch)
+    world.relays.rows["w-2026-11-22"] = "enviado"
+
+    async def broken(publication):
+        raise ConnectionError("BD caída")
+
+    world.publications.add = broken
+    for step in range(4):
+        world.restart()
+        await world.weekly.run_due(NOW + timedelta(minutes=5 * step))
+    await world.weekly.check_last(NOW + timedelta(hours=11))
+    assert len(world.events) == 1
+
+
+@pytest.mark.asyncio
 async def test_recien_enviado_por_otro_proceso_no_avisa_todavia(monkeypatch):
     world = World(monkeypatch)
     world.relays.rows["w-2026-11-22"] = "enviado"
@@ -233,13 +261,79 @@ async def test_el_lunes_avisa_si_no_salio(monkeypatch):
     [alert] = world.events
     assert "16–22 de noviembre" in alert.text and "no ha salido" in alert.text
 
-    # Si salió, está en duda o ya se avisó de los tres rechazos, no dice nada.
-    for rows in (["enviado"], ["sin_confirmar"], ["no_salio"], ["fallido"] * 3):
+    # Solo calla si salió o está en duda, que se avisa aparte.
+    for rows, alerts in (
+        (["enviado"], 0), (["sin_confirmar"], 0), (["dudoso"], 0), (["fallido", "enviado"], 0),
+        (["no_salio"], 1), (["fallido"], 1), (["fallido"] * 3, 1),
+    ):
         world = World(monkeypatch)
         world.publications.rows.append("ya registrada")
         world.relays.rows = dict(enumerate(rows))
         await world.weekly.check_last(monday)
-        assert world.events == []
+        assert len(world.events) == alerts, rows
+
+
+@pytest.mark.asyncio
+async def test_los_rechazos_a_mano_no_gastan_los_intentos_de_la_noche(monkeypatch):
+    world = World(monkeypatch, service={"ready": False}, fail="rechazo")
+    for _ in range(3):
+        assert (await world.weekly.publish_by_hand(NOW - timedelta(hours=8)))[1] is False
+    assert set(world.relays.sources.values()) == {"panel"}
+    assert await world.weekly.run_due(NOW) is False and world.events == []
+    world.bot.fail = None
+    assert await world.weekly.run_due(NOW + timedelta(minutes=5)) is True
+    assert world.channel.posts == ["bot"]
+
+
+@pytest.mark.asyncio
+async def test_a_mano_solo_en_domingo(monkeypatch):
+    """Otro día llevaría otra clave: esa semana saldría dos veces."""
+    world = World(monkeypatch)
+    for days in (-1, 1):
+        with pytest.raises(WeeklyDigestOnlyOnSunday):
+            await world.weekly.publish_by_hand(NOW + timedelta(days=days))
+    assert world.channel.posts == [] and world.relays.rows == {}
+    assert (await world.weekly.publish_by_hand(NOW - timedelta(hours=8)))[1] is True
+    assert await world.weekly.run_due(NOW) is False
+    assert world.channel.posts == ["mensajero"]
+
+
+@pytest.mark.asyncio
+async def test_una_duda_que_no_salio_se_reintenta_sin_repetir_whatsapp(monkeypatch):
+    world = World(monkeypatch, service={"outcome": "dudoso"})
+    await world.weekly.run_due(NOW)
+    assert await world.weekly.run_due(NOW + timedelta(minutes=5)) is False  # todavía se está buscando
+    [key] = world.relays.rows
+    world.relays.rows[key] = "no_salio"
+    world.channel.posts.clear()
+    world.service.outcome = "enviado"
+    assert await world.weekly.run_due(NOW + timedelta(minutes=10)) is True
+    assert await world.weekly.run_due(NOW + timedelta(minutes=15)) is False
+    assert world.channel.posts == ["mensajero"]
+    assert len(world.of(events.WhatsAppPostRequested)) == 1 and len(world.publications.rows) == 2
+
+
+def test_el_aviso_de_dudas_dice_que_el_resumen_si_se_reintenta():
+    def text(state, content):
+        return notice([SimpleNamespace(state=state, content=content, title="x")])
+
+    assert "sí se reintenta" in text("no_salio", wp._content(NOW))
+    assert "sí se reintenta" not in text("sin_confirmar", wp._content(NOW)) + text("no_salio", "otro")
+
+
+@pytest.mark.asyncio
+async def test_si_cayo_antes_de_whatsapp_el_reintento_si_lo_lleva(monkeypatch):
+    world = World(monkeypatch)
+    world.relays.rows["w-2026-11-22"] = "no_salio"
+    assert await world.weekly.run_due(NOW) is True
+    assert len(world.of(events.WhatsAppPostRequested)) == 1
+
+
+@pytest.mark.asyncio
+async def test_tres_que_no_salieron_agotan_los_intentos(monkeypatch):
+    world = World(monkeypatch)
+    world.relays.rows = {1: "no_salio", 2: "fallido", 3: "no_salio"}
+    assert await world.weekly.run_due(NOW) is False and world.channel.posts == []
 
 
 @pytest.mark.asyncio

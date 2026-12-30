@@ -13,6 +13,7 @@ import requests
 from app.core.config import Settings
 from app.core.ssrf import resolves_to_private_ip as _resolves_to_private_ip
 from app.modules.products.application.preview_product_from_url import (
+    ProductDataMissingError,
     ProductProviderBusyError,
     ProductProviderUnavailableError,
 )
@@ -102,6 +103,8 @@ MAX_ITEMS_PER_REQUEST = 10
 # Códigos de error por ítem que significan "este producto no existe o no se
 # puede consultar en amazon.es" (y no un fallo transitorio de la API).
 _NOT_FOUND_CODES = {"InvalidParameterValue", "ItemNotAccessible"}
+# Errores por producto que en realidad son de Amazon.
+_OVERLOADED = re.compile("TooMany|Throttl|Internal|Unavailable")
 _ASIN_TOKEN = r"(?<![A-Z0-9])(?:[0-9]{9}[0-9X]|[A-Z][A-Z0-9]{9})(?![A-Z0-9])"
 
 
@@ -237,7 +240,8 @@ class AmazonProductClient:
         Amazon declara inexistentes o inaccesibles en `errors`; los que faltan
         sin explicación se omiten (desconocidos). Una respuesta sin items ni
         errores por ítem se trata como fallo del lote: la revisión diaria
-        terminaría ofertas por un problema de Amazon."""
+        terminaría ofertas por un problema de Amazon. Si no hay señal de que el
+        problema sea suyo, el fallo es `ProductDataMissingError`."""
         if not self.settings.amazon_client_id or not self.settings.amazon_client_secret:
             raise ProductProviderUnavailableError("Faltan credenciales de Amazon en variables de entorno.")
         if not asins:
@@ -254,7 +258,8 @@ class AmazonProductClient:
             if item_asin in requested:
                 results[item_asin] = self._map_item(item, item_asin)
         if not results:
-            raise ProductProviderUnavailableError(
+            overloaded = any(_OVERLOADED.search(str(error.get("code") or "")) for error in errors)
+            raise (ProductProviderUnavailableError if overloaded else ProductDataMissingError)(
                 "Amazon devolvió una respuesta sin productos ni errores por producto"
             )
         return results

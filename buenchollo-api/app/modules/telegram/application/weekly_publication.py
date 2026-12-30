@@ -5,9 +5,12 @@ mensajero, con el bot de respaldo, y un encargo en `telegram_relays` con una cla
 semana. Ese encargo es lo que impide repetirlo, también tras una caída.
 
 La tarea da varios pasos hasta medianoche. Cada uno mira cómo quedó el anterior: si no
-hay nada apuntado, lo publica; si fue un rechazo seguro, lo reintenta; si salió o está en
+hay nada apuntado, lo publica; si es seguro que no salió, lo reintenta; si salió o está en
 duda, no hace nada (las dudas las resuelve y avisa `doubts.py`). El lunes se avisa si no
-consta ningún envío."""
+consta ningún envío.
+
+A mano solo se puede en domingo, con la misma clave; otro día la semana saldría dos veces.
+Sus rechazos no gastan los intentos de la noche."""
 
 import asyncio
 import logging
@@ -28,8 +31,10 @@ from app.modules.telegram.application.weekly_digest import (
     WeeklyDigest, WeeklyDigestService, build_weekly_digest_service, week_label,
 )
 from app.modules.telegram.application.whatsapp_copy import send_whatsapp_copy
-from app.modules.telegram.domain.exceptions import TelegramPublicationConflict
-from app.modules.telegram.domain.models import RELAY_FAILED, RELAY_SENT, TelegramRelay
+from app.modules.telegram.domain.exceptions import TelegramPublicationConflict, WeeklyDigestOnlyOnSunday
+from app.modules.telegram.domain.models import (
+    RELAY_FAILED, RELAY_NOT_SENT, RELAY_SENT, WEEKLY_CONTENT, TelegramRelay,
+)
 from app.modules.telegram.infrastructure.publication_repository import TelegramPublicationRepository
 from app.modules.telegram.infrastructure.relay_repository import TelegramRelayRepository
 from app.modules.telegram.infrastructure.telegram_bot import TelegramBot
@@ -39,6 +44,9 @@ logger = logging.getLogger(__name__)
 STARTS_AT = time(22, 30)
 MAX_ATTEMPTS = 3
 SOURCE = "weekly"
+# Quién lo pidió, en el encargo.
+AUTOMATIC, BY_HAND = "auto", "panel"
+NOT_OUT = (RELAY_FAILED, RELAY_NOT_SENT)
 # Lo que se deja a quien lo acaba de enviar para apuntarlo y pasarlo a WhatsApp.
 FINISH_WITHIN = timedelta(minutes=5)
 
@@ -49,7 +57,11 @@ def is_due(now: datetime) -> bool:
 
 
 def _content(now: datetime) -> str:
-    return f"resumen:{week_window(now).last_day.isoformat()}"
+    return f"{WEEKLY_CONTENT}{week_window(now).last_day.isoformat()}"
+
+
+def _spent(attempts: list[TelegramRelay]) -> int:
+    return sum(relay.source == AUTOMATIC and relay.state in NOT_OUT for relay in attempts)
 
 
 class WeeklyPublisher:
@@ -65,7 +77,7 @@ class WeeklyPublisher:
     async def run_due(self, now: datetime) -> bool:
         """Un paso del domingo. True si lo ha publicado."""
         attempts = await self._relays.attempts(self._chat, _content(now))
-        if await self._settled(attempts):
+        if await self._out_or_in_doubt(attempts) or _spent(attempts) >= MAX_ATTEMPTS:
             return False
         try:
             digest, sent = await self.publish(now)
@@ -75,17 +87,17 @@ class WeeklyPublisher:
         except ProductProviderUnavailableError as exc:
             logger.warning("Resumen semanal: Amazon no deja comprobar los precios (%s); se reintenta", exc)
             return False
-        if not sent and digest.deals and len(attempts) + 1 >= MAX_ATTEMPTS:
+        if not sent and digest.deals and _spent(attempts) + 1 >= MAX_ATTEMPTS:
             await self._alert(
-                f"⚠️ {digest.title}: no ha salido en el canal principal, Telegram lo ha rechazado {MAX_ATTEMPTS} "
-                "veces. No se reintenta solo."
+                f"⚠️ {digest.title}: no ha salido en el canal principal tras {MAX_ATTEMPTS} intentos. "
+                "No se reintenta solo."
             )
         return sent
 
     async def check_last(self, now: datetime) -> None:
         """El lunes: que una semana sin publicar no pase en silencio."""
         sunday = now - timedelta(days=1)
-        if await self._settled(await self._relays.attempts(self._chat, _content(sunday))):
+        if await self._out_or_in_doubt(await self._relays.attempts(self._chat, _content(sunday))):
             return
         logger.error("Resumen semanal: el del domingo no ha salido")
         await self._alert(
@@ -93,18 +105,24 @@ class WeeklyPublisher:
             "No se publica solo; el motivo está en el registro del scheduler."
         )
 
-    async def publish(self, now: datetime) -> tuple[WeeklyDigest, bool]:
+    async def publish_by_hand(self, now: datetime) -> tuple[WeeklyDigest, bool]:
+        if now.astimezone(MADRID).weekday() != 6:
+            raise WeeklyDigestOnlyOnSunday()
+        return await self.publish(now, BY_HAND)
+
+    async def publish(self, now: datetime, asked_by: str = AUTOMATIC) -> tuple[WeeklyDigest, bool]:
         """Lo publica una sola vez por semana. False: no había chollos o es seguro que no salió.
         Lanza si ya salió, se está enviando o quedó en duda."""
         digest = await self._digests.preview(now)
         if not digest.deals:
             logger.warning("Resumen semanal: ningún chollo de la semana; no se envía")
             return digest, False
+        in_whatsapp = await self._already_in_whatsapp(now)
         image = await asyncio.to_thread(self._digests.collage, digest)
         await self._session.commit()  # sin transacción abierta mientras se envía
         relay = {
             "key": f"w-{digest.window.last_day.isoformat()}", "content": _content(now), "title": digest.title,
-            "source": "auto",
+            "source": asked_by,
         }
         text = await self._main_channel.publish(
             self._bot, text=digest.telegram_text, entities_for=self._digests.entities_for(digest), image_url=None,
@@ -124,9 +142,16 @@ class WeeklyPublisher:
             await self._session.commit()
         logger.info("Resumen semanal publicado en el canal principal (%d chollos)", digest.count)
         message_id = self._bot.last_message_id  # la copia de WhatsApp lo pisa
-        await self._to_whatsapp(digest, image)
+        if not in_whatsapp:
+            await self._to_whatsapp(digest, image)
         await self._record(digest.full_text, message_id)
         return digest, True
+
+    async def _already_in_whatsapp(self, now: datetime) -> bool:
+        """Una duda también va a WhatsApp, y lo registrado ya pasó por ahí. Si al final no
+        salió en Telegram, el reintento no lo lleva otra vez."""
+        not_out = [r for r in await self._relays.attempts(self._chat, _content(now)) if r.state == RELAY_NOT_SENT]
+        return bool(not_out) and await self._publications.exists_since(self._chat, SOURCE, not_out[0].created_at)
 
     async def _to_whatsapp(self, digest: WeeklyDigest, image: bytes | None) -> None:
         """A la cola del Canal o, si el canal principal no cuenta para WhatsApp, copia al Admin."""
@@ -148,17 +173,18 @@ class WeeklyPublisher:
         )
         await self._session.commit()
 
-    async def _settled(self, attempts: list[TelegramRelay]) -> bool:
-        """Si ya no hay que publicarlo: salió, está en duda o se agotaron los intentos."""
-        other = [relay for relay in attempts if relay.state != RELAY_FAILED]
+    async def _out_or_in_doubt(self, attempts: list[TelegramRelay]) -> bool:
+        other = [relay for relay in attempts if relay.state not in NOT_OUT]
         for relay in other:
             if relay.state == RELAY_SENT and relay.closed_at <= datetime.now(timezone.utc) - FINISH_WITHIN:
                 await self._report_unfinished(relay)
-        return bool(other) or len(attempts) >= MAX_ATTEMPTS
+        return bool(other)
 
     async def _report_unfinished(self, relay: TelegramRelay) -> None:
         if await self._publications.exists_since(self._chat, SOURCE, relay.created_at):
             return
+        if not await self._relays.claim_notice(relay.key):
+            return  # ya se avisó, aunque no se pudiera registrar
         logger.error("Resumen semanal: salió en Telegram, pero el proceso no terminó")
         await self._record("Los chollos de la semana (sin el texto: el proceso cayó al enviarlo)", relay.message_id)
         await self._alert(

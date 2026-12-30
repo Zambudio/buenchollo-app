@@ -469,11 +469,11 @@ async def send_weekly_digest(
     current_user=Depends(require_admin),
 ):
     """Publica ahora el resumen semanal en el canal principal y, con WHATSAPP_ENABLED, en el
-    Canal de WhatsApp. En domingo cuenta como el de esa semana: la tarea ya no lo repite."""
+    Canal de WhatsApp. Solo en domingo: cuenta como el de esa semana y la tarea ya no lo repite."""
     _require_telegram(settings)
     if not settings.telegram_main_channel_id:
         raise TelegramChannelNotConfigured()
-    digest, sent = await build_weekly_publisher(db, settings).publish(datetime.now(timezone.utc))
+    digest, sent = await build_weekly_publisher(db, settings).publish_by_hand(datetime.now(timezone.utc))
     await audit_log(
         db,
         user_id=str(current_user.id),

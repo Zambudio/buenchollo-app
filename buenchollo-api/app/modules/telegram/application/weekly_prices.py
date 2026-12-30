@@ -9,6 +9,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Protocol
 
 from app.core.discount import DiscountTooLow, ensure_discount, shown_discount
+from app.modules.products.application.preview_product_from_url import ProductDataMissingError
 from app.modules.products.domain.entities import ProductPreview
 from app.modules.products.infrastructure.amazon_client import is_amazon_url
 
@@ -17,6 +18,31 @@ logger = logging.getLogger(__name__)
 
 class PriceSource(Protocol):
     def get_product_previews(self, asins: list[str]) -> dict[str, ProductPreview | None]: ...
+
+
+class DigestPrices:
+    """Amazon para un resumen: un producto sin datos no para a los demás. Un lote entero
+    sin datos se pregunta uno a uno; si aún no ha dado ninguno, el fallo es de Amazon."""
+
+    def __init__(self, source: PriceSource) -> None:
+        self._source, self._answered = source, False
+
+    def get_product_previews(self, asins: list[str]) -> dict[str, ProductPreview | None]:
+        found = self._ask(asins)
+        if not found and len(asins) > 1:
+            for asin in asins:
+                found |= self._ask([asin])
+            if not found and not self._answered:
+                raise ProductDataMissingError("Amazon no da datos de ningún producto")
+        self._answered = self._answered or bool(found)
+        return found
+
+    def _ask(self, asins: list[str]) -> dict[str, ProductPreview | None]:
+        try:
+            return self._source.get_product_previews(asins)
+        except ProductDataMissingError:
+            logger.info("Resumen semanal: Amazon no da datos de %s", ", ".join(asins))
+            return {}
 
 
 @dataclass(frozen=True)

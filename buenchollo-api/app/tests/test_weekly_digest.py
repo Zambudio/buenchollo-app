@@ -9,7 +9,9 @@ from types import SimpleNamespace
 import pytest
 from PIL import Image
 
-from app.modules.products.application.preview_product_from_url import ProductProviderBusyError
+from app.modules.products.application.preview_product_from_url import (
+    ProductDataMissingError, ProductProviderBusyError, ProductProviderUnavailableError,
+)
 from app.modules.telegram.application import weekly_digest as wd
 from app.modules.telegram.application.post_generator import (
     AMAZON_LINK_ICON, GENERIC_LINK_ICON, LINK_TEXT, LINK_URL, STORE_LINK_ICONS, TelegramPostGenerator,
@@ -115,7 +117,10 @@ class FakeAmazon:
         assert len(asins) <= 10
         self.asked += asins
         same = SimpleNamespace(in_stock=True, current_price=99.99)
-        return {a: self.changes.get(a, same) for a in asins if self.changes.get(a, same) != "sin dato"}
+        found = {a: self.changes.get(a, same) for a in asins if self.changes.get(a, same) != "sin dato"}
+        if not found:  # como el cliente real
+            raise ProductDataMissingError("sin datos")
+        return found
 
 
 def _service(deals, amazon=None, guard=None):
@@ -225,6 +230,38 @@ async def test_agotado_o_sin_rebaja_deja_su_sitio_al_siguiente():
     })
     digest = await _service(deals, amazon).preview(NOW)
     assert [d.title for d in digest.deals] == [f"Producto {i}" for i in range(5, 15)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("missing", [["B000000010"], ["B000000010", "B000000011"]])
+async def test_un_lote_sin_datos_solo_pierde_esos_productos(missing):
+    """El último lote puede traer un solo producto: que falte no para el resumen."""
+    deals = [_deal(i, external_id=f"B0000000{i:02d}") for i in range(10 + len(missing))]
+    amazon = FakeAmazon({"B000000000": None} | dict.fromkeys(missing, "sin dato"))
+    digest = await _service(deals, amazon).preview(NOW)
+    assert [d.title for d in digest.deals] == [f"Producto {i}" for i in range(1, 10)]
+
+
+@pytest.mark.asyncio
+async def test_un_lote_vacio_se_pregunta_uno_a_uno():
+    """Un lote entero vacío puede ser un tropiezo de Amazon: no se tiran 10 chollos por eso."""
+    class Clumsy(FakeAmazon):
+        def get_product_previews(self, asins):
+            if len(asins) > 1:
+                raise ProductDataMissingError("sin datos")
+            return super().get_product_previews(asins)
+
+    digest = await _service([_deal(i, external_id=f"B0000000{i:02d}") for i in range(10)], Clumsy()).preview(NOW)
+    assert digest.count == 10
+
+
+@pytest.mark.asyncio
+async def test_amazon_sin_datos_de_nada_es_un_fallo_de_amazon():
+    deals = [_deal(i, external_id=f"B0000000{i:02d}") for i in range(40)]
+    amazon = FakeAmazon({d.external_id: "sin dato" for d in deals})
+    with pytest.raises(ProductProviderUnavailableError):
+        await _service(deals, amazon).preview(NOW)
+    assert len(amazon.asked) == 20  # el primer lote y uno a uno; no insiste con los demás
 
 
 @pytest.mark.asyncio

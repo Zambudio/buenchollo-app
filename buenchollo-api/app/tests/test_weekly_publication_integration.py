@@ -138,3 +138,24 @@ async def test_el_reintento_tras_un_rechazo_lleva_otra_clave(world):
         FakeBot._post = good
     assert await world.run() is True
     assert sorted(r.state for r in await world.rows()) == ["enviado", "fallido"]
+
+
+async def test_una_duda_que_no_salio_se_reintenta_y_whatsapp_no_se_repite(world, monkeypatch):
+    copies = []
+    monkeypatch.setattr(wp, "send_whatsapp_copy", lambda bot, **kwargs: copies.append(kwargs))
+    world.service.outcome = "dudoso"
+    await world.run()
+    assert [r.state for r in await world.rows()] == ["dudoso"]
+    assert await world.run() is False
+    await world.set(state="no_salio", closed_at=datetime.now(timezone.utc))
+    world.service.outcome = "enviado"
+    assert await world.run() is True and await world.run() is False
+    assert sorted(r.state for r in await world.rows()) == ["enviado", "no_salio"]
+    assert len(copies) == 1
+
+
+async def test_el_aviso_de_un_envio_a_medias_lo_da_un_solo_proceso(world):
+    await world.run()
+    [relay] = await world.rows()
+    relays = TelegramRelayRepository(world.session)
+    assert sorted(await asyncio.gather(*(relays.claim_notice(relay.key) for _ in range(4)))) == [False] * 3 + [True]

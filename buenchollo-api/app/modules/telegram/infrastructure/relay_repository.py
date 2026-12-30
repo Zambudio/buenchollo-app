@@ -87,6 +87,15 @@ class TelegramRelayRepository:
                 TelegramRelay.channel_id == channel_id, TelegramRelay.content == content,
             ).order_by(TelegramRelay.created_at)))
 
+    async def claim_notice(self, key: str) -> bool:
+        """True solo para el primero que va a avisar de ese encargo."""
+        async with self._open_session() as session:
+            result = await session.execute(update(TelegramRelay).where(
+                TelegramRelay.key == key, TelegramRelay.notified_at.is_(None),
+            ).values(notified_at=func.now()).execution_options(synchronize_session=False))
+            await session.commit()
+            return result.rowcount == 1
+
     async def move(
         self, key: str, before: Iterable[str], after: str, *, message_id: int | None = None, reason: str | None = None,
     ) -> bool:

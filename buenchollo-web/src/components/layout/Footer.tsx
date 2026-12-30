@@ -108,7 +108,11 @@ export function Footer() {
           </p>
         </div>
       </div>
-      <div className="border-t border-surface-700 px-6 py-4 text-center text-xs font-mono text-muted-foreground">
+      {/* En Nochevieja, el año del servidor y el del navegador pueden no coincidir. */}
+      <div
+        suppressHydrationWarning
+        className="border-t border-surface-700 px-6 py-4 text-center text-xs font-mono text-muted-foreground"
+      >
         © {new Date().getFullYear()} BuenChollo Tech · v1.0
       </div>
     </footer>

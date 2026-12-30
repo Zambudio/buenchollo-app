@@ -28,7 +28,7 @@ from app.modules.telegram.application.post_generator import (
     AMAZON_LINK_ICON, LINK_EMOJI, LINK_TEXT, TelegramPostGenerator, _format_price_es, link_icon_for,
 )
 from app.modules.telegram.application.weekly_collage import CollageItem, build_collage
-from app.modules.telegram.application.weekly_prices import PriceSource, with_current_prices
+from app.modules.telegram.application.weekly_prices import DigestPrices, PriceSource, with_current_prices
 from app.modules.telegram.application.whatsapp_formatter import to_whatsapp_text
 from app.modules.telegram.infrastructure.telegram_bot import TelegramBot
 
@@ -308,9 +308,10 @@ class WeeklyDigestService:
         """Los 10 mejores que siguen valiendo. El que ya no, deja su sitio al siguiente."""
         valid: list = []
         batch: list = []
+        prices = DigestPrices(self.prices)
 
         async def check() -> None:
-            valid.extend(await asyncio.to_thread(with_current_prices, batch[:], self.prices))
+            valid.extend(await asyncio.to_thread(with_current_prices, batch[:], prices))
             batch.clear()
 
         async for deal in weekly_ranking(self.deal_repo, self.guard, now):
