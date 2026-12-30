@@ -1,17 +1,24 @@
 # PROJECT_STATUS — BuenCholloTech
 
-*Última actualización de producción: 2026-12-27 (#254, release #255).*
+*Última actualización de producción: 2026-12-31 (#258 y #260, release #259).*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
-## 2026-12-30 · «Los chollos de la semana», siempre con 10 y en el canal principal (pendiente de desplegar)
+## 2026-12-30 · «Los chollos de la semana», siempre con 10 y en el canal principal (#258, desplegada el 31-dic a las 00:21)
 
 - **Problema**: el del 27-dic salió con 7 chollos y solo en Admin. Había de sobra (159 publicados esa semana), pero las URL a la vista no cabían en los 1024
   caracteres del pie de foto y se quitaban chollos. A WhatsApp fueron los mismos 7. El envío a Admin era el diseño original.
 - **Ahora** ([detalle](docs/project/11-current-state.md)): enlaces detrás de «Ver en Amazon», precio consultado en Amazon al salir y publicación por el mensajero,
   una sola vez por semana, con reintento tras un reinicio y aviso si no sale ([ADR-031](docs/adr/ADR-031-mensajero-telegram.md)).
 - **Hora**: 22:32 en vez de 22:30, para no coincidir con las programadas y automáticas (pasos cada 5 min). El 27-dic una automática salió a la vez.
-- **Sin** migración, variables ni dependencias nuevas.
+- **De la revisión**: a mano solo se publica en domingo, y sus rechazos no gastan los intentos de la noche. Un producto sin datos en Amazon se descarta
+  sin parar el resumen. Lo que es seguro que no salió se reintenta. El año del pie de la web ya no da error de hidratación en Nochevieja.
+- **Limitación conocida**: si el proceso cae después de encolar WhatsApp y antes de registrarlo, y luego consta que Telegram no salió, el reintento lo pide
+  otra vez. La cola descarta el texto idéntico durante 24 h: solo se duplicaría si además cambia un precio o un chollo.
+- **Con ella** (#260): `ws` 8.23.2 y `js-yaml` 4.3.3, por avisos de gravedad alta publicados el 30-dic.
+- **Instalación**: release #259, `e87dbec`. Sin migración ni variables nuevas.
+- **Volver atrás**: el share a `64c469d` y `docker restart buenchollo-api buenchollo-scheduler`.
+- **Por ver**: la primera salida real, el domingo 3-ene a las 22:32, y que WhatsApp acepte el texto con la imagen (unos 1.900 caracteres; hasta ahora, 1.351).
 
 ## 2026-12-27 · El blog nombra el producto que enlaza (#254, desplegada a las 10:54)
 
