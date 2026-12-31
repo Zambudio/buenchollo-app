@@ -10,6 +10,7 @@ import pytest
 
 from app.modules.catalog.domain.offer_rules import Observation
 from app.modules.catalog.domain.price_history import PriceObservation
+from app.modules.products.application.preview_product_from_url import ProductProviderBusyError
 from app.modules.products.domain.entities import ProductPreview
 from app.modules.products.infrastructure.amazon_client import MAX_ITEMS_PER_REQUEST
 from app.modules.scheduled_tasks.application.price_check_handler import ListingCheck, PriceCheckHandler
@@ -145,6 +146,68 @@ def test_fetch_asin_omitido_en_la_respuesta_queda_intacto():
     checks = {c.listing.id: c for c in _handler(PartialVerifier()).fetch(pairs)}
     assert checks["listing-1"].observation.found is False
     assert checks["l2"].observation is None
+
+
+class LimitedVerifier(FakeVerifier):
+    """Responde 429 en las llamadas indicadas (la primera es la 0)."""
+
+    def __init__(self, limited):
+        super().__init__()
+        self.limited = limited
+
+    def get_product_previews(self, asins):
+        call = len(self.batch_calls)
+        self.batch_calls.append(list(asins))
+        if self.limited(call):
+            raise ProductProviderBusyError("429", rate_limited=True)
+        return {asin: ProductPreview(current_price=10, in_stock=True) for asin in asins}
+
+
+def _many(count):
+    return [(_listing(id=f"l{i}", external_id=f"B0{i:08d}"), _deal(id=f"d{i}")) for i in range(count)]
+
+
+def test_ante_un_429_espera_y_sigue_con_el_mismo_lote():
+    sleeps: list[float] = []
+    verifier = LimitedVerifier(lambda call: call in (1, 2))
+    checks = _handler(verifier, sleeps=sleeps).fetch(_many(30))
+    assert len(checks) == 30 and all(check.observation is not None for check in checks)
+    assert verifier.batch_calls[1] == verifier.batch_calls[2] == verifier.batch_calls[3]
+    assert [round(pause) for pause in sleeps] == [1, 5, 15, 1]
+
+
+@pytest.mark.asyncio
+async def test_si_amazon_sigue_limitando_lo_deja_para_otra_noche_sin_tocarlo():
+    """Cinco rechazos como mucho en toda la revisión: el cupo de la cuenta es también de la publicación automática."""
+    pairs = _many(40)
+    verifier = LimitedVerifier(lambda call: call >= 1)
+    repo = FakeCatalogRepo()
+    handler = _handler(verifier, repo)
+    before = [(dict(vars(listing)), dict(vars(deal))) for listing, deal in pairs]
+
+    checks = handler.fetch(pairs)
+    await handler.apply(checks, CONFIG, NOW)
+
+    assert len(verifier.batch_calls) == 1 + 5
+    assert [check.listing.id for check in checks] == [f"l{i}" for i in range(10)]
+    assert all(listing.last_checked_at == NOW for listing, _ in pairs[:10])
+    assert [(vars(listing), vars(deal)) for listing, deal in pairs[10:]] == before[10:]
+    assert len(repo.recorded) == 10 and repo.purged == []
+
+
+def test_las_esperas_son_para_toda_la_revision():
+    """Un 429 cada dos por tres no la alarga sin fin."""
+    verifier, sleeps = LimitedVerifier(lambda call: call % 2 == 0), []
+    checks = _handler(verifier, sleeps=sleeps).fetch(_many(200))
+    assert len(checks) == 40
+    assert sum(sleeps) < 210
+
+
+def test_no_pasa_del_maximo_por_noche(monkeypatch):
+    monkeypatch.setattr("app.modules.scheduled_tasks.application.price_check_handler.MAX_BATCHES_PER_RUN", 2)
+    verifier = LimitedVerifier(lambda call: False)
+    assert len(_handler(verifier).fetch(_many(35))) == 20
+    assert len(verifier.batch_calls) == 2
 
 
 def test_fetch_lote_fallido_deja_observacion_none():

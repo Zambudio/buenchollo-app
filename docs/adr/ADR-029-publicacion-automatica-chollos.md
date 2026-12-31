@@ -50,4 +50,7 @@ Opción 3, en el módulo `deal_autopilot`:
 - Hasta 600 llamadas al día a Amazon. Ante un 429, lo automático se para primero.
 - La reserva previa también protege lo manual (cierra TD-56).
 - Sin buenos chollos no se publica: la cantidad diaria no está garantizada. La regla de casi iguales la reduce más.
-- Los chollos automáticos caducados hace más de 30 días salen de la revisión diaria de precios.
+- Los chollos automáticos se comprueban a diario como los demás, sin límite de antigüedad (corregido el 2026-12-31). Antes salían de la revisión a los
+  30 días de **publicarse**, porque se creía que cada uno gastaba una petición: van de 10 en 10. Si Amazon limita las peticiones, la revisión espera y,
+  si insiste, deja el resto para otra noche; no usa el tope de 600 de este módulo. Cuándo revisarlo:
+  [TD-124](../project/10-technical-debt.md).

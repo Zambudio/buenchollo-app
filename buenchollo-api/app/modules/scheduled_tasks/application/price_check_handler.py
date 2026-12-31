@@ -15,6 +15,11 @@ precio, ni disponibilidad, ni transiciones, ni purga. Las peticiones se
 espacian (la Creators API admite ~1 por segundo y responde 429 si se excede) y
 solo se consultan identificadores con formato ASIN: uno inválido haría que
 Amazon rechazase el lote entero con un 400.
+
+Si Amazon limita las peticiones (429) se espera cada vez más y, si insiste, la
+revisión se queda ahí: cada intento de más saldría del cupo de la cuenta, que
+comparte con la publicación automática. Lo que falta no se toca y la noche
+siguiente va delante (`get_checkable` empieza por lo que lleva más sin comprobar).
 """
 
 import logging
@@ -55,6 +60,15 @@ _ASIN = re.compile(r"^(?:[0-9]{9}[0-9X]|[A-Z][A-Z0-9]{9})$")
 MIN_SECONDS_BETWEEN_REQUESTS = 1.1
 RETRY_DELAY_SECONDS = 2.0
 _NOT_FOUND = Observation(found=False, in_stock=False, price=None, reference_price=None, discount_percentage=None)
+# Esperas ante un 429, para toda la revisión: al quinto se deja para otra noche.
+RATE_LIMIT_WAITS = (5.0, 15.0, 60.0, 120.0)
+# 4.000 productos por noche (TD-124). Acota lo que gasta del cupo de Amazon y del rato en
+# marcha: a los 30 min la tarea se da por muerta y podría empezar otra a la vez.
+MAX_BATCHES_PER_RUN = 400
+
+
+class _AmazonLimitReached(Exception):
+    """Amazon sigue rechazando por límite después de todas las esperas."""
 
 
 @dataclass
@@ -93,6 +107,7 @@ class PriceCheckHandler:
         self.catalog_repo = catalog_repo
         self._sleep = sleep
         self._last_request: float | None = None
+        self._limit_waits = iter(RATE_LIMIT_WAITS)
 
     async def collect(self, between=None) -> list[ListingCheck]:
         """Carga los listings y consulta Amazon. `between` (p. ej. el commit de
@@ -112,9 +127,20 @@ class PriceCheckHandler:
                 len(invalid), [listing.external_id for listing, _ in invalid][:10],
             )
         checks = [ListingCheck(listing, deal, None) for listing, deal in invalid]
-        for i in range(0, len(valid), MAX_ITEMS_PER_REQUEST):
+        most = MAX_BATCHES_PER_RUN * MAX_ITEMS_PER_REQUEST
+        if len(valid) > most:
+            logger.warning("Hay %d productos y se comprueban %d por noche (TD-124)", len(valid), most)
+        self._limit_waits = iter(RATE_LIMIT_WAITS)
+        for i in range(0, min(len(valid), most), MAX_ITEMS_PER_REQUEST):
             batch = valid[i : i + MAX_ITEMS_PER_REQUEST]
-            products = self._fetch_batch([listing.external_id for listing, _ in batch])
+            try:
+                products = self._fetch_batch([listing.external_id for listing, _ in batch])
+            except _AmazonLimitReached:
+                logger.warning(
+                    "Amazon limita las peticiones: %d de %d productos quedan para la próxima revisión",
+                    len(valid) - i, len(valid),
+                )
+                break
             for listing, deal in batch:
                 # Ausente del resultado = desconocido (no se toca); None = no existe.
                 if products is None or listing.external_id not in products:
@@ -126,16 +152,24 @@ class PriceCheckHandler:
 
     def _fetch_batch(self, asins: list[str]) -> dict | None:
         """Una petición espaciada respecto a la anterior, con un reintento. None
-        si Amazon falla las dos veces."""
-        for attempt in (1, 2):
-            self._pace(RETRY_DELAY_SECONDS if attempt == 2 else MIN_SECONDS_BETWEEN_REQUESTS)
+        si Amazon falla las dos veces. Un 429 no gasta el reintento: espera."""
+        attempt, wait = 1, MIN_SECONDS_BETWEEN_REQUESTS
+        while attempt <= 2:
+            self._pace(wait)
             try:
                 return self.product_verifier.get_product_previews(asins)
-            except Exception:
+            except Exception as exc:
+                if getattr(exc, "rate_limited", False):
+                    wait = next(self._limit_waits, None)
+                    if wait is None:
+                        raise _AmazonLimitReached from exc
+                    logger.warning("Amazon limita las peticiones: la revisión espera %.0f s", wait)
+                    continue
                 logger.warning(
                     "Fallo consultando Amazon (intento %d/2) para %d ASIN", attempt, len(asins),
                     exc_info=attempt == 2,
                 )
+                attempt, wait = attempt + 1, RETRY_DELAY_SECONDS
         return None
 
     def _pace(self, min_interval: float) -> None:
