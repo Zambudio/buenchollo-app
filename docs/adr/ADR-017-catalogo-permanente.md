@@ -93,6 +93,8 @@ permanente y multitienda, con la sección de chollos y Telegram como capa rápid
    `status` y `last_price_check_at` en la tarjeta. `/explorar?q=` lo usa y las muestra en
    una sección propia «Sin oferta ahora»; la ficha muestra el último precio comprobado
    como «Precio actual · sin oferta» con su fecha (Amazon: solo si tiene ≤ 24 h).
+   *Cambiado el 2026-12-31 ([ADR-036](ADR-036-sin-oferta-como-catalogo.md)):* salen también sin texto y en las categorías, en la misma lista y con el
+   aspecto normal; y las que terminaron por una fecha de Amazon también vuelven.
 
 ## Consecuencias
 

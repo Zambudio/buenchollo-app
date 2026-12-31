@@ -3,13 +3,16 @@ import { Link } from "@tanstack/react-router";
 export function StoreAvailability({
   store,
   linked = true,
+  inStock = true,
 }: {
   store: { id: string; name: string; slug: string };
   linked?: boolean;
+  /** Sin stock en la última comprobación: no se puede decir «Disponible». */
+  inStock?: boolean;
 }) {
   return (
     <span className="store availability meta">
-      <span>Disponible en</span>
+      <span>{inStock ? "Disponible en" : "Tienda:"}</span>
       {linked ? (
         <Link
           to="/explorar"

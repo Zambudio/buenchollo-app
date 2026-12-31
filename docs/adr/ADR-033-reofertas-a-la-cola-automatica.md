@@ -6,6 +6,8 @@
 - **Guía:** [`PUBLICACION-AUTOMATICA.md`](../guides/PUBLICACION-AUTOMATICA.md#chollos-que-vuelven) · **Diseño:**
   [`2026-12-24-reofertas-a-la-cola-design.md`](../superpowers/specs/2026-12-24-reofertas-a-la-cola-design.md)
 
+> *Ampliada el 2026-12-31 por la [ADR-036](ADR-036-sin-oferta-como-catalogo.md): lo que terminó por fecha también vuelve, con un tope de 5 al día en la cola.*
+
 ## Contexto
 
 La revisión diaria encuentra chollos del dueño que vuelven a estar en oferta o bajan más, y borradores de programaciones que no salieron.

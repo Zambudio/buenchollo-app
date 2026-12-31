@@ -9,6 +9,8 @@ Transition = Literal[
     "offer_ended", "reactivated", "price_dropped", "purged",
     # Borradores aparcados por el sistema que la revisión publica en la web.
     "draft_activated", "draft_no_offer",
+    # Atrasado que vuelve a estar en oferta solo en la web, sin avisos.
+    "returned_to_web",
 ]
 
 

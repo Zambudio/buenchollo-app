@@ -374,7 +374,7 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
   que depende de las ventas.
 - **TD-39 — Precio de más de 24 h en las tarjetas si Amazon falla varios días.** La ficha
   avisa («Precio de hace N días: puede haber cambiado») y la de un chollo sin oferta oculta
-  el precio, pero portada, listados y búsqueda siguen mostrando el último precio conocido.
+  el precio (también en su tarjeta, ADR-036), pero las tarjetas de los activos siguen mostrando el último precio conocido.
   Con la revisión diaria solo ocurre si Amazon falla de forma prolongada. Opción: ocultar o
   marcar el precio en tarjetas cuando `last_price_check_at` supere 24 h.
 - **TD-42 — Las alertas de usuario no vuelven a avisar de un chollo reactivado.**

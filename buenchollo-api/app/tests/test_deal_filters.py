@@ -159,13 +159,19 @@ async def test_busqueda_por_texto_incluye_fichas_sin_oferta_detras_de_las_vigent
 
 
 @pytest.mark.asyncio
-async def test_sin_texto_o_con_descuento_minimo_solo_ofertas_vigentes():
-    for kwargs in ({"include_expired": True}, {"search": "x", "include_expired": True, "min_discount": 10}):
-        session = _fake_session()
-        await DealRepository(session).search_active(**kwargs)
-        sql = _sql(session)
-        assert "deals.status = 'active'" in sql
-        assert "'expired'" not in sql
+async def test_con_descuento_minimo_solo_ofertas_vigentes():
+    session = _fake_session()
+    await DealRepository(session).search_active(search="x", include_expired=True, min_discount=10)
+    sql = _sql(session)
+    assert "deals.status = 'active'" in sql
+    assert "'expired'" not in sql
+
+
+@pytest.mark.asyncio
+async def test_sin_texto_tambien_salen_las_fichas_sin_oferta():
+    session = _fake_session()
+    await DealRepository(session).search_active(include_expired=True)
+    assert "deals.status IN ('active', 'expired')" in _sql(session)
 
 
 @pytest.mark.asyncio

@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import select, update
+from sqlalchemy import inspect, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.core.config import get_settings
@@ -14,6 +14,7 @@ from app.core.text import normalize
 from app.modules.analytics.domain.models import SearchMiss
 from app.modules.analytics.infrastructure.repository import AnalyticsRepository
 from app.modules.analytics.infrastructure.search_misses import MAX_TEXTS_PER_DAY, SearchMissRepository
+from app.modules.deals.api.schemas import DealCardResponse
 from app.modules.deals.application.search_deals import find_deals, find_deals_page
 from app.modules.deals.domain.models import Deal
 from app.modules.deals.infrastructure.repository import DealRepository
@@ -247,3 +248,20 @@ async def test_search_text_no_viaja_con_el_chollo(session):
     session.expunge_all()
     [deal] = await DealRepository(session).search_active(search="impresora 3d")
     assert "search_text" not in deal.__dict__
+
+
+async def test_los_listados_no_traen_los_textos_largos(session):
+    """La tarjeta no los enseña y gastan transferencia de Supabase (ADR-028)."""
+    deal = await _add(session, "Altavoz de prueba")
+    deal.description, deal.telegram_text = "Descripción larga", "Post largo"
+    await session.flush()
+    session.expunge_all()
+    repo = DealRepository(session)
+    long_texts = {"description", "telegram_text", "import_snapshot"}
+    for found in (await repo.search_active(include_expired=True), await repo.get_latest_active(),
+                  await repo.get_popular_active()):
+        [card] = found
+        assert long_texts <= inspect(card).unloaded
+        assert DealCardResponse.model_validate(card).title == "Altavoz de prueba"
+        session.expunge_all()
+    assert (await repo.get_by_id(deal.id)).description == "Descripción larga"

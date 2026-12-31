@@ -41,6 +41,7 @@ describe("categoryPageSeo", () => {
       parent: audio,
       intro: "Intro propia.",
       activeCount: 12,
+      catalogCount: 12,
       maxDiscount: 64,
       image: "https://img/a.jpg",
       deals: [{ slug: "a", title: "A" }],
@@ -66,12 +67,18 @@ describe("categoryPageSeo", () => {
   });
 
   it("una sola oferta en singular", () => {
-    const seo = categoryPageSeo({ ...audio, activeCount: 1, deals: [] });
+    const seo = categoryPageSeo({ ...audio, activeCount: 1, catalogCount: 1, deals: [] });
     expect(seo.title).toContain("1 oferta hoy");
   });
 
-  it("sin chollos activos: fuera del índice y sin ItemList", () => {
-    const seo = categoryPageSeo({ slug: "energia", name: "Energía", activeCount: 0, deals: [] });
+  it("sin ningún producto: fuera del índice y sin ItemList", () => {
+    const seo = categoryPageSeo({
+      slug: "energia",
+      name: "Energía",
+      activeCount: 0,
+      catalogCount: 0,
+      deals: [],
+    });
     expect(seo.noindex).toBe(true);
     expect(seo.title).toBe("Chollos de Energía: ofertas y descuentos | BuenChollo Tech");
     expect(seo.description).toMatch(
@@ -80,11 +87,30 @@ describe("categoryPageSeo", () => {
     expect(plain(seo.jsonLd![0]).mainEntity).toBeUndefined();
   });
 
+  it("solo con productos sin oferta: indexable y sin anunciar ofertas de hoy", () => {
+    const seo = categoryPageSeo({ ...audio, activeCount: 0, catalogCount: 3, deals: [] });
+    expect(seo.noindex).toBe(false);
+    expect(seo.title).not.toContain("hoy");
+  });
+
+  it("a partir de la página 2, canonical y título propios", () => {
+    const seo = categoryPageSeo({
+      ...audio,
+      activeCount: 2,
+      catalogCount: 90,
+      page: 2,
+      deals: [],
+    });
+    expect(seo.path).toBe("/categoria/audio?page=2");
+    expect(seo.title).toContain("página 2");
+  });
+
   it("la meta description nunca pasa de 158 caracteres", () => {
     const seo = categoryPageSeo({
       ...audio,
       intro: "palabra ".repeat(60),
       activeCount: 3,
+      catalogCount: 3,
       deals: [],
     });
     expect(seo.description.length).toBeLessThanOrEqual(158);

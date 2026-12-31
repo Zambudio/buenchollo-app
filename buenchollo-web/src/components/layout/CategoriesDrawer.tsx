@@ -28,7 +28,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { categoriesService } from "@/services/api/categories";
-import { buildCategoryTree, type CategoryNode } from "@/features/categories/tree";
+import { buildCategoryTree, catalogCount, type CategoryNode } from "@/features/categories/tree";
 import { storesService, type Store } from "@/services/api/stores";
 import { useAuth } from "@/hooks/useAuth";
 import { AppearanceToggle } from "./AppearanceToggle";
@@ -63,10 +63,10 @@ export function CategoriesDrawer({ open, onClose }: Props) {
   useEffect(() => {
     if (!open || loaded) return;
     // Mismo resumen y mismo orden que /categorias (más chollos activos primero);
-    // el menú solo enseña las principales con algún chollo activo.
+    // el menú solo enseña las principales con algún producto publicado.
     Promise.all([categoriesService.overview(), storesService.getWithDeals()])
       .then(([rows, sts]) => {
-        setCategories(buildCategoryTree(rows).filter((main) => main.active_count > 0));
+        setCategories(buildCategoryTree(rows).filter((main) => catalogCount(main) > 0));
         setStores(sts);
         setLoaded(true);
       })

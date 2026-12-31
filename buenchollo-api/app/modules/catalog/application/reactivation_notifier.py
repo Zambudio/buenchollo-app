@@ -32,6 +32,11 @@ class ReturnQueue(Protocol):
         """True si el chollo ha entrado en la cola. Nunca lanza."""
         ...
 
+    async def propose_dated(self, deals: list, now: datetime) -> list:
+        """De los que vuelven tras terminar por fecha, los mejores hasta el tope del día.
+        Devuelve los que han entrado; los demás se quedan solo en la web. Nunca lanza."""
+        ...
+
     async def pending(self, now: datetime) -> list[str]:
         """Los que volvieron otra noche, siguen en oferta y aún no han entrado."""
         ...
@@ -65,7 +70,8 @@ class ReactivationNotifier:
 
     async def notify(self, events: list[OfferEvent], now: datetime) -> int:
         """Devuelve cuántos han entrado en la cola."""
-        queued, to_alert = 0, []
+        entered, dated, to_alert = [], [], []
+        kinds = {event.deal_id: event.kind for event in events}
         changed = [event.deal_id for event in events]
         for deal_id in dict.fromkeys([*changed, *await self.queue.pending(now)]):
             deal = await self.deal_repo.get_by_id(deal_id)
@@ -77,16 +83,21 @@ class ReactivationNotifier:
                 to_alert.append(deal)
             if getattr(deal, "source", None) == "auto":
                 continue  # lo automático ya vuelve por la búsqueda, con sus reglas
-            if await self.queue.propose(deal, now):
-                # Las columnas conservan el nombre de cuando se avisaba a Admin.
-                deal.admin_notified_at = now
-                deal.admin_notified_price = deal.current_price
-                queued += 1
+            if kinds.get(deal_id) == "reactivated" and getattr(deal, "web_only_since", None) is not None:
+                dated.append(deal)
+            elif await self.queue.propose(deal, now):
+                entered.append(deal)
+        if dated:
+            entered += await self.queue.propose_dated(dated, now)
+        for deal in entered:
+            # Las columnas conservan el nombre de cuando se avisaba a Admin.
+            deal.admin_notified_at = now
+            deal.admin_notified_price = deal.current_price
         await self.queue.keep_alive(now)
         # Al final: el turno de los avisos se guarda hasta el commit (ADR-035).
         for deal in to_alert:
             await self._alert(deal)
-        return queued
+        return len(entered)
 
     async def _alert(self, deal) -> None:
         """Un fallo con las alertas de uno no deja sin cola a los demás."""

@@ -1,5 +1,5 @@
-/** Al buscar por texto (sin descuento mínimo) también salen las fichas «Sin
- *  oferta»: siguen publicadas y deben poder encontrarse. */
-export function includesNoOffer(params: { q?: string; disc?: number }): boolean {
-  return !!params.q?.trim() && params.disc == null;
+/** Los listados enseñan también las fichas sin oferta, detrás de las vigentes.
+ *  Al pedir un descuento mínimo no: sin oferta no hay descuento. */
+export function includesNoOffer(params: { disc?: number }): boolean {
+  return params.disc == null;
 }

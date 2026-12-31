@@ -140,8 +140,8 @@ function ExplorePage() {
         max_price: params.max,
         min_discount: params.disc,
         sort: sortOf(params.sort),
-        // Buscar por texto encuentra también las fichas «Sin oferta» (siguen
-        // publicadas); el servidor las devuelve detrás de las vigentes.
+        // También las fichas sin oferta (siguen publicadas); el servidor las
+        // devuelve detrás de las vigentes y las cuenta en el total.
         include_expired: includesNoOffer(params),
         page: requestedPage,
         page_size: PAGE_SIZE,

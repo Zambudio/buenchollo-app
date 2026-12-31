@@ -1,6 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import all_, exists, false, func, or_, select, text
-from sqlalchemy.orm import selectinload
+from sqlalchemy import all_, case, exists, false, func, or_, select, text
+from sqlalchemy.orm import defer, selectinload, undefer
 from sqlalchemy.dialects.postgresql import array, insert as pg_insert
 from app.modules.deals.domain.models import Deal, DealVote, Favorite
 from app.modules.deals.domain.text_search import term_patterns
@@ -32,6 +32,17 @@ class DealRepository:
             selectinload(Deal.subcategory),
             selectinload(Deal.store),
             selectinload(Deal.author),
+            undefer(Deal.listing_availability),
+        )
+
+    @classmethod
+    def _card_query(cls):
+        """Para listados de tarjetas: sin los textos largos, que la tarjeta no enseña y
+        gastan transferencia de Supabase (ADR-028). Solo para leer; leerlos después falla."""
+        return cls._base_deal_query().options(
+            defer(Deal.description, raiseload=True),
+            defer(Deal.telegram_text, raiseload=True),
+            defer(Deal.import_snapshot, raiseload=True),
         )
 
     async def get_by_id(self, deal_id: str, *, for_update: bool = False) -> Deal | None:
@@ -76,7 +87,7 @@ class DealRepository:
 
     async def get_latest_active(self, limit: int = 10) -> list[Deal]:
         result = await self.session.execute(
-            self._base_deal_query()
+            self._card_query()
             .where(Deal.status == "active")
             .order_by(Deal.published_at.desc())
             .limit(limit)
@@ -94,11 +105,13 @@ class DealRepository:
     async def get_top_discount_active_since(self, since, limit: int = 10, offset: int = 0) -> list[Deal]:
         """Los activos publicados por primera vez desde `since` con más
         descuento: el ranking «chollos de la semana». Un chollo antiguo que se
-        reactiva (vuelve a estar en oferta) no cuenta como de la semana."""
+        reactiva (vuelve a estar en oferta) no cuenta como de la semana, ni el que
+        terminó por fecha y ha vuelto solo a la web: el ranking sale en Telegram."""
         result = await self.session.execute(
             self._base_deal_query()
             .where(
                 Deal.status == "active", Deal.first_published_at >= since, Deal.current_price > 0,
+                Deal.web_only_since.is_(None),
                 # Puede haber caducado y seguir activo hasta el siguiente paso del limpiador.
                 or_(Deal.expires_at.is_(None), Deal.expires_at > func.now()),
             )
@@ -121,7 +134,7 @@ class DealRepository:
 
     async def get_popular_active(self, limit: int = 10) -> list[Deal]:
         result = await self.session.execute(
-            self._base_deal_query()
+            self._card_query()
             .where(Deal.status == "active")
             .order_by(Deal.temperature.desc(), Deal.published_at.desc(), Deal.id.desc())
             .limit(limit)
@@ -141,11 +154,11 @@ class DealRepository:
         include_expired: bool = False,
         corrections: dict[str, list[str]] | None = None,
     ):
-        """`include_expired` (búsqueda por texto): también las fichas «Sin
-        oferta», que siguen publicadas. Nunca con descuento mínimo: un chollo
-        sin oferta no tiene descuento vigente."""
+        """`include_expired`: también las fichas «Sin oferta», que siguen
+        publicadas. Nunca con descuento mínimo: un chollo sin oferta no tiene
+        descuento vigente."""
         search = (search or "").strip()
-        if include_expired and search and min_discount is None:
+        if include_expired and min_discount is None:
             query = query.where(Deal.status.in_(_VISIBLE))
         else:
             query = query.where(Deal.status == "active")
@@ -227,7 +240,7 @@ class DealRepository:
         corrections: dict[str, list[str]] | None = None,
     ) -> list[Deal]:
         query = self._apply_active_filters(
-            self._base_deal_query(),
+            self._card_query(),
             category_id=category_id,
             subcategory_id=subcategory_id,
             store_id=store_id,
@@ -254,6 +267,11 @@ class DealRepository:
         }[sort]
         if include_expired:
             # Las ofertas vigentes siempre delante de las fichas «Sin oferta».
+            if sort == "discount":
+                # Sin oferta no hay descuento por el que ordenar: por fecha.
+                order_by = (
+                    case((Deal.status == "active", Deal.discount_percentage)).desc().nullslast(), *order_by[1:]
+                )
             order_by = ((Deal.status != "active").asc(), *order_by)
         query = query.order_by(*order_by).offset(offset).limit(limit)
         result = await self.session.execute(query)
@@ -422,7 +440,7 @@ class DealRepository:
 
     async def get_favorites(self, user_id: str) -> list[Deal]:
         result = await self.session.execute(
-            self._base_deal_query()
+            self._card_query()
             .join(Favorite, Favorite.deal_id == Deal.id)
             .where(Favorite.user_id == user_id)
             .order_by(Favorite.created_at.desc())

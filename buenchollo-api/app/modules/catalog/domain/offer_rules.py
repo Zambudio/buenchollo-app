@@ -8,7 +8,9 @@ terminó (para no alternar terminar/reactivar cada día):
 - subió de precio → solo si vuelve a su precio de oferta (`offer_price`);
 - agotado / retirado → si vuelve con stock dentro de la tolerancia;
 - dejó de estar rebajado → si la tienda vuelve a marcar descuento y el precio
-  está dentro de la tolerancia.
+  está dentro de la tolerancia;
+- terminó por fecha → si la fecha la puso la tienda y está a su precio de oferta
+  o por debajo. Una fecha escrita por una persona se respeta: no vuelve sola.
 
 En todos los casos, el descuento que enseñaría la web tiene que llegar a
 `MIN_DISCOUNT`, el mismo mínimo que al publicar a mano. Una oferta que ya está
@@ -23,6 +25,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from app.core.discount import MIN_DISCOUNT, shown_discount
 from app.modules.catalog.domain.models import AVAILABLE, NOT_FOUND, UNAVAILABLE
@@ -33,9 +36,20 @@ DEFAULT_TOLERANCE_PERCENT = Decimal("10")
 # Bajada mínima, frente al precio de la oferta, para volver a proponerlo.
 DEFAULT_PRICE_DROP_PERCENT = 5
 
-# Motivos de fin que la revisión diaria puede deshacer. Los fines por fecha
-# (`expired_date`) o manuales los decidió una persona: no se reactivan solos.
-REACTIVATABLE_REASONS = frozenset({"price_increase", "no_longer_deal", "out_of_stock", "not_found"})
+DATE_ENDED = "expired_date"
+# Motivos de fin que la revisión diaria puede deshacer; por fecha, solo si la puso
+# la tienda (`dated_by_hand`). Los manuales los decidió una persona: no vuelven solos.
+REACTIVATABLE_REASONS = frozenset({"price_increase", "no_longer_deal", "out_of_stock", "not_found", DATE_ENDED})
+
+_MADRID = ZoneInfo("Europe/Madrid")
+
+
+def dated_by_hand(expires_at: datetime, source: str | None) -> bool:
+    """Si la fecha de fin la escribió una persona. Al autorrellenar desde Amazon queda a
+    las 23:59 de Madrid y en los automáticos no la toca nadie. Una escrita a mano justo
+    a las 23:59 no se distingue de la de Amazon."""
+    local = expires_at.astimezone(_MADRID)
+    return source != "auto" and (local.hour, local.minute) != (23, 59)
 
 
 @dataclass(frozen=True)
@@ -57,9 +71,9 @@ class OfferState:
     offer_end_reason: str | None
     offer_price: Decimal | None
     previous_price: Decimal | None
-    # Fin de oferta fijado a mano: pasado, no se reactiva (mark_expired_deals
-    # la volvería a caducar por fecha a los pocos minutos).
     expires_at: datetime | None = None
+    # Quién puso `expires_at`: pasada, solo la escrita a mano impide que vuelva.
+    expires_by_hand: bool = False
     # Precio con el que se propuso por última vez para publicarlo: una bajada se mide contra él (y
     # contra offer_price), sin mover offer_price, para no avisar dos veces de
     # la misma bajada ni terminar la oferta si vuelve a su precio normal.
@@ -105,7 +119,7 @@ def decide(
             return ("drop", "price_drop")
         return ("keep", None)
     if state.status == "expired" and state.offer_end_reason in REACTIVATABLE_REASONS:
-        if state.expires_at is not None and now is not None and state.expires_at <= now:
+        if state.expires_by_hand and state.expires_at is not None and now is not None and state.expires_at <= now:
             return ("none", None)
         return ("reactivate", None) if _is_deal_again(state, obs, cfg) else ("none", None)
     return ("none", None)
@@ -169,7 +183,7 @@ def _is_deal_again(state: OfferState, obs: Observation, cfg: RulesConfig) -> boo
         return False
     if obs.price <= state.offer_price:
         return True
-    if state.offer_end_reason == "price_increase":
+    if state.offer_end_reason in ("price_increase", DATE_ENDED):
         return False
     within_tolerance = obs.price <= state.offer_price * (Decimal("1") + cfg.tolerance_percent / Decimal("100"))
     if not within_tolerance:

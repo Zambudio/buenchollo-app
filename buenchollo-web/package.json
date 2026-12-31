@@ -107,7 +107,7 @@
     "vitest": "^4.1.12"
   },
   "overrides": {
-    "ws": "8.23.2",
+    "ws": "8.23.4",
     "miniflare": {
       "undici": "7.30.1"
     },

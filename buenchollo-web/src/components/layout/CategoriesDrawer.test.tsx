@@ -62,6 +62,7 @@ beforeEach(() => {
     row({ id: "audio", name: "Audio", display_order: 2, active_count: 5 }),
     row({ id: "auriculares", name: "Auriculares", parent_id: "audio", active_count: 5 }),
     row({ id: "redes", name: "Redes", display_order: 3, active_count: 2 }),
+    row({ id: "energia", name: "Energía", active_count: 0, catalog_count: 3 }),
     row({ id: "camaras", name: "Cámaras", display_order: 0, active_count: 0 }),
   ]);
 });
@@ -76,7 +77,7 @@ describe("CategoriesDrawer", () => {
       .filter((link) => link.getAttribute("href")?.startsWith("/categoria/"))
       .map((link) => link.textContent);
 
-    expect(names).toEqual(["Audio", "Móviles", "Redes"]);
+    expect(names).toEqual(["Audio", "Móviles", "Redes", "Energía"]);
   });
 
   it("no pide nada hasta que se abre", () => {

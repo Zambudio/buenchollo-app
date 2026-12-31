@@ -31,9 +31,9 @@ async def list_stores(
     has_deals: bool = Query(False),
     repo: StoreRepository = Depends(get_store_repository),
 ):
-    """Con has_deals=true solo devuelve tiendas con deals activos."""
+    """Con has_deals=true solo devuelve tiendas con fichas publicadas (en oferta o no)."""
     if has_deals:
-        return await repo.get_with_active_deals()
+        return await repo.get_with_published_deals()
     return await repo.get_all_active()
 
 
