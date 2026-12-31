@@ -1,17 +1,24 @@
 # PROJECT_STATUS — BuenCholloTech
 
-*Última actualización de producción: 2026-12-31 (#258 y #260, release #259).*
+*Última actualización de producción: 2027-01-01 (#263 y #264, release #265).*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
-## 2026-12-31 · Lo que no está en oferta, como catálogo (PR abierta, sin desplegar)
+## 2026-12-31 · Lo que no está en oferta, como catálogo (#263 y #264, desplegadas el 1-ene a las 00:28)
 
 - **Problema**: 823 fichas sin oferta frente a 206 activas, con sellos rojos y solo visibles buscando por texto. Y 485 terminadas por fecha que nunca volvían,
   aunque 71 cumplían ya las reglas: la revisión tomaba la fecha de Amazon por una puesta a mano.
 - **Ahora** ([ADR-036](docs/adr/ADR-036-sin-oferta-como-catalogo.md)): aspecto normal, «Actualmente no está en oferta» y último precio con su fecha; en la búsqueda, `/explorar` y las
   categorías, detrás de lo vigente. Lo terminado por fecha vuelve: los atrasados solo a la web y, en adelante, 5 al día como mucho en la cola.
-- **Migración** `20261231180000`: dos columnas en `deals`. Variable opcional `AUTOPILOT_DATED_RETURNS_PER_DAY`.
-- **Instalación**: la web con la release; después, API y scheduler. Comprobación y vuelta atrás, en la [guía](docs/guides/PUBLICACION-AUTOMATICA.md#los-que-terminaron-por-fecha).
+- **Con ella** (#264): la revisión diaria comprueba todos los productos, sin el límite de 30 días de los automáticos, y espera si Amazon limita las peticiones (TD-124).
+  También `ws` 8.23.4, por dos avisos de gravedad alta.
+- **Migración** `20261231180000`: dos columnas en `deals`. Variable opcional `AUTOPILOT_DATED_RETURNS_PER_DAY`. Copia previa: `bct-prod-20261231T231905Z.dump`.
+- **Instalación**: release #265, `c9b3df2`. Scheduler parado a las 00:26, API reiniciada con la migración (unos 35 s) y scheduler en marcha a las 00:28. El resto no se tocó.
+- **Volver atrás**: parar el scheduler; `alembic downgrade 20261224210000` con el código nuevo; volver el share a `fbf9c6e`; reiniciar la API y arrancar el
+  scheduler. Detalle en la [guía](docs/guides/PUBLICACION-AUTOMATICA.md#los-que-terminaron-por-fecha). La web, revirtiendo la release.
+- **Comprobado**: salud 200, web en móvil y escritorio, categorías con sus páginas y registros sin errores. 596 atrasados marcados.
+- **Por ver**: la primera revisión de precios, el 1-ene sobre las 02:28 (la tarea cuenta cada hora desde que arranca el scheduler), y que los atrasados que vuelvan no
+  entren en la cola ni generen alertas (consultas en la guía).
 
 ## 2026-12-30 · «Los chollos de la semana», siempre con 10 y en el canal principal (#258, desplegada el 31-dic a las 00:21)
 
