@@ -397,8 +397,6 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
   guardado, no los del texto editado si el formulario estaba sin guardar. (3) El panel no
   descarta respuestas tardías al cargar la última publicación. (4) Cerrado el 2026-12-24. (5) Reenviar a mano
   desde el canal Admin al oficial no queda registrado.
-- **TD-124 — Los automáticos dejan de comprobarse a los 30 días de terminar** (`AUTO_CHECKED_FOR`). Hoy no afecta a ninguno; desde finales de enero sus fichas
-  pasarán a «Consulta el precio en Amazon». Revisar si compensa seguir comprobándolos, ahora que son catálogo (ADR-036).
 - **TD-40 — Columnas `restored_at`/`restored_deal_id` sin uso** en
   `scheduled_task_run_items` desde que no hay nada que restaurar. Se conservaron para no
   tocar el histórico; eliminarlas en una migración posterior cuando deje de importar.

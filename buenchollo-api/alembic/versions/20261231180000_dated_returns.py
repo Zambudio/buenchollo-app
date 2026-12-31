@@ -29,5 +29,9 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("SET LOCAL lock_timeout = '3s'")
+    # El código anterior no conoce esta transición y el historial del panel daría un 500.
+    op.execute(
+        "UPDATE scheduled_task_run_items SET transition = 'reactivated' WHERE transition = 'returned_to_web'"
+    )
     op.drop_column(TABLE, "web_only_since")
     op.drop_column(TABLE, "backlog_return")

@@ -8,10 +8,10 @@ import {
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test/utils";
 
-const mocks = vi.hoisted(() => ({ overview: vi.fn(), getPage: vi.fn() }));
+const mocks = vi.hoisted(() => ({ overview: vi.fn(), search: vi.fn() }));
 vi.mock("@/services/api/categories", () => ({ categoriesService: { overview: mocks.overview } }));
 vi.mock("@/services/api/deals", () => ({
-  dealsService: { getPage: mocks.getPage },
+  dealsService: { search: mocks.search },
   favoritesApi: {},
 }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ user: null }) }));
@@ -70,22 +70,17 @@ beforeEach(() => {
   window.scrollTo = vi.fn() as never;
   Element.prototype.scrollIntoView = vi.fn();
   mocks.overview.mockResolvedValue([category({ active_count: 1, catalog_count: 90 })]);
-  mocks.getPage.mockImplementation(async ({ page }: { page: number }) => ({
-    items:
-      page === 1
-        ? [deal("Altavoz", "active", 40), deal("Barra", "expired", 9)]
-        : [deal("Casco", "expired", 5)],
-    page,
-    page_size: 48,
-    total: 90,
-    total_pages: 2,
-  }));
+  mocks.search.mockImplementation(async ({ offset }: { offset: number }) =>
+    offset === 0
+      ? [deal("Altavoz", "active", 40), deal("Barra", "expired", 9)]
+      : [deal("Casco", "expired", 5)],
+  );
 });
 
 it("lista lo que está en oferta y detrás el resto, con contadores y «desde» solo de ofertas", async () => {
   await renderAt("/categoria/audio");
-  expect(mocks.getPage).toHaveBeenCalledWith(
-    expect.objectContaining({ category_id: "cat-1", include_expired: true, page: 1 }),
+  expect(mocks.search).toHaveBeenCalledWith(
+    expect.objectContaining({ category_id: "cat-1", include_expired: true, limit: 48, offset: 0 }),
   );
   expect(screen.getByText(/1 chollo activo y 89 productos que ahora no están/)).toBeVisible();
   expect(within(screen.getByRole("banner")).getByText("40 €")).toBeVisible();
@@ -99,6 +94,12 @@ it("se pagina con enlaces rastreables", async () => {
   await act(async () => next.click());
   expect(await screen.findByText("Casco")).toBeVisible();
   await waitFor(() => expect(router.state.location.search).toEqual({ page: 2 }));
+});
+
+it("una página que ya no existe enseña la última", async () => {
+  await renderAt("/categoria/audio?page=9");
+  expect(mocks.search).toHaveBeenCalledWith(expect.objectContaining({ offset: 48 }));
+  expect(await screen.findByText("Casco")).toBeVisible();
 });
 
 it("con una API anterior, sin `catalog_count`, los textos son los de siempre", async () => {

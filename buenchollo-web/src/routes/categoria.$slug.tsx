@@ -30,18 +30,21 @@ export const Route = createFileRoute("/categoria/$slug")({
     if (!found) throw notFound();
     const { node, parent } = found;
     // Primero lo que está en oferta y detrás el resto del catálogo de la categoría.
-    const list = await withFallback(
-      dealsService.getPage({
+    // El total ya viene en el árbol; `/deals` se guarda 30 s en Cloudflare y `/deals/page`, no.
+    const totalPages = Math.max(1, Math.ceil(catalogCount(node) / PAGE_SIZE));
+    const page = Math.min(deps.page, totalPages);
+    const items = await withFallback(
+      dealsService.search({
         ...(parent ? { subcategory_id: node.id } : { category_id: node.id }),
         sort: "recent",
         include_expired: true,
-        page: deps.page,
-        page_size: PAGE_SIZE,
+        limit: PAGE_SIZE,
+        offset: (page - 1) * PAGE_SIZE,
       }),
-      { items: [], total_pages: 1, page: 1, page_size: PAGE_SIZE, total: 0 },
+      [],
       "Error cargando los chollos de la categoría",
     );
-    return { node, parent, list };
+    return { node, parent, list: { items, page, total_pages: totalPages } };
   },
   head: ({ loaderData }) => {
     if (!loaderData) return {};

@@ -198,9 +198,10 @@ class PriceCheckHandler:
                 candidate = self._candidate(check, outcome.transition, outcome.reason)
                 self._write_transition(check, outcome, now)
                 applied.append(candidate)
-            if check.deal is not None and getattr(check.deal, "backlog_return", False):
-                # Ya se ha mirado con precio y stock de hoy. Si Amazon falla o la revisión se
-                # corta, la marca sigue puesta y la siguiente lo trata igual, sin avisos.
+            without_price = check.observation.in_stock and check.observation.price is None
+            if check.deal is not None and getattr(check.deal, "backlog_return", False) and not without_price:
+                # Ya se ha mirado con precio y stock de hoy. Si Amazon falla o no da el precio, o la
+                # revisión se corta, la marca sigue puesta y la siguiente lo trata igual, sin avisos.
                 check.deal.backlog_return = False
         # Un único upsert para todo el histórico de la ejecución.
         await self.catalog_repo.record_prices(history)

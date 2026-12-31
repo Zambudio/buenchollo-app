@@ -1,6 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import all_, case, exists, false, func, or_, select, text
-from sqlalchemy.orm import selectinload, undefer
+from sqlalchemy.orm import defer, selectinload, undefer
 from sqlalchemy.dialects.postgresql import array, insert as pg_insert
 from app.modules.deals.domain.models import Deal, DealVote, Favorite
 from app.modules.deals.domain.text_search import term_patterns
@@ -33,6 +33,16 @@ class DealRepository:
             selectinload(Deal.store),
             selectinload(Deal.author),
             undefer(Deal.listing_availability),
+        )
+
+    @classmethod
+    def _card_query(cls):
+        """Para listados de tarjetas: sin los textos largos, que la tarjeta no enseña y
+        gastan transferencia de Supabase (ADR-028). Solo para leer; leerlos después falla."""
+        return cls._base_deal_query().options(
+            defer(Deal.description, raiseload=True),
+            defer(Deal.telegram_text, raiseload=True),
+            defer(Deal.import_snapshot, raiseload=True),
         )
 
     async def get_by_id(self, deal_id: str, *, for_update: bool = False) -> Deal | None:
@@ -77,7 +87,7 @@ class DealRepository:
 
     async def get_latest_active(self, limit: int = 10) -> list[Deal]:
         result = await self.session.execute(
-            self._base_deal_query()
+            self._card_query()
             .where(Deal.status == "active")
             .order_by(Deal.published_at.desc())
             .limit(limit)
@@ -124,7 +134,7 @@ class DealRepository:
 
     async def get_popular_active(self, limit: int = 10) -> list[Deal]:
         result = await self.session.execute(
-            self._base_deal_query()
+            self._card_query()
             .where(Deal.status == "active")
             .order_by(Deal.temperature.desc(), Deal.published_at.desc(), Deal.id.desc())
             .limit(limit)
@@ -230,7 +240,7 @@ class DealRepository:
         corrections: dict[str, list[str]] | None = None,
     ) -> list[Deal]:
         query = self._apply_active_filters(
-            self._base_deal_query(),
+            self._card_query(),
             category_id=category_id,
             subcategory_id=subcategory_id,
             store_id=store_id,
@@ -430,7 +440,7 @@ class DealRepository:
 
     async def get_favorites(self, user_id: str) -> list[Deal]:
         result = await self.session.execute(
-            self._base_deal_query()
+            self._card_query()
             .join(Favorite, Favorite.deal_id == Deal.id)
             .where(Favorite.user_id == user_id)
             .order_by(Favorite.created_at.desc())

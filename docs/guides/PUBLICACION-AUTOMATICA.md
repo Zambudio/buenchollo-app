@@ -116,8 +116,17 @@ join telegram_publications t on t.deal_id = d.id and t.sent_at >= d.web_only_sin
 where exists (select 1 from scheduled_task_run_items i where i.deal_id_snapshot = d.id::text and i.transition = 'returned_to_web');
 ```
 
-**Volver atrás**: como en [Volver atrás](#volver-atrás), con `alembic downgrade 20261224210000`. Los que ya han vuelto siguen activos, y la revisión los termina
-si dejan de cumplir.
+**Los automáticos** no entran en esa cola: vuelven a la web y salen en los canales si la búsqueda los encuentra. La fecha que les pone la revisión no cuenta como
+publicación; lo publicado de verdad en los últimos 7 días sigue sin repetirse.
+
+**Volver atrás**: como en [Volver atrás](#volver-atrás), con `alembic downgrade 20261224210000` **antes** de poner el código anterior. Los que ya han vuelto siguen
+activos, y la revisión los termina si dejan de cumplir. Al deshacerla, `returned_to_web` pasa a `reactivated` en el historial, porque la API anterior no conoce ese
+valor y el historial de `/admin` daría error 500. Se pierde así cuáles eran los atrasados: si hacen falta las consultas de arriba, antes. Si el código anterior ya está
+puesto y no se puede deshacer la migración, basta con:
+
+```sql
+UPDATE scheduled_task_run_items SET transition = 'reactivated' WHERE transition = 'returned_to_web';
+```
 
 ## Chollos que vuelven
 

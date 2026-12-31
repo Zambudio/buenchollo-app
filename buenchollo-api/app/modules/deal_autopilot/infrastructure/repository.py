@@ -744,8 +744,11 @@ class AutopilotRepository:
         cualquier fecha), publicados hace poco por cualquier vía y borradores a mano."""
         since = now - repeat
         in_web = [Deal.status.in_(["active", "expired"]), Deal.published_at >= since]
-        if returned:  # la fecha que les pone la revisión los bloquearía a ellos mismos
-            in_web.append(~self._dated_by_review())
+        # La fecha que pone la revisión al reactivar no es una publicación. Bloquearía a los
+        # que vuelven y a los automáticos, que solo vuelven a los canales por la búsqueda.
+        # A los del dueño, que ya tienen su sitio en la cola, la búsqueda no los adelanta.
+        dated = self._dated_by_review()
+        in_web.append(~dated if returned else ~and_(Deal.source == "auto", dated))
         return or_(
             Deal.status == "scheduled",
             and_(*in_web),

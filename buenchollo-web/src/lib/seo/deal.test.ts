@@ -6,6 +6,7 @@ import { dealPageSeo, dealPath, isOfferLive } from "./deal";
 const plain = (value: unknown) => JSON.parse(JSON.stringify(value));
 
 const NOW = new Date("2026-11-18T12:00:00Z");
+const CHECKED = "2026-11-18T06:00:00Z";
 
 function deal(overrides: Partial<DealDetailData> = {}): DealDetailData {
   return {
@@ -110,11 +111,27 @@ describe("dealPageSeo", () => {
   });
 
   it("sin oferta: sin precio en el título ni Product en el JSON-LD", () => {
-    const seo = dealPageSeo(deal({ status: "expired", offer_end_reason: "out_of_stock" }), NOW);
+    const seo = dealPageSeo(
+      deal({ status: "expired", availability: "available", last_price_check_at: CHECKED }),
+      NOW,
+    );
+    expect(seo.description).toContain("último precio comprobado en Amazon");
     expect(seo.title).toMatch(/: precio y alertas \| BuenChollo Tech$/);
     expect(seo.title).not.toContain("€");
     expect(seo.description).not.toMatch(/€|terminad/);
     expect(graphTypes(seo)).toEqual(["BreadcrumbList"]);
+  });
+
+  it.each([
+    ["sin stock", { availability: "unavailable", last_price_check_at: CHECKED }],
+    ["retirado", { availability: "not_found", last_price_check_at: CHECKED }],
+    ["precio de Amazon viejo", { last_price_check_at: "2026-11-10T06:00:00Z" }],
+    ["nunca comprobado", {}],
+  ])("sin oferta y %s: no promete un precio que la ficha no enseña", (_, extra) => {
+    const seo = dealPageSeo(deal({ status: "expired", ...extra }), NOW);
+    expect(seo.title).toMatch(/: alertas de oferta \| BuenChollo Tech$/);
+    expect(seo.description).not.toMatch(/precio/);
+    expect(seo.description).toContain("alerta gratuita");
   });
 
   it("borradores y programados quedan fuera del índice", () => {

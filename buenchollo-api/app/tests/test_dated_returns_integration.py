@@ -11,18 +11,22 @@ from unittest.mock import AsyncMock
 import pytest
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
-from sqlalchemy import text, update
+from sqlalchemy import select, text, update
 
 from app.modules.deal_autopilot.domain.models import AutopilotCandidate
+from app.modules.deal_autopilot.domain.targets import TARGETS
+from app.modules.deal_autopilot.infrastructure.repository import AutopilotRepository
 from app.modules.deals.domain.models import Deal
 from app.modules.deals.infrastructure.repository import DealRepository
+from app.modules.scheduled_tasks.domain.models import ScheduledTask, ScheduledTaskRun, ScheduledTaskRunItem
 from app.modules.telegram.domain.models import TelegramPublication
-from app.tests.test_autopilot_flow_integration import offer, pytestmark, world  # noqa: F401
+from app.tests.test_autopilot_flow_integration import MAIN, offer, pytestmark, world  # noqa: F401
 from app.tests.test_autopilot_returns_integration import (
     ASIN,
     NETWORKS,
     candidate,
     ficha,
+    forget,
     morning,
     published,
     review,
@@ -133,6 +137,34 @@ async def test_repartidos_en_varias_pasadas_siguen_siendo_atrasados(world, monke
     assert (await ficha(world, second.asin)).status == "active"
     await nights(world, 3, alerts)
     assert await nothing_sent(world, alerts, telegram=telegram)
+
+
+async def test_sin_precio_de_amazon_sigue_siendo_atrasado(world):
+    """Con stock pero sin precio no se ha podido decidir: la noche siguiente vuelve igual, sin avisos."""
+    await world.mode("live")
+    o = await ended(world, backlog=True)
+    telegram, alerts = await world.count(TelegramPublication), AsyncMock()
+    world.amazon.offers[ASIN] = offer(1, price=None)
+    await review(world, alerts=alerts)
+    pending = await ficha(world)
+    assert (pending.status, pending.backlog_return) == ("expired", True)
+
+    world.now += timedelta(days=1)
+    world.amazon.offers[ASIN] = o
+    await nights(world, 3, alerts)
+    back = await ficha(world)
+    assert (back.status, back.backlog_return) == ("active", False)
+    assert await nothing_sent(world, alerts, telegram=telegram)
+
+
+@pytest.mark.parametrize("gone", [offer(1, in_stock=False), offer(1, price=None, in_stock=False), None],
+                         ids=["sin stock", "sin stock ni precio", "retirado"])
+async def test_sin_stock_si_se_da_por_comprobado(world, gone):
+    await world.mode("live")
+    await ended(world, backlog=True)
+    world.amazon.offers[ASIN] = gone
+    await review(world)
+    assert (await ficha(world)).backlog_return is False
 
 
 async def test_un_atrasado_que_esperaba_en_la_cola_ya_no_sale(world):
@@ -252,16 +284,77 @@ async def test_sale_una_vez_por_el_canal(world):
     assert len(world.published) == 1
 
 
+# ── Automáticos: vuelven a los canales por la búsqueda ───────────────────────
+
+async def auto_ended(world, *, days, reason="expired_date"):
+    """Automático que salió por el canal hace `days` días y terminó."""
+    await world.mode("live")
+    await world.seed_queue(offer(1))
+    await send(world)
+    await world.tick()  # el paso de los 5 minutos siguientes da la reserva por publicada
+    assert len(world.bot.to(MAIN)) == 1 and (await ficha(world)).source == "auto"
+    world.now += timedelta(days=days) - timedelta(hours=7, minutes=31)
+    forget(world)
+    await set_deal(world, status="expired", offer_end_reason=reason,
+                   expires_at=store_date(world) if reason == "expired_date" else None)
+
+
+async def day_it_goes_out(world, limit=9):
+    """Cada noche la revisión y, por la mañana, la búsqueda, que lo encuentra siempre. Devuelve qué día sale
+    y comprueba que en los tres siguientes no se repite."""
+    world.amazon.pages[TARGETS[0].key] = [world.amazon.offers[ASIN]]
+    out = None
+    for day in range(limit):
+        night = world.now
+        await review(world)
+        await morning(world)
+        for _ in range(3):
+            async with world.session() as s:
+                await AutopilotRepository(s).update_state(target_cursor=0)
+                await s.commit()
+            await world.discover()
+            await send(world)
+        if out is None and world.bot.to(MAIN):
+            out = day
+        if out is not None and day == out + 3:
+            break
+        world.now = night + timedelta(days=1)
+    assert len(world.bot.to(MAIN)) == (out is not None)
+    return out
+
+
+@pytest.mark.parametrize("reason", ["expired_date", "price_increase"])
+async def test_un_automatico_que_vuelve_sale_por_la_busqueda_ese_mismo_dia(world, reason):
+    """La fecha nueva que le pone la revisión no es una publicación: no cuenta para los 7 días."""
+    await auto_ended(world, days=12, reason=reason)
+    assert await day_it_goes_out(world) == 0
+    assert (await ficha(world)).status == "active"
+
+
+async def test_un_automatico_publicado_hace_menos_de_siete_dias_no_se_repite(world):
+    """Salió hace 3 días de verdad: vuelve a la web, pero al canal no hasta cumplir los 7."""
+    await auto_ended(world, days=3)
+    assert await day_it_goes_out(world) == 4
+
+
+async def test_la_busqueda_no_adelanta_a_los_del_dueno_que_se_quedaron_sin_sitio(world):
+    world.settings.autopilot_dated_returns_per_day = 0
+    await world.mode("live")
+    await ended(world)
+    assert await day_it_goes_out(world, limit=6) is None
+
+
 # ── Migración ────────────────────────────────────────────────────────────────
 
-async def test_la_migracion_marca_solo_los_ya_terminados_con_la_fecha_pasada(world):
-    def run(sync_conn, step):
-        spec = importlib.util.spec_from_file_location("dated_returns_migration", _MIGRATION)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        with Operations.context(MigrationContext.configure(sync_conn)):
-            getattr(module, step)()
+def run(sync_conn, step):
+    spec = importlib.util.spec_from_file_location("dated_returns_migration", _MIGRATION)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    with Operations.context(MigrationContext.configure(sync_conn)):
+        getattr(module, step)()
 
+
+async def test_la_migracion_marca_solo_los_ya_terminados_con_la_fecha_pasada(world):
     past, future = "now() - interval '1 day'", "now() + interval '1 day'"
     rows = [("a", "expired", past), ("b", "active", past), ("c", "expired", future), ("d", "expired", "NULL")]
     async with world.engine.begin() as conn:
@@ -275,3 +368,27 @@ async def test_la_migracion_marca_solo_los_ya_terminados_con_la_fecha_pasada(wor
         await conn.run_sync(run, "upgrade")
     marked = {deal.slug: (deal.backlog_return, deal.web_only_since) for deal in await world.rows(Deal)}
     assert marked == {"a": (True, None), "b": (False, None), "c": (False, None), "d": (False, None)}
+
+
+async def test_volver_atras_deja_el_historial_como_lo_entiende_la_version_anterior(world):
+    """La API anterior rechaza `returned_to_web`: el historial del panel daría un 500."""
+    items = [
+        ScheduledTaskRunItem(
+            deal_id_snapshot="x", title="x", slug="x", external_id=ASIN, affiliate_url="u", old_price=1,
+            reason="deal_again", transition=transition,
+        ) for transition in ("returned_to_web", "offer_ended")
+    ]
+    async with world.session() as s:
+        task = await s.scalar(select(ScheduledTask).where(ScheduledTask.task_type == "price_check"))
+        if task is None:
+            s.add(task := ScheduledTask(task_type="price_check"))
+            await s.flush()
+        done = ScheduledTaskRun(task_id=task.id, trigger_type="scheduled", status="completed", started_at=world.now)
+        done.items = items
+        s.add(done)
+        await s.commit()
+    async with world.engine.begin() as conn:
+        await conn.run_sync(run, "downgrade")
+        await conn.run_sync(run, "upgrade")
+    found = [item.transition for item in await world.rows(ScheduledTaskRunItem, run_id=done.id)]
+    assert sorted(found) == ["offer_ended", "reactivated"]

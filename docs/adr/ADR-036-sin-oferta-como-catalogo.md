@@ -26,7 +26,8 @@ rellena Amazon (23:59). Ese día, 71 cumplían ya las reglas para volver.
 | Sin stock o retirado | «Sin stock en la última comprobación», sin precio: no se puede comprar a esa cifra |
 | Nunca, o de Amazon con más de 24 h | «Consulta el precio en Amazon» |
 
-- **Buscadores**: una categoría se indexa si tiene alguna ficha, aunque no haya ofertas, y se pagina con enlaces. La ficha sigue sin publicar precio en sus datos estructurados.
+- **Buscadores**: una categoría se indexa si tiene alguna ficha, aunque no haya ofertas, y se pagina con enlaces. La ficha sigue sin publicar precio en sus datos estructurados, y
+  el título y la descripción solo hablan de precio cuando la ficha lo enseña.
 
 ### La vuelta de lo que terminó por fecha
 
@@ -35,7 +36,7 @@ rellena Amazon (23:59). Ese día, 71 cumplían ya las reglas para volver.
 - **Como mucho 5 al día entran en la cola de los canales** (`AUTOPILOT_DATED_RETURNS_PER_DAY`), los de más puntos según la propia cola. Al acabar una campaña
   de Amazon pueden volver 20 o 37 en una noche. El resto se queda en la web y no se acumula. Las alertas siguen su camino, con el tope de la [ADR-035](ADR-035-avisos-de-alertas-agrupados.md).
 - **Los atrasados vuelven solo a la web**: sin alertas, sin cola y con su fecha de publicación. La migración los marca (`deals.backlog_return`) y la marca se
-  quita cuando cada uno se comprueba con éxito. Si la revisión se corta, se repite o Amazon falla, los que faltan siguen marcados. Constan como `returned_to_web`.
+  quita cuando cada uno se comprueba con éxito. Si la revisión se corta, se repite, Amazon falla o no da el precio, los que faltan siguen marcados. Constan como `returned_to_web`.
 
 `deals.web_only_since` guarda cuándo volvió así: lo propuesto antes a la cola deja de valer y lo que no entró esa noche no se propone después.
 
@@ -50,7 +51,10 @@ rellena Amazon (23:59). Ese día, 71 cumplían ya las reglas para volver.
 - Migración `20261231180000`: dos columnas en `deals`. El código anterior funciona con ella puesta.
 - La web nueva funciona con la API anterior: enseña lo de siempre hasta que se actualiza.
 - Los listados crecen. Para no gastar transferencia de Supabase ([ADR-028](ADR-028-presupuesto-transferencia-supabase.md)), la tarjeta descarga solo la primera foto; el resto, al pasar el ratón.
+  Los listados no leen los textos largos de la base de datos, y las categorías usan `/v1/deals`, que Cloudflare guarda 30 s (`/v1/deals/page`, no).
 - Un producto que volvió solo a la web puede salir en los canales si la búsqueda automática lo encuentra por su cuenta, con sus reglas de siempre.
+- Los automáticos vuelven a los canales solo así. La fecha que les pone la revisión ya no cuenta como publicación para los 7 días sin repetir, tampoco si terminaron
+  por precio. Lo que salió de verdad en ese plazo sigue bloqueado.
 - «Los chollos de la semana» no cuenta los que han vuelto así.
 - Desplegar, comprobar y volver atrás: [`PUBLICACION-AUTOMATICA.md`](../guides/PUBLICACION-AUTOMATICA.md#los-que-terminaron-por-fecha).
 
