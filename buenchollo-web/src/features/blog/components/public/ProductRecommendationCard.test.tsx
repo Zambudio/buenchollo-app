@@ -142,6 +142,6 @@ describe("ProductRecommendationCard", () => {
       />,
     );
     expect(screen.queryByText(/€/)).not.toBeInTheDocument();
-    expect(screen.getByRole("link")).toBeInTheDocument();
+    expect(screen.getByRole("link")).toHaveTextContent("Ver en Amazon");
   });
 });

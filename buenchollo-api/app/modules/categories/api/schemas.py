@@ -63,6 +63,8 @@ class CategoryOverviewResponse(BaseModel):
     icon: str | None = None
     active_count: int
     max_discount: int | None
+    # Chollos activos más fichas «Sin oferta».
+    catalog_count: int
     top_deals: list[OverviewDealResponse]
     model_config = ConfigDict(from_attributes=True)
 

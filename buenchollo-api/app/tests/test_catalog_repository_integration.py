@@ -106,6 +106,17 @@ async def test_get_checkable_elige_el_deal_mas_reciente_y_excluye_manual(session
     assert manual.listing_id not in by_listing
 
 
+async def test_get_checkable_empieza_por_lo_que_lleva_mas_tiempo_sin_comprobar(session):
+    repo, now = CatalogRepository(session), datetime.now(timezone.utc)
+    checked = {"B0REPOA021": now, "B0REPOA022": None, "B0REPOA023": now - timedelta(days=2)}
+    for asin, at in checked.items():
+        deal = await _add_linked(session, repo, _deal(asin))
+        (await session.get(ProductListing, deal.listing_id)).last_checked_at = at
+    await session.flush()
+    order = [listing.external_id for listing, _ in await repo.get_checkable() if listing.external_id in checked]
+    assert order == ["B0REPOA022", "B0REPOA023", "B0REPOA021"]
+
+
 async def test_get_checkable_listing_solo_con_draft_devuelve_none(session):
     repo = CatalogRepository(session)
     draft = await _add_linked(session, repo, _deal("B0REPOA004", status="draft"))

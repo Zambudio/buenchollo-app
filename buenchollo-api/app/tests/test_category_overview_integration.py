@@ -94,6 +94,8 @@ async def test_resumen_cuenta_en_categoria_y_subcategoria(session):
 
     assert (overview[parent].active_count, overview[parent].max_discount) == (3, 60)
     assert (overview[child].active_count, overview[child].max_discount) == (2, 60)
+    # El catálogo suma las fichas «Sin oferta», que no cuentan como chollo ni para el descuento.
+    assert (overview[parent].catalog_count, overview[child].catalog_count, overview[empty].catalog_count) == (4, 3, 0)
     assert [d.discount_percentage for d in overview[parent].top_deals] == [60, 40, 10]
     # Portada en vivo: el mejor chollo activo que tiene foto.
     assert overview[child].cover_image_url.endswith("/a.jpg")

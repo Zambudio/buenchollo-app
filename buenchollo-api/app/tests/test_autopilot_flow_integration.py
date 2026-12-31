@@ -1652,8 +1652,8 @@ async def test_estado_y_marcas_del_panel(world):
         await service.set_mode("off", AUTHOR, world.now)   # apagar siempre se puede
 
 
-async def test_la_revision_diaria_olvida_lo_automatico_terminado(world):
-    for n, (source, days) in enumerate((("auto", 40), ("auto", 5), ("manual", 40))):
+async def test_la_revision_diaria_comprueba_tambien_lo_automatico_antiguo(world):
+    for n, (source, days) in enumerate((("auto", 400), ("auto", 5), ("manual", 40))):
         async with world.session() as s:
             deal = await world.deals(s).create_deal({
                 "title": f"Producto {n}", "current_price": 10, "affiliate_url": f"https://www.amazon.es/dp/B0VIEJO00{n}",
@@ -1664,7 +1664,7 @@ async def test_la_revision_diaria_olvida_lo_automatico_terminado(world):
             await s.commit()
     async with world.session() as s:
         checked = {listing.external_id for listing, _ in await CatalogRepository(s).get_checkable()}
-    assert checked == {"B0VIEJO001", "B0VIEJO002"}
+    assert checked == {"B0VIEJO000", "B0VIEJO001", "B0VIEJO002"}
 
 
 async def test_cupo_de_redes_solo_frena_lo_automatico(world):

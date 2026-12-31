@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import and_, case, delete, exists, func, select, update
@@ -29,18 +29,6 @@ from app.modules.stores.domain.models import Store
 _PRIMARY_STATUSES = ("active", "expired")
 
 
-# Chollo automático terminado hace más de esto: ya no se consulta (cada uno
-# gastaría una petición a Amazon al día para siempre).
-AUTO_CHECKED_FOR = timedelta(days=30)
-
-
-def _forgotten(deal: Deal | None) -> bool:
-    return (
-        deal is not None and deal.source == "auto" and deal.status == "expired" and deal.published_at is not None
-        and deal.published_at < datetime.now(timezone.utc) - AUTO_CHECKED_FOR
-    )
-
-
 class CatalogRepository:
     def __init__(self, session: AsyncSession):
         self.session = session
@@ -49,7 +37,9 @@ class CatalogRepository:
         """Listings que la revisión diaria puede consultar (Amazon con ASIN), cada
         uno con su deal principal: el publicado más recientemente entre los
         `active`/`expired`; si no hay, su borrador aparcado por el sistema
-        (`parked_reason`); None si solo tiene borradores manuales o programados."""
+        (`parked_reason`); None si solo tiene borradores manuales o programados.
+        Primero los que llevan más tiempo sin comprobar: si una noche no da para
+        todos, a la siguiente van delante los que faltaron."""
         listings = list(
             (
                 await self.session.execute(
@@ -60,7 +50,7 @@ class CatalogRepository:
                         # Productos sin ningún chollo (huérfanos) no se consultan.
                         exists().where(Deal.product_id == ProductListing.product_id),
                     )
-                    .order_by(ProductListing.id)
+                    .order_by(ProductListing.last_checked_at.asc().nulls_first(), ProductListing.id)
                 )
             ).scalars()
         )
@@ -97,8 +87,7 @@ class CatalogRepository:
             ).scalars()
             for deal in parked:
                 primary.setdefault(deal.listing_id, deal)
-        pairs = [(listing, primary.get(listing.id)) for listing in listings]
-        return [(listing, deal) for listing, deal in pairs if not _forgotten(deal)]
+        return [(listing, primary.get(listing.id)) for listing in listings]
 
     async def link_new_deal(self, deal: Deal) -> None:
         """Vincula un deal recién creado a su producto/listing (reutiliza el listing
@@ -152,9 +141,8 @@ class CatalogRepository:
         await self.record_deal_price(deal)
 
     async def restart_unavailability(self, listing_id: str) -> None:
-        """El chollo vuelve a ofrecerse: olvida desde cuándo faltaba. Los automáticos
-        antiguos dejan de revisarse con esa fecha puesta y, si se agotasen otra vez,
-        la revisión daría por cumplido el plazo de borrado."""
+        """El chollo vuelve a ofrecerse: olvida desde cuándo faltaba. Si se agotase otra
+        vez antes de la siguiente revisión, esta daría por cumplido el plazo de borrado."""
         await self.session.execute(
             update(ProductListing).where(ProductListing.id == listing_id).values(unavailable_since=None)
         )

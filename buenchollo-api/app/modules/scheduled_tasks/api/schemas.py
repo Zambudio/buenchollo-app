@@ -11,6 +11,7 @@ _Reason = Literal[
 ]
 _Transition = Literal[
     "offer_ended", "reactivated", "price_dropped", "purged", "draft_activated", "draft_no_offer",
+    "returned_to_web",
 ]
 
 # Rangos admitidos para las claves conocidas de la config de price_check.

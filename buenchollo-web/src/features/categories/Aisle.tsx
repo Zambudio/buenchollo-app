@@ -2,7 +2,7 @@
  *  datos clave y la estantería con todas sus subcategorías. */
 import { Link } from "@tanstack/react-router";
 import { DealTag, Fan, ShelfCard, Sticker } from "./CategoryVisuals";
-import { plural, type CategoryNode } from "./tree";
+import { catalogCount, plural, type CategoryNode } from "./tree";
 
 export function Aisle({
   node,
@@ -14,6 +14,7 @@ export function Aisle({
   priority: boolean;
 }) {
   const headingId = `pasillo-${node.slug}`;
+  const products = catalogCount(node);
   return (
     <section
       id={node.slug}
@@ -57,11 +58,13 @@ export function Aisle({
           </p>
         )}
         <Link to="/categoria/$slug" params={{ slug: node.slug }} className="cat-see">
-          {node.active_count > 1
-            ? `Ver los ${node.active_count} chollos de ${node.name}`
-            : node.active_count === 1
-              ? `Ver el chollo de ${node.name}`
-              : `Ver la categoría ${node.name}`}{" "}
+          {products > node.active_count
+            ? `Ver los ${products} productos de ${node.name}`
+            : node.active_count > 1
+              ? `Ver los ${node.active_count} chollos de ${node.name}`
+              : node.active_count === 1
+                ? `Ver el chollo de ${node.name}`
+                : `Ver la categoría ${node.name}`}{" "}
           →
         </Link>
       </div>

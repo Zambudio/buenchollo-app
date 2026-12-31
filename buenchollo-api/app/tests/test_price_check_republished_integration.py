@@ -1,4 +1,4 @@
-"""Revisión diaria sobre una ficha que se agotó, dejó de revisarse y ha vuelto a
+"""Revisión diaria sobre una ficha que se agotó, no se ha podido revisar y ha vuelto a
 publicarse: el plazo de borrado no puede contar desde la vez anterior. PostgreSQL
 real, en una transacción que se revierte."""
 
@@ -61,7 +61,7 @@ async def _exists(session, deal_id) -> bool:
 
 @pytest_asyncio.fixture
 async def forgotten(session) -> Deal:
-    """Chollo automático agotado hace 40 días, que la revisión ya no consulta."""
+    """Chollo automático agotado hace 40 días y sin revisar desde entonces (Amazon no contestaba)."""
     asin = "B0" + uuid.uuid4().hex[:8].upper()
     deal = Deal(
         title=f"Producto {asin}", slug=f"producto-{asin.lower()}", current_price=50, source="auto", status="active",
@@ -74,7 +74,6 @@ async def forgotten(session) -> Deal:
     deal.published_at = SOLD_OUT_AT - timedelta(days=1)
     await session.flush()
     assert deal.status == "expired"
-    assert not await _review(session, deal, NOW), "a los 30 días deja de revisarse"
     return deal
 
 

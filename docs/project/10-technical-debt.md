@@ -374,7 +374,7 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
   que depende de las ventas.
 - **TD-39 — Precio de más de 24 h en las tarjetas si Amazon falla varios días.** La ficha
   avisa («Precio de hace N días: puede haber cambiado») y la de un chollo sin oferta oculta
-  el precio, pero portada, listados y búsqueda siguen mostrando el último precio conocido.
+  el precio (también en su tarjeta, ADR-036), pero las tarjetas de los activos siguen mostrando el último precio conocido.
   Con la revisión diaria solo ocurre si Amazon falla de forma prolongada. Opción: ocultar o
   marcar el precio en tarjetas cuando `last_price_check_at` supere 24 h.
 - **TD-42 — Las alertas de usuario no vuelven a avisar de un chollo reactivado.**
@@ -397,6 +397,13 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
   guardado, no los del texto editado si el formulario estaba sin guardar. (3) El panel no
   descarta respuestas tardías al cargar la última publicación. (4) Cerrado el 2026-12-24. (5) Reenviar a mano
   desde el canal Admin al oficial no queda registrado.
+- **TD-124 — Revisar la comprobación diaria al llegar a unos 4.000 productos.** Se comprueban todos cada noche, también los automáticos: hasta el 2026-12-31 estos
+  dejaban de comprobarse a los 30 días de publicarse, y desde el 22 de enero de 2027 sus fichas sin oferta se habrían quedado sin precio. Con 1.042 productos son
+  105 peticiones y unos 95 MB de Supabase al mes. Al ritmo actual serían unos 7.400 en un año: 745 peticiones y unos 680 MB. Aprieta antes Supabase (5 GB para todo,
+  [ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md)) que Amazon, que empieza en 8.640 peticiones al día, aunque después
+  [depende de las ventas](https://affiliate-program.amazon.com/creatorsapi/docs/en-us/concepts/api-rates). La revisión no pasa de 4.000 por noche
+  (`MAX_BATCHES_PER_RUN`), empieza por los que llevan más sin comprobar y lo avisa en el registro. **Al llegar**: leer solo las columnas que usa y, si no basta,
+  comprobar lo que no está en oferta cada 2 o 3 días. Mirarlo antes si el registro dice «Amazon limita las peticiones» varias noches seguidas.
 - **TD-40 — Columnas `restored_at`/`restored_deal_id` sin uso** en
   `scheduled_task_run_items` desde que no hay nada que restaurar. Se conservaron para no
   tocar el histórico; eliminarlas en una migración posterior cuando deje de importar.

@@ -72,6 +72,13 @@ describe("/explorar", () => {
     await waitFor(() => expect(lastSearch()).toMatchObject({ search: "4070" }));
   });
 
+  it("enseña también lo que no está en oferta, salvo al pedir un descuento", async () => {
+    const router = await renderAt("/explorar?cat=audio");
+    await waitFor(() => expect(lastSearch()).toMatchObject({ include_expired: true }));
+    await act(() => router.navigate({ to: "/explorar", search: { disc: 20 } } as never));
+    await waitFor(() => expect(lastSearch()).toMatchObject({ include_expired: false }));
+  });
+
   it("ignora los parámetros con valores imposibles y conserva el resto", async () => {
     await renderAt("/explorar?q=sony&min=abc&max=-3&disc=500&sort=zzz&page=0");
     await waitFor(() => expect(mocks.getPage).toHaveBeenCalled());

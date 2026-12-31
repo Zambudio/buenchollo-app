@@ -3,7 +3,7 @@
 import { formatPrice } from "@/lib/format";
 import type { Crumb } from "@/lib/seo/schema";
 import { Crumbs, Fan, Sticker } from "./CategoryVisuals";
-import { plural, type CategoryNode } from "./tree";
+import { catalogCount, plural, type CategoryNode } from "./tree";
 
 export function CategoryHero({
   node,
@@ -37,6 +37,11 @@ export function CategoryHero({
             <b>{node.active_count}</b>{" "}
             {node.active_count === 1 ? "chollo activo" : "chollos activos"}
           </span>
+          {catalogCount(node) > node.active_count && (
+            <span>
+              <b>{catalogCount(node)}</b> productos en total
+            </span>
+          )}
           {node.max_discount ? (
             <span>
               hasta <b>−{node.max_discount}%</b>

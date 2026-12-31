@@ -67,7 +67,7 @@ describe("categorySitemapEntries", () => {
     { id: "vacia", slug: "energia" },
   ];
 
-  it("solo publica categorías con chollos activos, con la fecha del más reciente", () => {
+  it("publica las categorías con alguna ficha, con la fecha de la más reciente", () => {
     const entries = categorySitemapEntries(categories, [
       {
         slug: "a",
@@ -102,10 +102,11 @@ describe("categorySitemapEntries", () => {
         subcategory_id: "vacia",
       },
     ]);
-    // Los «Sin oferta» no cuentan: ni fecha ni categoría.
+    // Las fichas sin oferta también cuentan.
     expect(entries.map((entry) => [entry.path, entry.lastmod])).toEqual([
-      ["/categoria/audio", "2026-11-05T00:00:00.000Z"],
+      ["/categoria/audio", "2026-11-10T00:00:00.000Z"],
       ["/categoria/auriculares", "2026-11-02T00:00:00.000Z"],
+      ["/categoria/energia", "2026-11-12T00:00:00.000Z"],
     ]);
   });
 

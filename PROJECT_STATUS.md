@@ -4,6 +4,15 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2026-12-31 · Lo que no está en oferta, como catálogo (PR abierta, sin desplegar)
+
+- **Problema**: 823 fichas sin oferta frente a 206 activas, con sellos rojos y solo visibles buscando por texto. Y 485 terminadas por fecha que nunca volvían,
+  aunque 71 cumplían ya las reglas: la revisión tomaba la fecha de Amazon por una puesta a mano.
+- **Ahora** ([ADR-036](docs/adr/ADR-036-sin-oferta-como-catalogo.md)): aspecto normal, «Actualmente no está en oferta» y último precio con su fecha; en la búsqueda, `/explorar` y las
+  categorías, detrás de lo vigente. Lo terminado por fecha vuelve: los atrasados solo a la web y, en adelante, 5 al día como mucho en la cola.
+- **Migración** `20261231180000`: dos columnas en `deals`. Variable opcional `AUTOPILOT_DATED_RETURNS_PER_DAY`.
+- **Instalación**: la web con la release; después, API y scheduler. Comprobación y vuelta atrás, en la [guía](docs/guides/PUBLICACION-AUTOMATICA.md#los-que-terminaron-por-fecha).
+
 ## 2026-12-30 · «Los chollos de la semana», siempre con 10 y en el canal principal (#258, desplegada el 31-dic a las 00:21)
 
 - **Problema**: el del 27-dic salió con 7 chollos y solo en Admin. Había de sobra (159 publicados esa semana), pero las URL a la vista no cabían en los 1024

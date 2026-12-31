@@ -4,8 +4,8 @@
  * «chollos de auriculares» u «ofertas de portátiles».
  *
  * La intro de cada página es la de la API (editable en el panel; la migración
- * `20261206120000` dio una propia a todas). Una categoría sin chollos activos
- * queda fuera del índice para no publicar páginas vacías (contenido escaso).
+ * `20261206120000` dio una propia a todas). Solo una categoría sin ningún
+ * producto (ni en oferta ni sin ella) queda fuera del índice: sería una página vacía.
  */
 import { withBrand, type PageSeo } from "./head";
 import {
@@ -46,15 +46,19 @@ export interface CategorySeoInput {
   parent?: { slug: string; name: string } | null;
   intro?: string | null;
   activeCount: number;
+  /** Activos más fichas sin oferta. */
+  catalogCount: number;
+  /** Página del listado; a partir de la 2 lleva canonical y título propios. */
+  page?: number;
   maxDiscount?: number | null;
   image?: string | null;
-  /** Chollos que lista la página, para el ItemList. */
+  /** Chollos activos que lista la página, para el ItemList. */
   deals: ListedDeal[];
 }
 
 export function categoryPageSeo(input: CategorySeoInput): PageSeo {
-  const { slug, name, parent, activeCount: count, maxDiscount, deals } = input;
-  const path = `/categoria/${slug}`;
+  const { slug, name, parent, activeCount: count, maxDiscount, deals, page = 1 } = input;
+  const path = `/categoria/${slug}${page > 1 ? `?page=${page}` : ""}`;
   const intro = categoryIntro(name, input.intro, Boolean(parent));
   const description = clampDescription(
     count > 0
@@ -64,13 +68,13 @@ export function categoryPageSeo(input: CategorySeoInput): PageSeo {
   const listName = `Chollos de ${name}`;
   return {
     title: withBrand(
-      count > 0 ? `${listName}: ${offers(count)} hoy` : `${listName}: ofertas y descuentos`,
+      `${count > 0 ? `${listName}: ${offers(count)} hoy` : `${listName}: ofertas y descuentos`}${page > 1 ? ` · página ${page}` : ""}`,
     ),
     description,
     path,
     image: input.image,
     imageAlt: listName,
-    noindex: count === 0,
+    noindex: input.catalogCount === 0,
     jsonLd: [
       collectionPageSchema(
         listName,

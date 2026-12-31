@@ -52,12 +52,27 @@ def web_fields(ficha: Ficha, *, short: str, long: str) -> dict:
     }
 
 
+def _offer(deal) -> Offer:
+    return Offer(
+        asin=(deal.external_id or "").upper(), raw_title=deal.title, brand=deal.brand or "",
+        price=float(deal.current_price),
+        previous_price=float(deal.previous_price) if deal.previous_price else None, in_stock=True,
+        ends_at=deal.expires_at,
+    )
+
+
+def _points(deal) -> float:
+    offer = _offer(deal)
+    return return_score(offer) if offer.previous_price and offer.previous_price > offer.price else 0.0
+
+
 class ReturnedDeals:
     def __init__(self, repo: AutopilotRepository, settings: Settings):
         self.repo = repo
         self.rules = return_rules(Rules.from_settings(settings))
         self.repeat = timedelta(days=settings.autopilot_repeat_days)
         self.window = return_window(self.repeat)
+        self.dated_per_day = settings.autopilot_dated_returns_per_day
         self._sent: list[SentDeal] | None = None
 
     async def propose(self, deal, now: datetime) -> bool:
@@ -70,6 +85,21 @@ class ReturnedDeals:
             return False
         logger.info("%s vuelve a estar en oferta: %s", deal.slug, reason or "en cola")
         return reason is None
+
+    async def propose_dated(self, deals: list, now: datetime) -> list:
+        """Los que vuelven tras terminar por fecha: al acabar una campaña de Amazon pueden ser
+        decenas la misma noche. Entran los de más puntos que se puedan publicar, hasta el tope
+        del día (de Madrid), aunque la revisión se repita. El resto no espera a mañana."""
+        midnight = now.astimezone(MADRID).replace(hour=0, minute=0, second=0, microsecond=0)
+        room = self.dated_per_day - await self.repo.dated_returns_since(midnight)
+        entered = []
+        for deal in sorted(deals, key=_points, reverse=True):
+            if len(entered) >= room:
+                break
+            if await self.propose(deal, now):
+                entered.append(deal)
+        logger.info("Vuelven tras terminar por fecha: %d; a la cola, %d", len(deals), len(entered))
+        return entered
 
     async def _propose(self, deal, now: datetime) -> str | None:
         """Por qué no entra, o None si ha entrado."""
@@ -89,11 +119,7 @@ class ReturnedDeals:
         last = max((at for at in (published_at, past.noticed_at) if at is not None), default=None)
         if last is not None and now - last < self.window:
             return f"publicado hace menos de {self.window.days} días"
-        offer = Offer(
-            asin=asin, raw_title=deal.title, brand=deal.brand or "", price=float(deal.current_price),
-            previous_price=float(deal.previous_price) if deal.previous_price else None, in_stock=True,
-            ends_at=deal.expires_at,
-        )
+        offer = _offer(deal)
         today = now.astimezone(MADRID).date()
         seen = await self.repo.seen_prices([asin], today)
         if problems := offer_problems(offer, self.rules, None, now, seen.get(asin)):

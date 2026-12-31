@@ -513,14 +513,20 @@
   text-decoration: none;
   white-space: nowrap;
 }
-/* Ficha «Sin oferta» en la búsqueda: precio comprobado, sin el color de oferta. */
-.deal-card .card-price.is-nooffer {
+/* Producto que ahora no está en oferta: aviso neutro y precio sin el color de oferta. */
+.no-offer-chip {
+  display: inline-block;
+  padding: 0.22rem 0.5rem;
+  border-radius: 6px;
+  background: var(--color-surface-700);
   color: var(--color-muted-foreground);
-  font-weight: 700;
+  font-size: 0.7rem;
 }
-.deal-card .deal-card-nooffer {
-  flex-basis: 100%;
-  letter-spacing: 0.04em;
+.deal-card .card-price.is-plain {
+  color: var(--color-foreground);
+}
+.deal-card .deal-card-checked {
+  font-size: 0.78rem;
 }
 /* Descuento muy visible: verde intenso sobre fondo verde suave, en ambos temas. */
 .deal-discount {
@@ -614,6 +620,7 @@
   .deal-feed-grid .deal-card .card-title {
     grid-column: 2;
     grid-row: 2;
+    align-self: start;
     margin-bottom: 0.4rem;
   }
   .deal-feed-grid .deal-card-priceline {
@@ -2122,6 +2129,9 @@
   font-size: clamp(1.35rem, 3.4vw, 1.9rem);
   font-weight: 750;
   letter-spacing: -0.03em;
+}
+#todos {
+  scroll-margin-top: 6rem;
 }
 .cat-section-title.is-small {
   font-size: 1.1rem;

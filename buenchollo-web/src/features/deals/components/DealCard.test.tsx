@@ -29,15 +29,21 @@ vi.mock("@tanstack/react-router", () => ({
     children,
     to,
     params,
+    onMouseEnter,
   }: {
     children: React.ReactNode;
     to: string;
     params?: Record<string, string>;
+    onMouseEnter?: () => void;
   }) => {
     const href = params
       ? Object.entries(params).reduce((acc, [k, v]) => acc.replace(`$${k}`, v), to)
       : to;
-    return <a href={href}>{children}</a>;
+    return (
+      <a href={href} onMouseEnter={onMouseEnter}>
+        {children}
+      </a>
+    );
   },
 }));
 
@@ -107,17 +113,46 @@ describe("DealCard", () => {
     expect(screen.getByText(/-33%/)).toBeInTheDocument();
   });
 
-  it("identifica la ficha «Sin oferta» y no presenta su precio como oferta", () => {
-    renderWithProviders(<DealCard deal={buildDeal({ status: "expired" })} />);
-    expect(screen.getByText("SIN OFERTA")).toBeInTheDocument();
-    expect(screen.getByText(/sin oferta · precio actual/i)).toBeInTheDocument();
+  it("sin oferta: aspecto normal, aviso discreto y último precio con su fecha", () => {
+    const checked = new Date(Date.now() - 3 * 3_600_000).toISOString();
+    const { container } = renderWithProviders(
+      <DealCard deal={buildDeal({ status: "expired", last_price_check_at: checked })} />,
+    );
+    expect(screen.getByText("Actualmente no está en oferta")).toBeInTheDocument();
+    expect(screen.getByText("199,99 €")).toBeInTheDocument();
+    expect(screen.getByText("Último precio, hace 3 h")).toBeInTheDocument();
+    expect(container.innerHTML).not.toMatch(/grayscale|opacity-70|alert-red/);
     // Ni precio «antes» tachado ni descuento: no es una oferta vigente.
     expect(screen.queryByText(/-33%/)).not.toBeInTheDocument();
     expect(screen.queryByText("299,99 €")).not.toBeInTheDocument();
     expect(screen.queryByText(/ir a la oferta/i)).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("link", { name: /ver precio actual de monitor 27 pulgadas 4k en amazon/i }),
-    ).toBeInTheDocument();
+    const cta = screen.getByRole("link", { name: "Ver Monitor 27 pulgadas 4K en Amazon" });
+    expect(cta).toHaveTextContent("Ver en Amazon");
+    expect(cta).toHaveClass("btn-cta");
+    expect(cta).toHaveAttribute("href", "https://amazon.es/dp/example");
+  });
+
+  it("sin oferta y sin stock: lo dice y no enseña precio ni «Disponible en»", () => {
+    renderWithProviders(
+      <DealCard
+        deal={buildDeal({
+          status: "expired",
+          last_price_check_at: new Date().toISOString(),
+          availability: "unavailable",
+        })}
+      />,
+    );
+    expect(screen.getByText("Sin stock en la última comprobación")).toBeInTheDocument();
+    expect(screen.queryByText(/199,99/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Disponible en")).not.toBeInTheDocument();
+  });
+
+  it("solo descarga la primera foto hasta que se pasa el ratón", async () => {
+    const images = ["https://example.test/1.png", "https://example.test/2.png"];
+    renderWithProviders(<DealCard deal={buildDeal({ images })} />);
+    expect(screen.getAllByRole("img")).toHaveLength(1);
+    await userEvent.hover(screen.getByRole("img"));
+    expect(screen.getAllByRole("img")).toHaveLength(2);
   });
 
   it("muestra 'SIN_IMAGEN' cuando no hay imagen ni galería", () => {

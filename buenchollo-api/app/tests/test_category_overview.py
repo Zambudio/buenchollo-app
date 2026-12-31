@@ -41,7 +41,7 @@ def test_build_overview_une_contadores_vitrina_y_portada():
 def test_build_overview_respeta_la_portada_manual_con_chollo_activo():
     [audio] = build_overview(
         [_row("audio", cover="mia.webp", source="manual")],
-        {"audio": CategoryStats(1, 50)},
+        {"audio": CategoryStats(1, 50, 1)},
         [_deal("audio", "a", image="chollo.jpg", discount=50)],
     )
     assert audio.cover_image_url == "mia.webp"
@@ -63,7 +63,7 @@ class FakeOverviewRepo:
         return [_row("audio", cover="c.jpg", source="deal", icon="headphones")]
 
     async def active_stats(self):
-        return {"audio": CategoryStats(1, 50)}
+        return {"audio": CategoryStats(1, 50, 1)}
 
     async def top_active_deals(self, per_category):
         self.per_category = per_category
@@ -103,6 +103,7 @@ def test_endpoint_overview_devuelve_el_contrato_y_cache_publica(client):
         "cover_is_manual": False,
         "icon": "headphones",
         "active_count": 1,
+        "catalog_count": 1,
         "max_discount": 50,
         "top_deals": [
             {

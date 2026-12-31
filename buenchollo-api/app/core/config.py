@@ -351,6 +351,9 @@ class Settings(BaseSettings):
     autopilot_max_discount: float = 50.0
     # Días sin repetir un producto, contando tallas y colores como el mismo.
     autopilot_repeat_days: int = 7
+    # De los chollos que vuelven tras terminar por fecha, cuántos entran al día en la
+    # cola (los mejores). El resto vuelve solo a la web. 0 = ninguno entra.
+    autopilot_dated_returns_per_day: int = Field(default=5, ge=0, le=100)
     # Horas entre dos automáticas «casi iguales» (misma marca y tipo de producto),
     # contando lo manual. 0 = sin esta regla.
     autopilot_similar_hours: int = Field(default=24, ge=0, le=720)

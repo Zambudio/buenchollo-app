@@ -3,13 +3,15 @@
  *
  * - Oferta activa: título orientado a búsquedas «chollo + producto» con precio y
  *   descuento, `Product` + `Offer` para resultados enriquecidos.
- * - Oferta terminada: la página muestra el producto sin precio, así que ni el
- *   título ni el JSON-LD lo anuncian (Google penaliza la discrepancia de precio).
+ * - Sin oferta: la página es la ficha del producto; ni el título ni el JSON-LD
+ *   anuncian precio (el último comprobado no es una oferta vigente), y solo se
+ *   menciona si la ficha lo enseña.
  * - Borrador o programado: fuera del índice.
  */
 import type { DealDetailData } from "@/services/api/deals";
 import { calculateDiscount, hasRecommendedPrice, RECOMMENDED_PRICE_LABEL } from "@/lib/format";
 import { isInStock } from "@/lib/offer-status";
+import { noOfferPrice } from "@/features/deals/lib/no-offer";
 import { absoluteUrl, withBrand, type PageSeo } from "./head";
 import { breadcrumbSchema, ORGANIZATION_ID, type Crumb } from "./schema";
 import { clampText, priceText } from "./text";
@@ -104,10 +106,12 @@ export function dealPageSeo(deal: DealDetailData, now: Date = new Date()): PageS
 
   if (!isOfferLive(deal)) {
     const product = clampText(deal.title, TITLE_PRODUCT_MAX);
+    const withPrice = noOfferPrice(deal, now).kind === "price";
+    const lastPrice = `último precio comprobado${deal.store?.name ? ` en ${deal.store.name}` : ""}, `;
     return {
       ...base,
-      title: withBrand(`${product}: oferta terminada`),
-      description: `La oferta de ${deal.title} ha terminado. Consulta chollos parecidos y crea una alerta gratuita para saber cuándo vuelve a bajar de precio.`,
+      title: withBrand(`${product}: ${withPrice ? "precio y alertas" : "alertas de oferta"}`),
+      description: `${deal.title}: ${withPrice ? lastPrice : ""}chollos parecidos y alerta gratuita para saber cuándo vuelve a estar en oferta.`,
       jsonLd: [crumbs],
     };
   }
