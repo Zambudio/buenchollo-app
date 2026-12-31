@@ -12,7 +12,7 @@ export interface CategoryNode extends CategoryOverview {
   children: CategoryNode[];
 }
 
-/** Más chollos activos primero; a igualdad, alfabético (las vacías quedan al final). */
+/** Más chollos activos primero; a igualdad, alfabético (las que no tienen quedan al final). */
 const byActiveDeals = (a: CategoryOverview, b: CategoryOverview) =>
   b.active_count - a.active_count || a.name.localeCompare(b.name, "es");
 
@@ -55,6 +55,11 @@ export function fanImages(node: CategoryNode): string[] {
   }
   if (deals.length) return deals.slice(0, 3);
   return node.photo ? [node.photo] : [];
+}
+
+/** Productos que se ven al entrar: chollos activos y fichas sin oferta. */
+export function catalogCount(node: CategoryOverview): number {
+  return node.catalog_count ?? node.active_count;
 }
 
 /** Cada chollo cuenta en una sola categoría principal: la suma no repite. */

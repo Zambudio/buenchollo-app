@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, Computed, String, Integer, Numeric, ForeignKey, DateTime, JSON, Uuid, SmallInteger, UniqueConstraint, Index, text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import Boolean, Computed, String, Integer, Numeric, ForeignKey, DateTime, JSON, Uuid, SmallInteger, UniqueConstraint, Index, select, text
+from sqlalchemy.orm import Mapped, column_property, mapped_column, relationship
 from sqlalchemy.sql import func
 from app.core.database import Base
 from app.core.text import normalized_sql
@@ -9,7 +9,7 @@ from app.core.text import normalized_sql
 # Importar Profile para que SQLAlchemy registre la tabla 'profiles' antes de resolver la FK created_by
 import app.modules.users.domain.models  # noqa: F401
 # FK product_id / listing_id al catálogo permanente
-import app.modules.catalog.domain.models  # noqa: F401
+from app.modules.catalog.domain.models import ProductListing
 # FK affiliate_program_id al registro de programas de afiliación
 import app.modules.affiliates.domain.models  # noqa: F401
 
@@ -83,6 +83,14 @@ class Deal(Base):
     # (los borradores manuales nunca se publican solos).
     parked_reason: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
+    # Terminó por fecha antes de que la revisión devolviera esos chollos a la web: la
+    # primera vez que se compruebe en la tienda vuelve, si cumple, sin alertas ni canales.
+    # La marca la pone la migración y la quita esa comprobación.
+    backlog_return: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"), nullable=False)
+    # Volvió a la web después de terminar por fecha. Lo propuesto a la cola de los canales
+    # antes de esto ya no vale, y lo que no entró esa noche no se propone después.
+    web_only_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
     # Importación desde redes de afiliación (Awin / Tradedoubler). Procedencia y
     # antigüedad del dato, y qué significa el precio "antes" y con qué evidencia:
     # sin evidencia válida el chollo puede guardarse como borrador pero no publicarse.
@@ -98,6 +106,12 @@ class Deal(Base):
     # Valores tal como llegaron en la última importación: al reimportar se
     # compara con ellos para no pisar en silencio lo que se editó a mano.
     import_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+
+    # Diferida y como subconsulta: cargar aquí el `ProductListing` a medias rompería a
+    # quien luego lo pida entero en la misma sesión.
+    listing_availability = column_property(
+        select(ProductListing.availability).where(ProductListing.id == listing_id).scalar_subquery(), deferred=True
+    )
 
     # Foreign keys
     category_id: Mapped[str | None] = mapped_column(ForeignKey("categories.id", ondelete="SET NULL"), type_=Uuid(as_uuid=False), nullable=True)
@@ -129,6 +143,11 @@ class Deal(Base):
         # selectinload, que falle en los tests en vez de un lazy-load async.
         lazy="raise_on_sql",
     )
+
+    @property
+    def availability(self) -> str | None:
+        """Si la tienda lo tenía en la última comprobación. None si no se ha cargado."""
+        return self.__dict__.get("listing_availability")
 
     @property
     def public_author(self):

@@ -393,6 +393,19 @@ class AutopilotRepository:
         )
 
     @staticmethod
+    def _still_for_channels():
+        """Lo propuesto antes de que la ficha volviera solo a la web ya no sale."""
+        return or_(Deal.web_only_since.is_(None), Deal.web_only_since <= AutopilotCandidate.proposed_at)
+
+    async def dated_returns_since(self, since: datetime) -> int:
+        """Cuántos de los que volvieron tras terminar por fecha han entrado en la cola."""
+        C = AutopilotCandidate
+        return (await self.session.execute(
+            select(func.count()).select_from(C).join(Deal, Deal.id == C.deal_id)
+            .where(Deal.web_only_since >= since, C.proposed_at >= Deal.web_only_since)
+        )).scalar_one()
+
+    @staticmethod
     def _on_offer(now: datetime):
         """Fichas que la revisión acaba de ver en oferta."""
         return and_(
@@ -414,7 +427,7 @@ class AutopilotRepository:
             update(C)
             .where(
                 self._returning(), C.proposed_at >= now - RETURN_TRIES_FOR, Deal.id == C.deal_id,
-                self._on_offer(now), Deal.current_price <= C.max_price, discount >= RETURN_MIN_DISCOUNT, *conditions,
+                self._still_for_channels(), self._on_offer(now), Deal.current_price <= C.max_price, discount >= RETURN_MIN_DISCOUNT, *conditions,
             )
             .values(
                 last_seen_at=now, price=Deal.current_price, previous_price=Deal.previous_price,
@@ -466,6 +479,7 @@ class AutopilotRepository:
             .where(
                 self._on_offer(now), Deal.source.is_distinct_from("auto"), came_back.is_not(None),
                 or_(Deal.admin_notified_at.is_(None), Deal.admin_notified_at < came_back),
+                or_(Deal.web_only_since.is_(None), Deal.web_only_since < came_back),
             )
         )).all()
         gone = await self._published_again([(r.id, _deal_ref(r), r.at) for r in rows])
@@ -590,7 +604,7 @@ class AutopilotRepository:
             or_(C.not_before.is_(None), C.not_before <= now),
             # El dueño puede haber terminado, borrado o publicado a mano la ficha del que vuelve.
             or_(C.origin == FROM_SEARCH, select(Deal.id).where(
-                Deal.id == C.deal_id, Deal.status == "active",
+                Deal.id == C.deal_id, Deal.status == "active", cls._still_for_channels(),
                 or_(Deal.published_at <= C.proposed_at, cls._reactivated_by_review()),
                 ~select(T.id).where(T.deal_id == Deal.id, T.sent_at > C.proposed_at).correlate(Deal, C).exists(),
             ).correlate(C).exists()),

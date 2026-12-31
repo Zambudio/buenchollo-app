@@ -8,7 +8,7 @@ import { formatPrice, hasRecommendedPrice } from "@/lib/format";
 import { productImage } from "@/lib/product-image";
 import type { Crumb } from "@/lib/seo/schema";
 import type { OverviewDeal } from "@/services/api/categories";
-import { fanImages, plural, type CategoryNode } from "./tree";
+import { catalogCount, fanImages, plural, type CategoryNode } from "./tree";
 
 export function ProductPhoto({
   url,
@@ -102,18 +102,23 @@ export function DealTag({ deal }: { deal: OverviewDeal }) {
 }
 
 export function ShelfCard({ node }: { node: CategoryNode }) {
+  const products = catalogCount(node);
   return (
     <li>
       <Link
         to="/categoria/$slug"
         params={{ slug: node.slug }}
-        className={`cat-shelf-card ${node.active_count ? "" : "is-empty"}`}
+        className={`cat-shelf-card ${products ? "" : "is-empty"}`}
       >
         <ProductPhoto url={node.photo} size={150} />
         <Sticker max={node.max_discount} size="sm" />
         <span className="cat-shelf-name">{node.name}</span>
         <span className="cat-shelf-count">
-          {node.active_count ? plural(node.active_count, "chollo", "chollos") : "Sin chollos hoy"}
+          {node.active_count
+            ? plural(node.active_count, "chollo", "chollos")
+            : products
+              ? plural(products, "producto", "productos")
+              : "Sin chollos hoy"}
         </span>
         {node.top_deals.length > 0 && (
           <span className="cat-shelf-mini" aria-hidden="true">

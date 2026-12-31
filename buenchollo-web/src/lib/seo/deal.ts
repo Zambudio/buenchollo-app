@@ -3,8 +3,8 @@
  *
  * - Oferta activa: título orientado a búsquedas «chollo + producto» con precio y
  *   descuento, `Product` + `Offer` para resultados enriquecidos.
- * - Oferta terminada: la página muestra el producto sin precio, así que ni el
- *   título ni el JSON-LD lo anuncian (Google penaliza la discrepancia de precio).
+ * - Sin oferta: la página es la ficha del producto; ni el título ni el JSON-LD
+ *   anuncian precio (el último comprobado no es una oferta vigente).
  * - Borrador o programado: fuera del índice.
  */
 import type { DealDetailData } from "@/services/api/deals";
@@ -106,8 +106,8 @@ export function dealPageSeo(deal: DealDetailData, now: Date = new Date()): PageS
     const product = clampText(deal.title, TITLE_PRODUCT_MAX);
     return {
       ...base,
-      title: withBrand(`${product}: oferta terminada`),
-      description: `La oferta de ${deal.title} ha terminado. Consulta chollos parecidos y crea una alerta gratuita para saber cuándo vuelve a bajar de precio.`,
+      title: withBrand(`${product}: precio y alertas`),
+      description: `${deal.title}: último precio comprobado${deal.store?.name ? ` en ${deal.store.name}` : ""}, chollos parecidos y alerta gratuita para saber cuándo vuelve a estar en oferta.`,
       jsonLd: [crumbs],
     };
   }

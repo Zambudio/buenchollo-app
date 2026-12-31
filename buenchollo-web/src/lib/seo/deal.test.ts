@@ -109,11 +109,11 @@ describe("dealPageSeo", () => {
     expect(dealPageSeo(deal({ discount_percentage: null }), NOW).title).toContain("(-33 %)");
   });
 
-  it("oferta terminada: sin precio en el título ni Product en el JSON-LD", () => {
+  it("sin oferta: sin precio en el título ni Product en el JSON-LD", () => {
     const seo = dealPageSeo(deal({ status: "expired", offer_end_reason: "out_of_stock" }), NOW);
-    expect(seo.title).toMatch(/oferta terminada \| BuenChollo Tech$/);
+    expect(seo.title).toMatch(/: precio y alertas \| BuenChollo Tech$/);
     expect(seo.title).not.toContain("€");
-    expect(seo.description).toContain("ha terminado");
+    expect(seo.description).not.toMatch(/€|terminad/);
     expect(graphTypes(seo)).toEqual(["BreadcrumbList"]);
   });
 

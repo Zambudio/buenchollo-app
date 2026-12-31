@@ -95,12 +95,19 @@ class CategoryRepository:
     async def active_stats(self) -> dict[str, CategoryStats]:
         rows = await self.session.execute(
             text(
-                f"SELECT cid, count(*) AS n, max(discount_percentage) AS mx "
-                f"FROM ({_ACTIVE_BY_CATEGORY}) x GROUP BY cid"
+                "SELECT cid, count(*) AS total, count(*) FILTER (WHERE status = 'active') AS n, "
+                "max(discount_percentage) FILTER (WHERE status = 'active') AS mx FROM ("
+                "  SELECT category_id AS cid, status, discount_percentage FROM deals"
+                "  WHERE category_id IS NOT NULL AND status IN ('active', 'expired')"
+                "  UNION ALL"
+                "  SELECT subcategory_id, status, discount_percentage FROM deals"
+                "  WHERE subcategory_id IS NOT NULL AND subcategory_id IS DISTINCT FROM category_id"
+                "  AND status IN ('active', 'expired')"
+                ") x GROUP BY cid"
             )
         )
         return {
-            str(row.cid): CategoryStats(int(row.n), int(row.mx) if row.mx is not None else None)
+            str(row.cid): CategoryStats(int(row.n), int(row.mx) if row.mx is not None else None, int(row.total))
             for row in rows
         }
 

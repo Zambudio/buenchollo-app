@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -8,11 +9,13 @@ from app.modules.catalog.domain.offer_rules import (
     OfferState,
     RulesConfig,
     availability_of,
+    dated_by_hand,
     decide,
     rules_config_from,
 )
 
 CFG = RulesConfig()
+NOW = datetime(2026, 11, 6, 4, 0, tzinfo=timezone.utc)
 
 
 def _obs(price="100", *, found=True, in_stock=True, reference=None, discount=None):
@@ -118,8 +121,8 @@ def test_expired_sin_stock_o_no_encontrado_no_se_reactiva():
     assert decide(state, _obs(None), CFG) == ("none", None)
 
 
-@pytest.mark.parametrize("reason", ["expired_date", "manual", None])
-def test_expired_por_fecha_o_manual_no_se_reactiva(reason):
+@pytest.mark.parametrize("reason", ["manual", None])
+def test_expired_manual_no_se_reactiva(reason):
     state = _state("expired", offer="80", reason=reason)
     assert decide(state, _obs("50", discount=40), CFG) == ("none", None)
 
@@ -163,16 +166,38 @@ def test_nunca_reactiva_lo_que_terminaria_en_la_misma_revision(reason):
     assert decide(reactivated_state, _obs("80"), CFG) == ("keep", None)
 
 
-def test_no_reactiva_una_oferta_cuya_fecha_de_fin_ya_paso():
-    """Revisión del 2026-11-06: se reactivaba (aviso incluido) y a los 5 min
-    mark_expired_deals la volvía a caducar por fecha."""
-    from datetime import datetime, timedelta, timezone
+@pytest.mark.parametrize("reason", ["expired_date", "out_of_stock", "price_increase"])
+def test_la_fecha_pasada_solo_impide_volver_si_la_escribio_una_persona(reason):
+    past = NOW - timedelta(hours=5)
+    by_hand, by_store = (
+        OfferState("expired", reason, Decimal("80"), Decimal("100"), expires_at=past, expires_by_hand=hand)
+        for hand in (True, False)
+    )
+    assert decide(by_hand, _obs("80"), CFG, now=NOW) == ("none", None)
+    assert decide(by_store, _obs("80"), CFG, now=NOW) == ("reactivate", None)
 
-    now = datetime(2026, 11, 6, 4, 0, tzinfo=timezone.utc)
-    past = OfferState("expired", "out_of_stock", Decimal("80"), None, expires_at=now - timedelta(hours=1))
-    future = OfferState("expired", "out_of_stock", Decimal("80"), None, expires_at=now + timedelta(days=1))
-    assert decide(past, _obs("80"), CFG, now=now) == ("none", None)
-    assert decide(future, _obs("80"), CFG, now=now) == ("reactivate", None)
+
+@pytest.mark.parametrize("price, expected", [("80", "reactivate"), ("80.01", "none"), ("79", "reactivate")])
+def test_terminada_por_fecha_vuelve_solo_a_su_precio_de_oferta(price, expected):
+    state = OfferState("expired", "expired_date", Decimal("80"), Decimal("100"), expires_at=NOW - timedelta(days=9))
+    assert decide(state, _obs(price, discount=20), CFG, now=NOW)[0] == expected
+
+
+def test_terminada_por_fecha_no_vuelve_sin_stock_ni_por_debajo_del_10_por_ciento():
+    state = OfferState("expired", "expired_date", Decimal("80"), Decimal("85"), expires_at=NOW - timedelta(days=9))
+    assert decide(state, _obs("80"), CFG, now=NOW) == ("none", None)
+    assert decide(state, _obs("70", in_stock=False), CFG, now=NOW) == ("none", None)
+
+
+@pytest.mark.parametrize("utc, source, by_hand", [
+    (datetime(2026, 12, 14, 22, 59, tzinfo=timezone.utc), "manual", False),      # 23:59 en Madrid, invierno
+    (datetime(2026, 7, 14, 21, 59, 59, tzinfo=timezone.utc), "community", False),  # y verano
+    (datetime(2026, 12, 14, 23, 59, tzinfo=timezone.utc), "manual", True),
+    (datetime(2026, 12, 14, 17, 0, tzinfo=timezone.utc), "manual", True),
+    (datetime(2026, 12, 14, 8, 0, tzinfo=timezone.utc), "auto", False),
+])
+def test_quien_puso_la_fecha_de_fin(utc, source, by_hand):
+    assert dated_by_hand(utc, source) is by_hand
 
 
 def test_activo_que_baja_de_precio_se_avisa():

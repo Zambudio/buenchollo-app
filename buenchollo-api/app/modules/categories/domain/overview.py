@@ -29,6 +29,8 @@ class OverviewDeal:
 class CategoryStats:
     active_count: int
     max_discount: int | None
+    # Con las fichas «Sin oferta»: todo lo que lista la categoría.
+    catalog_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -55,6 +57,7 @@ class CategoryOverview:
     cover_image_url: str | None
     active_count: int
     max_discount: int | None
+    catalog_count: int = 0
     top_deals: list[OverviewDeal] = field(default_factory=list)
     # La web la pone delante del abanico de chollos para que se vea siempre.
     cover_is_manual: bool = False
@@ -89,6 +92,7 @@ def build_overview(
                 cover_image_url=effective_cover(category.cover_image_url, category.cover_source, best_image),
                 active_count=category_stats.active_count,
                 max_discount=category_stats.max_discount,
+                catalog_count=category_stats.catalog_count,
                 top_deals=deals,
                 cover_is_manual=is_manual_cover(category.cover_image_url, category.cover_source),
                 icon=category.icon,

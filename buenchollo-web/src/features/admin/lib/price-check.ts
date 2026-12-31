@@ -3,6 +3,7 @@
 export const TRANSITION_LABEL: Record<string, string> = {
   offer_ended: "Oferta terminada",
   reactivated: "Reactivada",
+  returned_to_web: "Vuelve a la web sin avisos",
   price_dropped: "Bajada de precio",
   purged: "Eliminada",
   draft_activated: "Borrador publicado en oferta",
@@ -30,6 +31,7 @@ export function describeChange(transition: string, reason: string): string {
 const SUMMARY: [string, string, string][] = [
   ["offer_ended", "oferta terminada", "ofertas terminadas"],
   ["reactivated", "reactivada", "reactivadas"],
+  ["returned_to_web", "de vuelta en la web sin avisos", "de vuelta en la web sin avisos"],
   ["price_dropped", "bajada de precio", "bajadas de precio"],
   ["purged", "eliminada", "eliminadas"],
   ["draft_activated", "borrador en oferta", "borradores en oferta"],

@@ -13,8 +13,8 @@ class StoreRepository:
         )
         return list(result.scalars().all())
 
-    async def get_with_active_deals(self) -> list[Store]:
-        """Solo tiendas activas que tienen al menos un deal activo."""
+    async def get_with_published_deals(self) -> list[Store]:
+        """Solo tiendas activas que tienen alguna ficha publicada, en oferta o no."""
         result = await self.session.execute(
             select(Store)
             .where(
@@ -22,7 +22,7 @@ class StoreRepository:
                 text(
                     "EXISTS ("
                     "  SELECT 1 FROM deals"
-                    "  WHERE deals.status = 'active'"
+                    "  WHERE deals.status IN ('active', 'expired')"
                     "  AND deals.store_id = stores.id"
                     ")"
                 ),

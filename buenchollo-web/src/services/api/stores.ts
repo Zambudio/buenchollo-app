@@ -34,7 +34,7 @@ export interface StoreUpdate {
 export const storesService = {
   getAll: (): Promise<Store[]> => apiClient.get<Store[]>("/stores"),
 
-  /** Solo tiendas con al menos un deal activo (para el drawer) */
+  /** Solo tiendas con alguna ficha publicada, en oferta o no (para el drawer) */
   getWithDeals: (): Promise<Store[]> => apiClient.get<Store[]>("/stores?has_deals=true"),
 
   // --- ADMIN ---

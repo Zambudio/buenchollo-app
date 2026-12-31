@@ -26,10 +26,8 @@ import {
   hasRecommendedPrice,
   RECOMMENDED_PRICE_LABEL,
 } from "@/lib/format";
-import {
-  ExpiredCurrentPrice,
-  OfferStatusNotice,
-} from "@/features/deals/components/OfferStatusNotice";
+import { NoOfferPriceBlock, PriceFreshness } from "@/features/deals/components/PriceStatus";
+import { noOfferPrice } from "@/features/deals/lib/no-offer";
 import { errorMessage } from "@/lib/errors";
 import {
   Heart,
@@ -281,6 +279,8 @@ function DealDetail() {
 
   // Estados ocultos al público
   const isExpired = deal.status === "expired";
+  const noOffer = isExpired ? noOfferPrice(deal, now) : null;
+  const storeName = deal.store?.name ?? "la tienda";
   const isDraft = deal.status === "draft";
   const isScheduled = deal.status === "scheduled";
   if ((isDraft || isScheduled) && !isAdmin) {
@@ -356,16 +356,6 @@ function DealDetail() {
         </nav>
 
         {/* Avisos de estado */}
-        {isExpired && (
-          <OfferStatusNotice
-            now={now}
-            status={deal.status}
-            offerEndReason={deal.offer_end_reason}
-            currentPrice={deal.current_price}
-            lastPriceCheckAt={deal.last_price_check_at}
-            storeName={deal.store?.name}
-          />
-        )}
         {isDraft && isAdmin && (
           <div className="mb-4 bg-surface-700 border border-surface-600 text-foreground px-4 py-3 font-mono text-xs uppercase flex items-center gap-2">
             <AlertCircle className="size-4" /> Vista previa · Esta publicación está en BORRADOR y no
@@ -613,16 +603,12 @@ function DealDetail() {
           </div>
 
           <div className="product-info">
-            <div
-              className={`product-summary bg-surface-800 border rounded-xl p-5 mb-5 ${isExpired ? "border-alert-red/30" : "border-surface-700"}`}
-            >
+            <div className="product-summary bg-surface-800 border border-surface-700 rounded-xl p-5 mb-5">
               {/* «hace N min» puede avanzar entre el HTML del servidor y la hidratación. */}
               <div className="posted-date mb-3 font-mono" suppressHydrationWarning>
                 Publicado {formatRelativeTime(deal.published_at)}
               </div>
-              <h1
-                className={`product-title text-2xl sm:text-3xl lg:text-4xl tracking-tight mb-3 ${isExpired ? "text-muted-foreground" : ""}`}
-              >
+              <h1 className="product-title text-2xl sm:text-3xl lg:text-4xl tracking-tight mb-3">
                 {deal.title}
               </h1>
               {deal.short_description && (
@@ -631,16 +617,9 @@ function DealDetail() {
                 </p>
               )}
 
-              {/* Sin oferta: el último precio comprobado, rotulado como actual; nunca
-                  el precio de la oferta tachado como si siguiera vigente. */}
-              {isExpired && (
-                <ExpiredCurrentPrice
-                  now={now}
-                  currentPrice={deal.current_price}
-                  lastPriceCheckAt={deal.last_price_check_at}
-                  storeName={deal.store?.name}
-                />
-              )}
+              {/* Sin oferta: el último precio comprobado y su fecha; nunca el precio
+                  de la oferta tachado como si siguiera vigente. */}
+              {isExpired && <NoOfferPriceBlock deal={deal} now={now} />}
               {!isExpired && (
                 <>
                   <div
@@ -663,20 +642,14 @@ function DealDetail() {
                       </>
                     )}
                   </div>
-                  <OfferStatusNotice
-                    now={now}
-                    status={deal.status}
-                    offerEndReason={deal.offer_end_reason}
-                    currentPrice={deal.current_price}
-                    lastPriceCheckAt={deal.last_price_check_at}
-                    storeName={deal.store?.name}
-                    className="product-price-freshness"
-                  />
+                  {deal.status === "active" && (
+                    <PriceFreshness lastPriceCheckAt={deal.last_price_check_at} now={now} />
+                  )}
                 </>
               )}
               {deal.store && (
                 <div className="product-availability">
-                  <StoreAvailability store={deal.store} />
+                  <StoreAvailability store={deal.store} inStock={noOffer?.kind !== "no_stock"} />
                 </div>
               )}
               {deal.shipping_info && (
@@ -703,23 +676,16 @@ function DealDetail() {
                 href={deal.affiliate_url ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer nofollow sponsored"
-                aria-label={`Ver oferta de ${deal.title} en ${deal.store?.name ?? "la tienda"}`}
-                onClick={trackClick}
-                className={`product-cta w-full inline-flex items-center justify-center gap-2 font-mono text-sm py-4 transition-colors ${
+                aria-label={
                   isExpired
-                    ? "bg-surface-700 text-muted-foreground border border-alert-red/30 hover:bg-surface-600"
-                    : "btn-cta"
-                }`}
+                    ? `Ver ${deal.title} en ${storeName}`
+                    : `Ver oferta de ${deal.title} en ${storeName}`
+                }
+                onClick={trackClick}
+                className="product-cta btn-cta w-full inline-flex items-center justify-center gap-2 font-mono text-sm py-4 transition-colors"
               >
-                {isExpired ? (
-                  <>
-                    Ver precio actual en la tienda <ExternalLink className="size-4" />
-                  </>
-                ) : (
-                  <>
-                    Ir a la oferta <ExternalLink className="size-4" />
-                  </>
-                )}
+                {isExpired ? `Ver en ${storeName}` : "Ir a la oferta"}{" "}
+                <ExternalLink className="size-4" />
               </a>
 
               <div className="product-social-row mt-4 border-t border-surface-700 pt-4">

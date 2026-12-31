@@ -49,7 +49,8 @@ async def test_listado_admin_sin_filtros_no_restringe():
     await DealRepository(session).get_all_admin(status="all", q="  ")
 
     sql = _sql(session)
-    assert "WHERE" not in sql
+    # La única condición es la de la subconsulta que trae la disponibilidad.
+    assert "WHERE" not in sql.split("FROM deals")[-1]
 
 
 @pytest.mark.asyncio

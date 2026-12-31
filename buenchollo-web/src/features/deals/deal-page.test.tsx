@@ -99,3 +99,37 @@ it("al pasar de una ficha a otra no se arrastran la foto ni los comentarios", as
   await waitFor(() => expect(screen.queryByText("comentario de a")).not.toBeInTheDocument());
   expect(screen.getByText("comentario de b")).toBeInTheDocument();
 });
+
+it("una ficha sin oferta se ve como un producto normal, sin avisos rojos", async () => {
+  mocks.listComments.mockResolvedValue([]);
+  mocks.getBySlug.mockResolvedValue({
+    ...deal("c", 1),
+    status: "expired",
+    offer_end_reason: "expired_date",
+    availability: "available",
+    last_price_check_at: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+    expires_at: "2026-12-01T00:00:00Z",
+    store: { id: "s", name: "Amazon", slug: "amazon" },
+  });
+  const root = createRootRoute();
+  const route = Route.update({
+    id: "/chollo/$slug",
+    path: "/chollo/$slug",
+    getParentRoute: () => root,
+  } as never);
+  const router = createRouter({
+    routeTree: root.addChildren([route as never]),
+    history: createMemoryHistory({ initialEntries: ["/chollo/c"] }),
+  });
+  await router.load();
+  const { container } = renderWithProviders(<RouterProvider router={router as never} />);
+
+  const cta = await screen.findByRole("link", { name: "Ver Chollo c en Amazon" });
+  expect(cta).toHaveClass("btn-cta");
+  expect(cta).toHaveAttribute("href", "https://www.amazon.es/dp/B0ABCDE123");
+  expect(screen.getByText("Actualmente no está en oferta")).toBeInTheDocument();
+  expect(screen.getByText(/comprobado hace 2 h/)).toBeInTheDocument();
+  expect(screen.queryByText(/-50%|Termina|Ir a la oferta/)).not.toBeInTheDocument();
+  expect(container.querySelector(".product-summary")!.className).not.toContain("alert-red");
+  expect(screen.getByRole("heading", { level: 1 }).className).not.toContain("muted");
+});

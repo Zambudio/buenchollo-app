@@ -131,8 +131,8 @@ async def search_deals(
     include_expired: bool = False,
     repo: DealRepository = Depends(get_deal_repository)
 ):
-    """`include_expired` con `search`: incluye las fichas «Sin oferta» (detrás
-    de las ofertas vigentes y con `status` para identificarlas)."""
+    """`include_expired`: incluye las fichas «Sin oferta» (detrás de las ofertas
+    vigentes y con `status` para identificarlas), salvo con `min_discount`."""
     return await find_deals(
         repo,
         include_expired=include_expired,
@@ -166,8 +166,8 @@ async def get_deals_page(
     repo: DealRepository = Depends(get_deal_page_repository),
 ):
     """Pagina estable de chollos filtrados, con total para el paginador.
-    `include_expired` con `search`: también las fichas «Sin oferta», siempre
-    detrás de las ofertas vigentes."""
+    `include_expired`: también las fichas «Sin oferta», siempre detrás de las
+    ofertas vigentes; con `min_discount` no, porque no tienen descuento."""
     filters = {
         "include_expired": include_expired,
         "category_id": category_id,

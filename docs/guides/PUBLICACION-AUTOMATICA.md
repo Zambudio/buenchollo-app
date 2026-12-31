@@ -83,6 +83,42 @@ Y aparte, los errores de cada red, los 429 de Amazon y la transferencia de Supab
 Pulsar **Apagado**. Lo que estaba reservado y sin enviar no sale. Lo que ya entró en las colas de WhatsApp, Facebook e
 Instagram sí termina de salir.
 
+## Los que terminaron por fecha
+
+Desde la [ADR-036](../adr/ADR-036-sin-oferta-como-catalogo.md), si la fecha la puso Amazon y vuelven a su precio de oferta, la revisión los devuelve a la web.
+
+- **A la cola de los canales, como mucho 5 al día**, los mejores según sus puntos. Se cambia con `AUTOPILOT_DATED_RETURNS_PER_DAY` (de 0 a 100; `0`, ninguno) y
+  reiniciando el scheduler. El resto se queda solo en la web y no se propone otro día.
+- **Los que ya habían terminado al instalarlo** vuelven solo a la web en su primera revisión: sin alertas, sin cola y sin cambiar su fecha.
+- **La fecha escrita a mano** se respeta, salvo que sean justo las 23:59, que es la que pone Amazon.
+
+**Desplegar**: la web sale sola con la release y funciona con la API anterior. Después, la API (aplica la migración `20261231180000`) y el scheduler. No hay que lanzar nada: actúa la revisión de las 2:00.
+
+**Comprobar a la mañana siguiente** que no ha salido nada por los atrasados (consultas de solo lectura, con `BEGIN READ ONLY … ROLLBACK`):
+
+```sql
+-- 1. Cuántos han vuelto y cuántos quedan por comprobar (tiende a 0; quedan los que Amazon no contestó y los que no revisa).
+select (select count(*) from scheduled_task_run_items where transition = 'returned_to_web') as vueltos,
+       (select count(*) from deals where backlog_return) as pendientes;
+-- 2. Deben dar 0: en la cola por haber vuelto, y con alerta desde que volvieron.
+with vueltos as (
+  select d.id, d.web_only_since from deals d
+  where d.web_only_since is not null and exists (
+    select 1 from scheduled_task_run_items i where i.deal_id_snapshot = d.id::text and i.transition = 'returned_to_web')
+)
+select 'en la cola' as que, count(*) from vueltos v join autopilot_candidates c
+  on c.deal_id = v.id and c.origin <> 'search' and c.proposed_at >= v.web_only_since
+union all
+select 'alertas', count(*) from vueltos v join notifications n on n.deal_id = v.id and n.created_at >= v.web_only_since;
+-- 3. Los que sí han salido en Telegram desde entonces: solo puede ser por la búsqueda automática o a mano.
+select d.slug, t.sent_at, d.web_only_since from deals d
+join telegram_publications t on t.deal_id = d.id and t.sent_at >= d.web_only_since
+where exists (select 1 from scheduled_task_run_items i where i.deal_id_snapshot = d.id::text and i.transition = 'returned_to_web');
+```
+
+**Volver atrás**: como en [Volver atrás](#volver-atrás), con `alembic downgrade 20261224210000`. Los que ya han vuelto siguen activos, y la revisión los termina
+si dejan de cumplir.
+
 ## Chollos que vuelven
 
 La revisión diaria de precios, de madrugada, mete en la cola dos tipos de chollo del dueño ([ADR-033](../adr/ADR-033-reofertas-a-la-cola-automatica.md)):
@@ -117,6 +153,7 @@ fallo siguen igual.
   apagado no, no se avisa a nadie y al encenderlo no reaparecen: hace falta una bajada nueva.
 - **Modo prueba**: enviar la muestra a Admin no lo saca de la cola. Con el mismo precio se repite a los 10 días o, si ya se ha puesto en marcha, sale en el
   canal. Los de la búsqueda hacen lo mismo a los 7.
+- **Los que terminaron por su fecha de fin** también vuelven, con un tope de 5 al día en la cola ([más abajo](#los-que-terminaron-por-fecha)).
 - **Los que publicó el sistema** no entran por aquí: vuelven por la búsqueda, con su mínimo del 20 % o 15 %.
 
 Para ver los que esperan:
@@ -220,7 +257,7 @@ El porcentaje va siempre solo, igual que en lo manual («-43%»): no lleva «sob
    - Instagram puede tardar más de 15 min si no contesta. Vale la misma regla.
 
    **Para volver a un código anterior a la ADR-033 (`bf5906a` o antes) hay que deshacer antes su migración**, con el código nuevo todavía en el share, y solo
-   si no hay otra posterior a `20261224210000` (`alembic heads`), que es de los avisos agrupados y también se deshace ([ADR-035](../adr/ADR-035-avisos-de-alertas-agrupados.md)). Volver solo el share **no es una salida de urgencia**: en cuanto la API se reinicia, deja de
+   si no hay otra posterior a `20261231180000` (`alembic heads`). Esa y la `20261224210000` también se deshacen (ADR-035 y ADR-036). Volver solo el share **no es una salida de urgencia**: en cuanto la API se reinicia, deja de
    arrancar (`Can't locate revision`). La salida rápida es «Apagado», que no toca ni el código ni la base. En el NAS:
    ```bash
    D="sudo -n /volume1/@appstore/ContainerManager/usr/bin/docker"

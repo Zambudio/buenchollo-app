@@ -60,7 +60,7 @@ export interface DealSearchParams {
   sort?: "recent" | "popular" | "discount" | "price_asc";
   limit?: number;
   offset?: number;
-  /** Con `search`: incluye también las fichas «Sin oferta», detrás de las vigentes. */
+  /** Incluye también las fichas sin oferta, detrás de las vigentes (no con `min_discount`). */
   include_expired?: boolean;
 }
 

@@ -56,6 +56,8 @@ class DealCardResponse(BaseModel):
     # muestra el precio comprobado, no como oferta.
     status: str = "active"
     last_price_check_at: datetime | None = None
+    # «available», «unavailable», «not_found» o «unknown» en esa comprobación.
+    availability: str | None = None
 
     store: StoreBasic | None = None
     category: CategoryBasic | None = None

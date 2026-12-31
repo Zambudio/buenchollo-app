@@ -28,6 +28,8 @@ export function ProductRecommendationCard({
   const image = isDealMode ? deal?.image_url : attrs.image_url;
   const href = isDealMode ? deal?.affiliate_url : attrs.affiliate_url;
   const store = isDealMode ? deal?.store_name : null;
+  // Sin oferta no se anuncia precio ni «Ver oferta», aunque el artículo lo escribiera así.
+  const noOffer = isDealMode && deal?.is_active === false;
   const showPrice = isDealMode && deal?.is_active && deal.current_price != null;
 
   if (!title || !href) return null;
@@ -76,7 +78,7 @@ export function ProductRecommendationCard({
           onClick={handleClick}
           className="inline-block mt-2 bg-cyan-glow text-surface-900 font-mono text-xs font-bold px-3 py-1.5 hover:bg-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-cyan-glow"
         >
-          {attrs.button_text || "Ver oferta"}
+          {noOffer ? `Ver en ${store ?? "la tienda"}` : attrs.button_text || "Ver oferta"}
         </a>
       </div>
     </aside>

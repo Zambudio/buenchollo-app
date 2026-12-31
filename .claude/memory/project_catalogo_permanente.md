@@ -35,6 +35,9 @@ status: "active"
 - **2026-12-24, petición de Pedro (ADR-033):** lo anterior ya no va a Admin. Lo que vuelve a estar en
   oferta, y lo programado que no salió, entra en la cola automática con un mínimo del 10 % y se
   comprueba otra vez en Amazon antes de publicarse. Los avisos de fallo a Admin se conservan.
+- **2026-12-31, petición de Pedro (ADR-036):** lo que no está en oferta es catálogo: se ve como un chollo normal, sin
+  rojos, con un aviso discreto, y se encuentra en la búsqueda y las categorías. Lo terminado por una fecha de Amazon
+  vuelve; los atrasados, solo a la web, y después 5 al día como mucho en la cola de los canales.
 - **Telegram en local/tests:** solo lo apaga `TELEGRAM_ENABLED=false`. Vaciar las variables
   no sirve (PowerShell las borra y `Settings` lee el `.env` real); así se enviaron avisos
   reales al canal Admin el 05-06/11.

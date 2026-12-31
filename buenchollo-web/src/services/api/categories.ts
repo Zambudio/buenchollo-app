@@ -57,6 +57,8 @@ export interface CategoryOverview {
   /** Icono del menú lateral (clave de lucide, p. ej. `headphones`). */
   icon?: string | null;
   active_count: number;
+  /** Activos más fichas sin oferta. Falta con una API anterior: usa `catalogCount`. */
+  catalog_count?: number;
   max_discount: number | null;
   top_deals: OverviewDeal[];
 }

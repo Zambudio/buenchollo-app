@@ -33,6 +33,7 @@ from app.modules.catalog.domain.offer_rules import (
     Observation,
     OfferState,
     availability_of,
+    dated_by_hand,
     decide,
     notified_after,
     rules_config_from,
@@ -53,6 +54,8 @@ _CENT = Decimal("0.01")
 # Patrón que la propia Creators API exige a cada itemId.
 _ASIN = re.compile(r"^(?:[0-9]{9}[0-9X]|[A-Z][A-Z0-9]{9})$")
 MIN_SECONDS_BETWEEN_REQUESTS = 1.1
+# Atrasado que vuelve a la web sin alertas ni canales (`deals.backlog_return`).
+RETURNED_TO_WEB = "returned_to_web"
 RETRY_DELAY_SECONDS = 2.0
 _NOT_FOUND = Observation(found=False, in_stock=False, price=None, reference_price=None, discount_percentage=None)
 
@@ -195,6 +198,10 @@ class PriceCheckHandler:
                 candidate = self._candidate(check, outcome.transition, outcome.reason)
                 self._write_transition(check, outcome, now)
                 applied.append(candidate)
+            if check.deal is not None and getattr(check.deal, "backlog_return", False):
+                # Ya se ha mirado con precio y stock de hoy. Si Amazon falla o la revisión se
+                # corta, la marca sigue puesta y la siguiente lo trata igual, sin avisos.
+                check.deal.backlog_return = False
         # Un único upsert para todo el histórico de la ejecución.
         await self.catalog_repo.record_prices(history)
         return applied
@@ -237,7 +244,8 @@ class PriceCheckHandler:
             if decision == "end":
                 transition = "offer_ended"
             elif decision == "reactivate":
-                transition, reason = "reactivated", "deal_again"
+                quiet = getattr(check.deal, "backlog_return", False)
+                transition, reason = (RETURNED_TO_WEB if quiet else "reactivated"), "deal_again"
             elif decision == "drop":
                 transition = "price_dropped"
         return _Outcome(transition, reason, availability, since, purge)
@@ -266,12 +274,14 @@ class PriceCheckHandler:
 
     @staticmethod
     def _state(deal) -> OfferState:
+        expires_at = getattr(deal, "expires_at", None)
         return OfferState(
             status=deal.status,
             offer_end_reason=deal.offer_end_reason,
             offer_price=_money(deal.offer_price),
             previous_price=_money(deal.previous_price),
-            expires_at=getattr(deal, "expires_at", None),
+            expires_at=expires_at,
+            expires_by_hand=expires_at is not None and dated_by_hand(expires_at, getattr(deal, "source", None)),
             notified_price=_money(getattr(deal, "admin_notified_price", None)),
         )
 
@@ -332,10 +342,28 @@ class PriceCheckHandler:
         elif outcome.transition in ("draft_activated", "draft_no_offer"):
             PriceCheckHandler._publish_parked(check, outcome, now)
         else:
-            deal.status = "active"
-            deal.offer_end_reason = None
+            PriceCheckHandler._reactivate(check, outcome, now)
+
+    @staticmethod
+    def _reactivate(check: ListingCheck, outcome: _Outcome, now: datetime) -> None:
+        """De vuelta a la web. Si terminó por fecha, esa fecha y su cupón se quitan (el
+        limpiador lo volvería a caducar a los pocos minutos) y queda como vuelta solo de
+        la web: a la cola de los canales entran, como mucho, los que elija esta misma
+        revisión. Los atrasados (`RETURNED_TO_WEB`) conservan además su fecha de publicación."""
+        deal = check.deal
+        deal.status = "active"
+        deal.offer_end_reason = None
+        # También en los atrasados: contra el precio viejo, la revisión siguiente vería una bajada.
+        deal.offer_price = check.observation.price
+        expires_at = getattr(deal, "expires_at", None)
+        dated = expires_at is not None and expires_at <= now
+        if dated:
+            deal.expires_at = None
+            deal.coupon_code = None
+        quiet = outcome.transition == RETURNED_TO_WEB
+        deal.web_only_since = now if dated or quiet else None
+        if not quiet:
             deal.published_at = now
-            deal.offer_price = check.observation.price
 
     @staticmethod
     def _publish_parked(check: ListingCheck, outcome: _Outcome, now: datetime) -> None:
