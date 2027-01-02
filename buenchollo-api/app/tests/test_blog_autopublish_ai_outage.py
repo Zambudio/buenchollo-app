@@ -14,6 +14,7 @@ from app.modules.blog_autopublish.application import job
 from app.modules.blog_autopublish.application.builder import ArticleBuilder, Category
 from app.modules.blog_autopublish.application.service import AutopublishService, ImportResult
 from app.modules.blog_autopublish.domain.ports import AIUnavailableError, CoverBrief, CoverGenerationError, FolderRef
+from app.modules.blog_autopublish.infrastructure.cover_job import CoverJob
 from app.modules.blog_autopublish.infrastructure import openai_chat, openai_cover_generator
 from app.modules.blog_autopublish.infrastructure.openai_assistant import OpenAIEditorialAssistant
 from app.modules.blog_autopublish.infrastructure.openai_cover_generator import OpenAICoverGenerator
@@ -137,11 +138,11 @@ def test_la_clave_no_sale_en_el_motivo_ni_en_el_log(openai, caplog):
     ],
 )
 def test_la_api_de_imagenes_distingue_su_caida_de_una_portada_rechazada(monkeypatch, status, payload, expected):
-    monkeypatch.setattr(OpenAICoverGenerator, "_scenes", lambda self, brief, kinds: {k: ("s", "a") for k in kinds})
+    monkeypatch.setattr(OpenAICoverGenerator, "_scenes", lambda self, brief, job, kinds: job.scenes.update({k: ["s", "a"] for k in kinds}))
     monkeypatch.setattr(openai_cover_generator.requests, "post", lambda url, **kw: _response(status, payload))
     monkeypatch.setattr(openai_chat.time, "sleep", lambda _s: None)
     with pytest.raises(expected):
-        OpenAICoverGenerator(SECRET, "imagen", "texto").generate(CoverBrief("Destructoras", "destructoras", ""))
+        OpenAICoverGenerator(SECRET, "imagen", "texto").generate(CoverBrief("Destructoras", "destructoras", ""), CoverJob())
 
 
 # ── montaje, reserva y pasada ────────────────────────────────────────────────

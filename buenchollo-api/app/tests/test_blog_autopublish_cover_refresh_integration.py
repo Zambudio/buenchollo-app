@@ -12,10 +12,16 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 import app.modules.users.domain.models  # noqa: F401
+from app.core import events
 from app.core.config import get_settings
+from app.modules.blog.application.blog_service import BlogPostService
+from app.modules.blog.application.scheduler import _publish_due_posts
+from app.modules.blog.domain.exceptions import StaleImagesError
 from app.modules.blog.domain.models import BlogPost
-from app.modules.blog_autopublish.application import cover_refresh
+from app.modules.blog.infrastructure.repository import BlogCategoryRepository, BlogPostRepository
+from app.modules.blog_autopublish.application import cover_refresh, publish_guard
 from app.modules.blog_autopublish.domain.cover_style import kind_of
+from app.modules.blog_autopublish.domain.models import BlogDriveImport
 from app.modules.blog_autopublish.domain.editor_doc import product_card
 from app.modules.blog_autopublish.domain.ports import AIUnavailableError, CoverGenerationError
 from app.modules.blog_autopublish.infrastructure.repository import DriveImportRepository
@@ -122,7 +128,7 @@ async def test_simular_aplicar_y_deshacer(session, posts, tmp_path):
     assert len(store.uploads) == 6, "se conservan las tres variantes"
 
     report = await cover_refresh.apply(session, store, tmp_path, skip=[posts[2].slug])
-    assert all("nada que cambiar" in line for line in report) and len(store.uploads) == 6
+    assert all(outcome.detail == "nada que cambiar" for outcome in report) and len(store.uploads) == 6
     await cover_refresh.apply(session, store, tmp_path, skip=[posts[2].slug], choose={posts[1].slug: "contexto"})
     assert kind_of((await _row(session, posts[1]))["cover_image_url"]) == "contexto"
     assert len(store.uploads) == 6
@@ -133,10 +139,10 @@ async def test_simular_aplicar_y_deshacer(session, posts, tmp_path):
 
 async def test_una_simulacion_cortada_sigue_por_donde_iba(session, posts, tmp_path):
     class Dies(FakeCovers):
-        def generate(self, brief):
+        def generate(self, brief, job=None):
             if len(self.briefs) == 1:
                 raise AIUnavailableError("sin saldo")
-            return super().generate(brief)
+            return super().generate(brief, job)
 
     with pytest.raises(AIUnavailableError):
         await _plan(session, posts, tmp_path, Dies())
@@ -160,7 +166,8 @@ async def test_no_pisa_una_portada_cambiada_a_mano(session, posts, tmp_path):
     post = posts[0]
     await _plan(session, [post], tmp_path, FakeCovers())
     await _edit(session, post, cover_image_url="https://cdn/a-mano.webp")
-    assert "NO se toca" in (await cover_refresh.apply(session, Store(), tmp_path))[0]
+    (outcome,) = await cover_refresh.apply(session, Store(), tmp_path)
+    assert outcome.conflict and "NO se toca" in outcome.detail
     assert (await _row(session, post))["cover_image_url"] == "https://cdn/a-mano.webp"
 
 
@@ -175,3 +182,117 @@ async def test_el_publicador_sabe_que_portadas_hay_al_lado(session, posts):
     await _edit(session, posts[0], cover_image_url="https://cdn/blog-images/autopublish/x/portada-persona-ab.webp")
     recent = await DriveImportRepository(session).recent_covers()
     assert [(cover.kind, cover.alt) for cover in recent[:2]] == [("persona", "vieja 0"), (None, "vieja 1")]
+
+
+# ── revisión de la #268 ───────────────────────────────────────────────────────
+
+
+async def test_un_corte_entre_la_subida_y_el_plan_no_duplica_ni_pierde_el_deshacer(session, posts, tmp_path, monkeypatch):
+    post, store = posts[0], Store()
+    before = await _row(session, post)
+    await _plan(session, [post], tmp_path, FakeCovers())
+    real, writes = cover_refresh._write_plan, []
+
+    def dies(directory, items):
+        writes.append(1)
+        if len(writes) == 2:  # tras la primera subida
+            raise KeyboardInterrupt
+        real(directory, items)
+
+    monkeypatch.setattr(cover_refresh, "_write_plan", dies)
+    with pytest.raises(KeyboardInterrupt):
+        await cover_refresh.apply(session, store, tmp_path)
+    monkeypatch.setattr(cover_refresh, "_write_plan", real)
+    await session.rollback()
+
+    await cover_refresh.apply(session, store, tmp_path)
+    assert len(store.uploads) == 4 and len(set(store.uploads)) == 3, "la repetida lleva el mismo nombre"
+    await cover_refresh.undo(session, tmp_path)
+    assert await _row(session, post) == before
+
+
+def _panel(session):
+    return BlogPostService(BlogPostRepository(session), BlogCategoryRepository(session))
+
+
+def _images(row):
+    return {key: row[key] for key in ("cover_image_url", "cover_image_alt", "og_image_url")}
+
+
+@pytest.mark.parametrize("opened_before", ["aplicar", "deshacer"])
+async def test_un_formulario_abierto_antes_no_devuelve_la_otra_portada(session, posts, tmp_path, opened_before):
+    post = posts[1]
+    await _plan(session, [post], tmp_path, FakeCovers())
+    if opened_before == "deshacer":
+        await cover_refresh.apply(session, Store(), tmp_path)
+    seen = _images(await _row(session, post))
+    if opened_before == "aplicar":
+        await cover_refresh.apply(session, Store(), tmp_path)
+    else:
+        await cover_refresh.undo(session, tmp_path)
+    current = _images(await _row(session, post))
+    assert current != seen
+    panel = _panel(session)
+
+    # La pestaña con la web anterior lo envía todo y no dice qué vio; la nueva, lo que cambia.
+    for data, images in ((seen, None), ({"cover_image_alt": "editado"}, seen), ({"og_image_url": "https://x/o.png"}, seen)):
+        with pytest.raises(StaleImagesError):
+            await panel.update_post(post.id, {"title": "Otro título", **data}, images)
+        await session.rollback()
+    await panel.update_post(post.id, {"title": "Otro título"})
+    await session.commit()
+    row = await _row(session, post)
+    assert (row["title"], _images(row)) == ("Otro título", current)
+
+    await panel.update_post(post.id, {"cover_image_alt": "editado"}, current)
+    await session.commit()
+    assert (await _row(session, post))["cover_image_alt"] == "editado"
+
+
+@pytest_asyncio.fixture
+async def alerts(monkeypatch):
+    sent = []
+
+    async def publish(event):
+        sent.append(event.text)
+
+    monkeypatch.setattr(events, "publish", publish)
+    return sent
+
+
+async def test_el_programado_con_la_portada_antigua_espera_y_los_demas_salen(session, posts, alerts):
+    """`posts`: [0] del publicador con la antigua, [1] del publicador ya ilustrada, [2] hecho a mano."""
+    base = "https://cdn/blog-images/autopublish/x/"
+    past = datetime.now(timezone.utc) - timedelta(minutes=1)
+    for post, cover in zip(posts, ("portada-ab12cd34ef.webp", "portada-persona-ab.webp", "portada-ab12cd34ef.webp")):
+        await _edit(session, post, status="scheduled", scheduled_for=past, published_at=None, cover_image_url=base + cover)
+    records = [
+        BlogDriveImport(drive_folder_id=f"{post.slug}-dir", folder_name="x", status="scheduled", post_id=post.id,
+                        missing=[], notes=[])
+        for post in posts[:2]
+    ]
+    session.add_all(records)
+    await session.commit()
+
+    async def run():
+        ours = {post.id for post in posts}
+        repo = BlogPostRepository(session)
+        due = repo.get_due_scheduled
+
+        async def only_ours():
+            return [post for post in await due() if post.id in ours]
+
+        repo.get_due_scheduled = only_ours
+        await _publish_due_posts(repo, publish_guard.hold_old_covers)
+        await session.commit()
+        return [(await _row(session, post))["status"] for post in posts]
+
+    try:
+        assert await run() == ["scheduled", "published", "published"]
+        assert await run() == ["scheduled", "published", "published"]
+        assert len(alerts) == 1 and posts[0].slug in alerts[0], "un aviso, no uno cada cinco minutos"
+        await _edit(session, posts[0], cover_image_url=base + "portada-detalle-ab.webp")
+        assert await run() == ["published"] * 3
+    finally:
+        await session.execute(delete(BlogDriveImport).where(BlogDriveImport.id.in_([record.id for record in records])))
+        await session.commit()

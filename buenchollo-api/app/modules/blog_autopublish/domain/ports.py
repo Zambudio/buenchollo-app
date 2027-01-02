@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from app.modules.blog_autopublish.infrastructure.cover_job import CoverJob
 
 
 @dataclass(frozen=True)
@@ -86,7 +90,8 @@ class BackgroundRemover(Protocol):
 
 class ImageStore(Protocol):
     def upload(self, path: str, data: bytes, content_type: str) -> str:
-        """Sube y devuelve la URL pública. Lanza `StorageUnavailableError` si no se pudo."""
+        """Sube y devuelve la URL pública. `path` es único para ese contenido: si ya
+        existe, es que se subió antes. Lanza `StorageUnavailableError` si no se pudo."""
         ...
 
 
@@ -105,7 +110,7 @@ class CoverBrief:
 @dataclass(frozen=True)
 class GeneratedCover:
     kind: str  # `cover_style.KINDS`
-    image: bytes  # PNG ya recortado a 16:9
+    image: bytes  # WebP a 16:9, tal como se publica
     alt: str
 
 
@@ -113,6 +118,7 @@ class GeneratedCover:
 class CoverSet:
     best: GeneratedCover
     others: tuple[GeneratedCover, ...]
+    rejected: Mapping[str, str] = field(default_factory=dict)  # variante → por qué no se debe publicar
 
 
 class CoverGenerationError(Exception):
@@ -161,8 +167,8 @@ class AIUnavailableError(ServiceUnavailableError):
 class CoverGenerator(Protocol):
     """Portada ilustrada con IA en tres variantes."""
 
-    def generate(self, brief: CoverBrief) -> CoverSet:
-        """Lanza `CoverGenerationError` si no salió ninguna publicable y
+    def generate(self, brief: CoverBrief, job: CoverJob) -> CoverSet:
+        """Sigue por donde iba `job`, donde guarda cada cosa al pagarla. Lanza `CoverGenerationError` si no salió ninguna publicable y
         `AIUnavailableError` si la IA está caída."""
         ...
 

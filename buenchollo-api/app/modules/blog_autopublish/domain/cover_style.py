@@ -6,9 +6,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Mapping
 
 CONTEXT, DETAIL, PERSON = "contexto", "detalle", "persona"
 KINDS = (CONTEXT, DETAIL, PERSON)
+# Lo que se acepta de la IA. El alt, hasta lo que admite el artículo.
+MAX_SCENE, MAX_ALT, MAX_REASON = 3000, 300, 200
 
 _KIND_RULES = {
     CONTEXT: (
@@ -88,6 +91,11 @@ def kind_of(url: str | None) -> str | None:
     return next((kind for kind in KINDS if f"/portada-{kind}-" in (url or "")), None)
 
 
+def is_old_cover(url: str | None) -> bool:
+    """Portada que subió el publicador antes de las ilustradas (`portada-<id>.webp`)."""
+    return "/blog-images/autopublish/" in (url or "") and kind_of(url) is None
+
+
 def _pick(options: tuple[str, ...], slug: str, salt: str) -> str:
     return options[int(hashlib.sha256(f"{salt}:{slug}".encode()).hexdigest(), 16) % len(options)]
 
@@ -140,5 +148,35 @@ def review_request(title: str, kinds: tuple[str, ...], recent_kinds: tuple[str, 
         "tapado, flota o está deformado, o hay manos, caras u objetos mal dibujados. Entre las válidas elige la que "
         "mejor explica el artículo a primera vista en una tarjeta pequeña, con el producto protagonista."
         f"{variety} Responde solo JSON: {{\"best\": <número, o 0 si ninguna vale>, \"rejected\": "
-        "{\"<número>\": \"<motivo breve>\"}}."
+        "{\"<número>\": \"<motivo breve>\"}}. «rejected» lleva todas las que no valen y solo esas: la elegida nunca está, "
+        "y si «best» es 0 están todas."
     )
+
+
+def read_scene(item: object) -> tuple[str, str] | None:
+    """Escena y alt de una variante, o `None` si no sirven."""
+    if not isinstance(item, Mapping):
+        return None
+    scene, alt = item.get("scene"), item.get("alt")
+    if not isinstance(scene, str) or not isinstance(alt, str):
+        return None
+    scene, alt = " ".join(scene.split()), " ".join(alt.split())
+    return (scene, alt) if 0 < len(scene) <= MAX_SCENE and 0 < len(alt) <= MAX_ALT else None
+
+
+def read_review(answer: Mapping, kinds: tuple[str, ...]) -> tuple[str | None, dict[str, str]] | None:
+    """La elegida (`None`: no vale ninguna) y el motivo de cada rechazada. `None` si la
+    respuesta no es la que se pidió o se contradice."""
+    best, rejected = answer.get("best"), answer.get("rejected")
+    if type(best) is not int or not 0 <= best <= len(kinds) or not isinstance(rejected, Mapping):
+        return None
+    numbers = {str(number): kind for number, kind in enumerate(kinds, start=1)}
+    reasons = {}
+    for number, reason in rejected.items():
+        if number not in numbers or not isinstance(reason, str) or not reason.strip():
+            return None
+        reasons[numbers[number]] = " ".join(reason.split())[:MAX_REASON]
+    chosen = kinds[best - 1] if best else None
+    if chosen in reasons or (chosen is None and len(reasons) != len(kinds)):
+        return None
+    return chosen, reasons

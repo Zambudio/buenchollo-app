@@ -11,6 +11,8 @@
 - **Publicados**: comando `covers` (generar, revisar, aplicar y deshacer), del más reciente al más antiguo, reanudable y sin tocar texto, slug ni fechas.
   El 2-ene eran 42 publicados y 1 programado: unos 2,2 USD y 30 min.
 - **De paso**: 14 artículos antiguos tenían como imagen para compartir un nombre de archivo, no una dirección; al aplicar usan la portada.
+- **De la revisión de la #268**: lo pagado se guarda en `backups/` y se reanuda, con tope de seis imágenes por artículo entre pasadas; un programado del publicador con la
+  portada antigua se retiene con aviso; un solo proceso por carpeta; el panel envía solo lo editado y avisa si la portada cambió; respuestas de la IA y descargas, comprobadas.
 - **Despliegue**: sin migración, dependencias ni variables nuevas; `docker restart` de la API y el scheduler. Guía:
   [`BLOG-AUTOPUBLICADOR.md`](docs/guides/BLOG-AUTOPUBLICADOR.md#cambiar-las-portadas-publicadas-covers).
 

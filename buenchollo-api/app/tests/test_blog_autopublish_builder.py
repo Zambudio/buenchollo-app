@@ -168,7 +168,7 @@ class FakeCovers:
         self.error = error
         self.briefs = []
 
-    def generate(self, brief):
+    def generate(self, brief, job=None):
         self.briefs.append(brief)
         if self.error:
             raise self.error

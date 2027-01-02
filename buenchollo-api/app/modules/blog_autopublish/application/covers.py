@@ -3,13 +3,13 @@ y la regeneración de las de los publicados."""
 
 from __future__ import annotations
 
-import uuid
+import hashlib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from app.modules.blog_autopublish.domain.cover_style import kind_of
 from app.modules.blog_autopublish.domain.ports import CoverBrief, GeneratedCover, ImageStore
-from app.modules.blog_autopublish.infrastructure.image_tools import to_cover_webp
+from app.modules.blog_autopublish.infrastructure.cover_job import safe_name
 
 # La cuadrícula del blog tiene tres columnas: con esto, una fila no repite variante.
 NEIGHBOUR_KINDS = 2
@@ -42,10 +42,11 @@ def make_brief(
     )
 
 
-def cover_path(slug: str, kind: str) -> str:
-    # El nombre lleva la variante (`kind_of` la lee) y es único: las URL tienen un año de caché.
-    return f"autopublish/{slug}/portada-{kind}-{uuid.uuid4().hex[:10]}.webp"
+def cover_path(slug: str, kind: str, image: bytes) -> str:
+    """El nombre lleva la variante (`kind_of` la lee) y el hash de la imagen: otra imagen es
+    otra URL (tienen un año de caché) y repetir la subida da la misma."""
+    return f"autopublish/{safe_name(slug)}/portada-{kind}-{hashlib.sha256(image).hexdigest()[:16]}.webp"
 
 
 def upload_cover(store: ImageStore, slug: str, cover: GeneratedCover) -> str:
-    return store.upload(cover_path(slug, cover.kind), to_cover_webp(cover.image), "image/webp")
+    return store.upload(cover_path(slug, cover.kind, cover.image), cover.image, "image/webp")

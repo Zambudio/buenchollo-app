@@ -98,9 +98,18 @@ otra a tiempo para ese día.
     de texto mira las fotos de los productos y escribe las tres escenas con su alt; la de imagen las pinta a 1536 × 864 (16:9) con un recorte de la cabecera
     como referencia (`app/assets/images/blog_cover_refs/cabecera-neon.jpg`). A la que pinta no se le dan las fotos: copiaba los logotipos.
   - **Cuál se publica**: la IA las revisa (estilo, textos o logotipos, producto reconocible y entero, manos) y elige la mejor, de tipo distinto
-    al de las dos últimas portadas. Las otras dos se suben también y su dirección queda en `notes` de `blog_drive_imports`.
+    al de las dos últimas portadas. Las otras se suben también y su dirección queda en `notes` de `blog_drive_imports`, con el motivo si las rechazó.
+    Puede haber menos de tres si OpenAI se niega a pintar alguna. Una respuesta que no es la pedida o se contradice (elige una que ella misma
+    rechaza) no vale: se le pregunta otra vez, sin repintar.
   - **Variedad**: lugar, luz, encuadre y personaje se reparten según el slug, y a la IA se le dicen las últimas portadas para que no las repita.
   - **Reintento**: lo que OpenAI rechaza se repite una vez, solo esa variante; si ninguna pasa la revisión, se repiten las tres.
+  - **Lo pagado no se paga dos veces**: escenas, imágenes y revisión se guardan al momento en `backups/portadas-publicador/<carpeta>/<slug>/`. Si
+    después falla Storage, la revisión o la base de datos, la siguiente pasada sigue desde ahí. El tope es de **dos imágenes por variante (seis por
+    artículo) entre todas las pasadas**; al agotarse, borrador con aviso. Una petición sin respuesta clara (plazo agotado, corte) no se reenvía y
+    cuenta; un rechazo que no se cobra (sin saldo, modelo retirado, servicio caído) no cuenta. `requeue` devuelve los intentos y aprovecha lo pagado.
+    Las carpetas de artículos ya publicados se pueden borrar.
+  - **Programados antes de este cambio**: uno del publicador que aún lleve la portada antigua **no sale** a su hora. Se retiene, llega un aviso a
+    Admin (y un recordatorio al día) y los demás salen igual. Al cambiarle la portada con `covers`, sale en los 5 minutos siguientes.
   - Si aun así no hay ninguna, el artículo se queda **en borrador** sin portada y llega el aviso al canal Admin con el motivo (nunca la traza ni
     la clave). Con la IA caída, se para la pasada, como con cualquier otro paso.
   - Ese borrador **no se reintenta solo** (`needs_review`). Genera la portada con `covers --slug <slug>` (abajo) y prográmalo en el panel, o
@@ -108,7 +117,8 @@ otra a tiempo para ese día.
   - **Coste**: unos 0,016 USD por imagen en `medium`, 0,05 por artículo con sus tres variantes y la revisión. Se genera al final del montaje, así
     que si antes falla Amazon, el quitafondos o Storage no se gasta. Probado en `high` (0,04 por imagen): no se ve mejor.
   - Se sube en WebP (calidad 70, unos 250 KB) a `blog-images/autopublish/<slug>/portada-<variante>-<id>.webp`. La imagen para compartir es la portada.
-  - **Artículos creados en el panel**: la portada es la que sube la persona. Para ponerles una ilustrada, `covers --slug <slug>`.
+  - **Artículos creados en el panel** (excepción aceptada): la portada es la que sube la persona, y salen con ella a su hora, sea o no ilustrada. Tampoco se
+    retiene uno del publicador si alguien le puso otra portada a mano. Para ponerles una ilustrada, `covers --slug <slug>`.
 - **Categoría**: la del Markdown si existe; si no, la IA elige la más parecida (y lo anota).
 - **IA**: el modelo de texto más barato de OpenAI (`gpt-6-luna`: 0,10 USD de entrada y 0,50 USD de salida por millón de
   tokens, comprobado el 2026-12-22) para todo, por decisión del dueño. Hasta el 2026-12-11 era `gpt-5-nano`, que OpenAI apagó. La descripción del PR del publicador explica la
@@ -294,20 +304,39 @@ estado. No cambia el texto, el slug ni las fechas (tampoco la de actualización)
 
 1. `covers --dir backups/portadas-<fecha> --dry-run [--limit N] [--slug <slug> …]`: guarda la portada actual (`anterior.webp`), genera las tres
    variantes y elige una. No escribe en la web. Deja `plan.json` y **`revision.html`**, que se abre en el navegador con la anterior y las tres nuevas.
-   Tarda 35-40 s por artículo. Se guarda artículo a artículo: si se corta o lo paras, repite el mismo comando y sigue por donde iba, sin pagar
-   otra vez lo hecho. Los que dieron error se reintentan.
-2. **Mira `revision.html`.**
+   Tarda 35-40 s por artículo. Se guarda imagen a imagen: si se corta o lo paras, repite el mismo comando y sigue por donde iba, sin pagar
+   otra vez lo hecho. Los que dieron error se reintentan hasta el tope de dos imágenes por variante; para pasar de ahí, otra carpeta.
+2. **Mira `revision.html`.** Enseña también las que la IA rechazó y por qué. Puede haber artículos con menos de tres variantes.
 3. `covers --dir backups/portadas-<fecha> [--skip <slug> …] [--choose <slug>=persona …]`: sube las tres variantes y publica la elegida, un
    artículo por transacción. `--choose` cambia la elegida, también después de publicar. Se puede repetir.
 4. `covers --dir backups/portadas-<fecha> --undo [--slug <slug> …]`: vuelve a la portada, el alt y la imagen para compartir anteriores.
 
+Si algún artículo no queda como se pedía (portada cambiada a mano, ya no existe, o alt o imagen para compartir editados), termina con `INCOMPLETO` y código 1.
+Un argumento que no haría nada en ese modo (p. ej. `--slug` al aplicar) o un slug que no está en el plan se rechazan sin tocar nada.
+
+**Los programados, antes de su hora.** Empieza siempre por ellos: entran los primeros, por ser los más recientes. Genera, revisa y aplica, y comprueba que
+llevan la nueva antes de que venzan: no debe quedar ninguna fila con `/portada-<id>.webp` sin variante en
+
+```sql
+BEGIN READ ONLY;
+SELECT slug, scheduled_for, cover_image_url FROM blog_posts WHERE status = 'scheduled' ORDER BY scheduled_for;
+ROLLBACK;
+```
+
+**Primera vez, con uno solo.** Tras aplicarlo, mira su tarjeta en el blog, el artículo, el carrusel si está en él (recorta la imagen a otra proporción en móvil)
+y la imagen para compartir. Elige uno cuya variante `contexto` lleve varios productos: es la que más pierde al recortar.
+
 - **Ninguna de las tres vale**: al aplicar, `--skip <slug>`; luego repite con `--slug <slug>` en otra carpeta.
 - **Portada cambiada a mano** después de generar: no se toca, ni al aplicar ni al deshacer.
-- **Caché**: el archivo lleva otro nombre, así que la web la enseña al momento. El anterior no se borra. Los enlaces que ya se compartieron en redes
+- **Un solo proceso por carpeta**: generar, aplicar y deshacer la ocupan; un segundo comando se para. Ejecútalo siempre en `buenchollo-scheduler`: el bloqueo
+  no se ve entre el NAS y un PC que use el share.
+- **Descargas**: solo de nuestro Storage y de Amazon. Un artículo con la portada en otro sitio da error y se queda como está.
+- **Caché**: el archivo lleva otro nombre, así que la web la enseña al recargar; una lista del blog ya abierta tarda hasta 60 s. El anterior no se borra. Los enlaces que ya se compartieron en redes
   conservan la imagen vieja hasta que cada red vuelva a leer la página.
 - **Imagen para compartir**: se vacía para que sea la portada. 14 artículos antiguos tenían ahí un nombre de archivo en vez de una dirección, y
   al compartirlos no salía imagen.
-- No guardes un artículo que tuvieras abierto en el panel desde antes de aplicar: devolvería la portada anterior.
+- **Artículo abierto en el panel** desde antes de aplicar o deshacer: al guardar solo se envía lo editado, así que la portada se respeta. Si lo editado es la portada,
+  su alt o la imagen para compartir, no se guarda y pide recargar.
 
 ## Problemas conocidos
 

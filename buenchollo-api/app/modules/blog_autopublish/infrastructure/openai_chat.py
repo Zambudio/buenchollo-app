@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 
 import requests
+from urllib3.exceptions import NewConnectionError
 
 from app.modules.blog_autopublish.domain.ports import AIUnavailableError
 
@@ -31,20 +32,37 @@ def _error(resp: requests.Response) -> tuple[str, str]:
         return "", ""
 
 
-def post_openai(send: Callable[[], requests.Response], model: str, api_key: str) -> requests.Response:
+def _never_sent(exc: requests.RequestException) -> bool:
+    cause = exc.args[0] if exc.args else None
+    return isinstance(exc, requests.ConnectTimeout) or isinstance(getattr(cause, "reason", cause), NewConnectionError)
+
+
+def post_openai(
+    send: Callable[[], requests.Response], model: str, api_key: str, *, not_billed: Callable[[], None] | None = None
+) -> requests.Response:
     """Respuesta correcta o un 400 (lo interpreta quien llama). Cualquier otro
-    fallo, tras los reintentos que procedan, es `AIUnavailableError`."""
+    fallo, tras los reintentos que procedan, es `AIUnavailableError`.
+
+    `not_billed` (imágenes, que cuestan): se llama por cada envío que consta que no se
+    cobra. Si no consta (plazo agotado, corte a medias, error de la pasarela), no se
+    reenvía: la imagen puede estar hecha y pagada."""
     for delay in (*RETRY_DELAYS, None):
         try:
             resp = send()
         except requests.RequestException as exc:
-            reason, retry = f"{type(exc).__name__}: {exc}", True
+            reason, retry, clear = f"{type(exc).__name__}: {exc}", True, _never_sent(exc)
         else:
             if resp.ok or resp.status_code == 400:
                 return resp
             code, _ = _error(resp)
             reason = describe(resp)
             retry = resp.status_code >= 500 or (resp.status_code == 429 and code not in _NO_RETRY_CODES)
+            clear = resp.status_code < 500 or (resp.status_code in (500, 503) and any(_error(resp)))
+        if not_billed:
+            if clear:
+                not_billed()
+            else:
+                retry = False
         if not retry or delay is None:
             raise unavailable(model, reason, api_key) from None
         time.sleep(delay)

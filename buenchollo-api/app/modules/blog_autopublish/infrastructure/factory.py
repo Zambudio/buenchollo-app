@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from supabase import create_client
 
 from app.core.config import Settings
@@ -9,10 +11,15 @@ from app.modules.blog_autopublish.application.builder import ArticleBuilder
 from app.modules.blog_autopublish.domain.ports import ArticleSource, ImageStore
 from app.modules.blog_autopublish.infrastructure.amazon_catalog import AmazonCatalog
 from app.modules.blog_autopublish.infrastructure.google_drive import GoogleDriveSource
+from app.modules.blog_autopublish.infrastructure.image_download import ImageDownloader
 from app.modules.blog_autopublish.infrastructure.openai_assistant import OpenAIEditorialAssistant
 from app.modules.blog_autopublish.infrastructure.openai_cover_generator import OpenAICoverGenerator
 from app.modules.blog_autopublish.infrastructure.rembg_client import RembgClient
 from app.modules.blog_autopublish.infrastructure.storage import BlogImageStore
+
+
+# En el volumen de la API: sobrevive a reinicios y a reconstruir la imagen.
+COVER_DIR = Path(__file__).resolve().parents[4] / "backups" / "portadas-publicador"
 
 
 def drive_configured(settings: Settings) -> bool:
@@ -53,7 +60,13 @@ def build_cover_generator(settings: Settings) -> OpenAICoverGenerator | None:
     )
 
 
-def build_builder(settings: Settings, source: ArticleSource, store: ImageStore | None = None) -> ArticleBuilder:
+def build_image_downloader(settings: Settings) -> ImageDownloader:
+    return ImageDownloader(settings.supabase_base_url)
+
+
+def build_builder(
+    settings: Settings, source: ArticleSource, store: ImageStore | None = None, cover_dir: Path = COVER_DIR
+) -> ArticleBuilder:
     assistant = (
         OpenAIEditorialAssistant(
             settings.openai_api_key,
@@ -70,4 +83,5 @@ def build_builder(settings: Settings, source: ArticleSource, store: ImageStore |
         store=store or build_image_store(settings),
         assistant=assistant,
         covers=build_cover_generator(settings),
+        cover_dir=cover_dir,
     )

@@ -56,6 +56,17 @@ class BlogPostRepository:
         result = await self.session.execute(self._base_query().where(BlogPost.id == post_id))
         return result.scalars().first()
 
+    async def lock_images(self, post_id: str) -> dict[str, str | None] | None:
+        """Portada, alt e imagen para compartir actuales; nadie las cambia hasta el final de la transacción."""
+        row = (
+            await self.session.execute(
+                select(BlogPost.cover_image_url, BlogPost.cover_image_alt, BlogPost.og_image_url)
+                .where(BlogPost.id == post_id)
+                .with_for_update()
+            )
+        ).one_or_none()
+        return dict(row._mapping) if row else None
+
     async def get_by_slug(self, slug: str) -> BlogPost | None:
         """Cualquier estado — uso admin/preview."""
         result = await self.session.execute(self._base_query().where(BlogPost.slug == slug))

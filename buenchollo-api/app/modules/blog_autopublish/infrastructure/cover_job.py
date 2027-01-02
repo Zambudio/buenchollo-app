@@ -1,0 +1,179 @@
+"""Carpeta de trabajo de las portadas de un artículo: guarda cada cosa en cuanto se paga
+para que un corte, un fallo de Storage o de la base de datos no la vuelvan a cobrar, y
+cuenta los intentos para que sumen entre pasadas."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from app.modules.blog_autopublish.domain.cover_style import KINDS
+from app.modules.blog_autopublish.domain.ports import GeneratedCover, ServiceUnavailableError
+
+# Imágenes que se piden como mucho por variante, en total: seis por artículo.
+MAX_PAINTS = 2
+# Respuestas de la IA de texto que no sirven, en total, por paso (escenas y revisión).
+MAX_BAD_ANSWERS = 2
+_STATE = "estado.json"
+_LOCK = ".lock"
+
+
+class CoverWorkspaceError(ServiceUnavailableError):
+    """No se puede guardar lo que se paga (o lo está usando otro proceso): no se gasta nada."""
+
+    what = "la carpeta de trabajo de las portadas"
+
+
+def safe_name(text: str) -> str:
+    """Nombre de carpeta que no puede salirse de la suya: el texto, o su hash si lleva algo raro."""
+    return text if re.fullmatch(r"[A-Za-z0-9_-]{1,128}", text) else hashlib.sha256(text.encode()).hexdigest()[:32]
+
+
+@contextmanager
+def exclusive(directory: Path) -> Iterator[None]:
+    """Un solo proceso a la vez en esa carpeta. El bloqueo es del sistema operativo: se
+    suelta solo si el proceso muere."""
+    try:
+        file = (directory / _LOCK).open("a+b")
+    except OSError as exc:
+        raise CoverWorkspaceError(f"no se puede usar {directory} ({type(exc).__name__})") from exc
+    with file:
+        try:
+            if os.name == "nt":
+                import msvcrt
+
+                file.seek(0)
+                msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise CoverWorkspaceError(f"otro proceso está usando {directory}") from exc
+        yield
+
+
+class CoverJob:
+    """Sin carpeta, solo en memoria."""
+
+    def __init__(self, directory: Path | None = None) -> None:
+        self._directory = directory
+        self._mutex = threading.Lock()  # las variantes se pintan a la vez
+        state = {}
+        if directory and (directory / _STATE).exists():
+            state = json.loads((directory / _STATE).read_text(encoding="utf-8"))
+        self.paints: dict[str, int] = state.get("paints", {})
+        self.scenes: dict[str, list[str]] = state.get("scenes", {})  # escena y alt, pendientes de pintar
+        self.bad_scenes: int = state.get("bad_scenes", 0)
+        self.bad_reviews: int = state.get("bad_reviews", 0)
+        self.best: str | None = state.get("best")
+        self.rejected: dict[str, str] = state.get("rejected", {})  # de las actuales, por variante
+        self.discarded: list[dict[str, str]] = state.get("discarded", [])  # kind, alt, reason y file
+        self.reasons: list[str] = state.get("reasons", [])
+        self.covers = {
+            kind: GeneratedCover(kind, (directory / f"{kind}.webp").read_bytes(), alt)
+            for kind, alt in state.get("covers", {}).items()
+            if (directory / f"{kind}.webp").exists()
+        }
+        if self.best not in self.covers:
+            self.best = None
+
+    def missing(self) -> tuple[str, ...]:
+        """Variantes que faltan y aún se pueden pedir."""
+        if self.bad_scenes >= MAX_BAD_ANSWERS:
+            return ()
+        return tuple(kind for kind in KINDS if kind not in self.covers and self.paints.get(kind, 0) < MAX_PAINTS)
+
+    def needs_review(self) -> bool:
+        return bool(self.covers) and self.best is None and self.bad_reviews < MAX_BAD_ANSWERS
+
+    def spend(self, kind: str, amount: int = 1) -> None:
+        """Se apunta antes de pedir la imagen: si el proceso muere, cuenta como gastada."""
+        with self._mutex:
+            self.paints[kind] = self.paints.get(kind, 0) + amount
+            self._save()
+
+    def refund(self, kind: str) -> None:
+        """OpenAI contestó que no la hizo, o no llegó a recibir la petición."""
+        self.spend(kind, -1)
+
+    def add(self, cover: GeneratedCover) -> None:
+        with self._mutex:
+            if self._directory:
+                self._write(f"{cover.kind}.webp", cover.image)
+            found = {**self.covers, cover.kind: cover}
+            self.covers = {kind: found[kind] for kind in KINDS if kind in found}  # terminan en cualquier orden
+            self.scenes.pop(cover.kind, None)
+            self._save()
+
+    def discard_all(self) -> None:
+        """Ninguna vale: se apartan, con su motivo, para pedir otras."""
+        for kind, cover in self.covers.items():
+            name = f"{kind}-descartada-{self.paints.get(kind, 0)}.webp"
+            if self._directory:
+                os.replace(self._directory / f"{kind}.webp", self._directory / name)
+            self.discarded.append({"kind": kind, "alt": cover.alt, "reason": self.rejected.get(kind, ""), "file": name})
+        self.covers, self.rejected = {}, {}
+        self.save()
+
+    def allow_retry(self) -> None:
+        """Una persona ha decidido intentarlo otra vez: vuelve a haber intentos."""
+        self.paints, self.bad_scenes, self.bad_reviews, self.reasons = {}, 0, 0, []
+        self.save()
+
+    def save(self) -> None:
+        with self._mutex:
+            self._save()
+
+    def _save(self) -> None:
+        if not self._directory:
+            return
+        state = {
+            "paints": self.paints, "scenes": self.scenes, "bad_scenes": self.bad_scenes,
+            "bad_reviews": self.bad_reviews, "best": self.best, "rejected": self.rejected,
+            "discarded": self.discarded, "reasons": self.reasons,
+            "covers": {kind: cover.alt for kind, cover in self.covers.items()},
+        }
+        self._write(_STATE, json.dumps(state, ensure_ascii=False, indent=2).encode())
+
+    def _write(self, name: str, data: bytes) -> None:
+        """Entero o nada."""
+        path = self._directory / name
+        partial = path.with_name(name + ".partial")
+        try:
+            with partial.open("wb") as file:
+                file.write(data)
+                file.flush()
+                os.fsync(file.fileno())
+            os.replace(partial, path)
+        except OSError as exc:
+            raise CoverWorkspaceError(f"no se puede escribir en {self._directory} ({type(exc).__name__})") from exc
+
+
+@contextmanager
+def open_cover_job(root: Path | None, folder_id: str, slug: str) -> Iterator[CoverJob]:
+    """El trabajo de una carpeta de Drive. Falla antes de gastar si no se puede escribir."""
+    if root is None:
+        yield CoverJob()
+        return
+    directory = root / safe_name(folder_id) / safe_name(slug)
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise CoverWorkspaceError(f"no se puede crear {directory} ({type(exc).__name__})") from exc
+    with exclusive(directory):
+        job = CoverJob(directory)
+        job.save()
+        yield job
+
+
+def allow_retry(root: Path, folder_id: str) -> None:
+    for state in (root / safe_name(folder_id)).glob(f"*/{_STATE}"):
+        with exclusive(state.parent):
+            CoverJob(state.parent).allow_retry()

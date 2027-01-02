@@ -16,6 +16,7 @@ from app.modules.blog_autopublish.application.covers import RecentCover, make_br
 from app.modules.blog_autopublish.domain.cover_style import KINDS, kind_of, paint_prompt, scene_request
 from app.modules.blog_autopublish.domain.ports import AIUnavailableError, CoverBrief, CoverGenerationError
 from app.modules.blog_autopublish.infrastructure import openai_cover_generator
+from app.modules.blog_autopublish.infrastructure.cover_job import CoverJob
 from app.modules.blog_autopublish.infrastructure.image_tools import crop_to_cover, preview_jpeg
 from app.modules.blog_autopublish.infrastructure.openai_cover_generator import OpenAICoverGenerator
 from app.tests.test_blog_autopublish_builder import (
@@ -29,6 +30,7 @@ from app.tests.test_blog_autopublish_builder import (
     FakeStore,
 )
 
+NONE_VALID = {"best": 0, "rejected": {"1": "manos mal", "2": "manos mal", "3": "texto"}}
 BRIEF = CoverBrief("Destructoras", "destructoras", "Productos que compara: A, B")
 
 
@@ -164,9 +166,9 @@ class OpenAI:
         return FakeResponse({"choices": [{"message": {"content": json.dumps(answer)}}]})
 
 
-def _generate(monkeypatch, api, brief=BRIEF):
+def _generate(monkeypatch, api, brief=BRIEF, job=None):
     monkeypatch.setattr(openai_cover_generator.requests, "post", api)
-    return OpenAICoverGenerator("sk-test", "gpt-image-2.5-flare", "gpt-6-luna").generate(brief)
+    return OpenAICoverGenerator("sk-test", "gpt-image-2.5-flare", "gpt-6-luna").generate(brief, job or CoverJob())
 
 
 def test_genera_tres_variantes_con_la_cabecera_de_referencia_y_elige_una(monkeypatch):
@@ -188,7 +190,7 @@ def test_genera_tres_variantes_con_la_cabecera_de_referencia_y_elige_una(monkeyp
 
 
 def test_la_variante_rechazada_por_openai_se_repite_sola(monkeypatch):
-    api = OpenAI(reviews=[{"best": 1}, {"best": 1}], blocked=["scene persona"])
+    api = OpenAI(blocked=["scene persona"])
     result = _generate(monkeypatch, api)
 
     assert len(api.painted) == 4, "las otras dos no se pagan otra vez"
@@ -196,12 +198,12 @@ def test_la_variante_rechazada_por_openai_se_repite_sola(monkeypatch):
 
 
 def test_con_una_variante_imposible_se_publica_entre_las_otras(monkeypatch):
-    result = _generate(monkeypatch, OpenAI([{"best": 2}, {"best": 2}], blocked=["scene persona"] * 2))
+    result = _generate(monkeypatch, OpenAI([{"best": 2, "rejected": {}}], blocked=["scene persona"] * 2))
     assert result.best.kind == "detalle" and len(result.others) == 1
 
 
 def test_si_ninguna_pasa_la_revision_se_repiten_todas(monkeypatch):
-    api = OpenAI(reviews=[{"best": 0, "rejected": {"1": "texto"}}, {"best": 2}])
+    api = OpenAI(reviews=[NONE_VALID, {"best": 2, "rejected": {}}])
     assert _generate(monkeypatch, api).best.kind == "detalle"
     assert len(api.painted) == 6
 
@@ -211,8 +213,8 @@ def test_si_ninguna_pasa_la_revision_se_repiten_todas(monkeypatch):
     [
         (lambda: OpenAI(scenes={}), "la IA no describió la escena"),
         (lambda: OpenAI(blocked=[f"scene {kind}" for kind in KINDS] * 2), "la API de imágenes no la generó"),
-        (lambda: OpenAI([{"best": 0, "rejected": {"1": "manos mal"}}] * 2), "ninguna superó la revisión .manos mal"),
-        (lambda: OpenAI([{}, {}]), "respuesta ilegible"),
+        (lambda: OpenAI([NONE_VALID] * 2), "ninguna superó la revisión .manos mal"),
+        (lambda: OpenAI([{}, {}]), "no dio una revisión válida"),
     ],
     ids=["sin escena", "rechazadas", "no pasan la revision", "revision ilegible"],
 )
@@ -245,7 +247,7 @@ def test_la_clave_nunca_aparece_en_logs_ni_en_el_motivo(monkeypatch, caplog):
     monkeypatch.setattr(openai_cover_generator.requests, "post", fake_post)
     caplog.set_level(logging.DEBUG)
     with pytest.raises(CoverGenerationError) as error:
-        OpenAICoverGenerator(SECRET, "m", "t").generate(BRIEF)
+        OpenAICoverGenerator(SECRET, "m", "t").generate(BRIEF, CoverJob())
 
     assert SECRET not in str(error.value)
     assert "LeakyError" in str(error.value)

@@ -13,6 +13,7 @@ import logging
 import uuid
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 from PIL import Image
 
@@ -70,6 +71,7 @@ from app.modules.blog_autopublish.domain.ports import (
     ProductCatalog,
     ServiceUnavailableError,
 )
+from app.modules.blog_autopublish.infrastructure.cover_job import CoverJob, open_cover_job
 from app.modules.blog_autopublish.infrastructure.image_tools import product_canvas
 
 logger = logging.getLogger(__name__)
@@ -139,13 +141,16 @@ class ArticleBuilder:
         store: ImageStore,
         assistant: EditorialAssistant | None,
         covers: CoverGenerator | None = None,
+        cover_dir: Path | None = None,
     ) -> None:
+        """`cover_dir`: dónde se guardan las portadas pagadas; sin ella no se reanudan."""
         self._source = source
         self._catalog = catalog
         self._remover = remover
         self._store = store
         self._assistant = assistant
         self._covers = covers
+        self._cover_dir = cover_dir
         self._reasons: list[str] = []
         self._photos: list[bytes] = []  # de los productos del artículo en curso, para dibujarlos
 
@@ -163,9 +168,16 @@ class ArticleBuilder:
         article, _files = self.read_article(folder)
         self._catalog.check()  # como el quitafondos: se sabe antes de gastar nada
         self._check_cutouts()
+        slug = slugify(article.meta.slug or article.title)
+        with open_cover_job(self._cover_dir, folder.id, slug) as job:
+            return self._assemble(folder, article, slug, categories, recent, job)
+
+    def _assemble(
+        self, folder: FolderRef, article: Article, slug: str, categories: list[Category],
+        recent: Sequence[RecentCover], job: CoverJob,
+    ) -> BuiltArticle:
         self._reasons = [p.reason for p in article.products if p.reason]
         self._photos = []
-        slug = slugify(article.meta.slug or article.title)
         built = BuiltArticle(folder=folder, fields={})
         meta = article.meta
 
@@ -173,7 +185,7 @@ class ArticleBuilder:
         article, assets = self._resolve_products(article, slug, built)
         meta = article.meta
         # Al final: con los productos definitivos y sus fotos, y sin gastar imágenes si algo de antes falla.
-        cover_url, cover_alt = self._cover(article, slug, built, recent)
+        cover_url, cover_alt = self._cover(article, slug, built, recent, job)
         if not article.products:
             built.missing.append("El artículo no tiene productos con «Ventajas»")
 
@@ -233,7 +245,7 @@ class ArticleBuilder:
         return categories[index].id
 
     def _cover(
-        self, article: Article, slug: str, built: BuiltArticle, recent: Sequence[RecentCover]
+        self, article: Article, slug: str, built: BuiltArticle, recent: Sequence[RecentCover], job: CoverJob
     ) -> tuple[str | None, str | None]:
         """URL y alt de la portada ilustrada. Las imágenes que traiga la carpeta no se
         usan. Si la generación falla, no hay portada y el artículo se queda en borrador."""
@@ -244,15 +256,17 @@ class ArticleBuilder:
             article.title, slug, article.meta.excerpt, [p.name for p in article.products], self._photos, recent
         )
         try:
-            covers = self._covers.generate(brief)
+            covers = self._covers.generate(brief, job)
         except CoverGenerationError as exc:
             built.missing.append(f"No se pudo generar la portada: {exc}")
             return None, None
         url = upload_cover(self._store, slug, covers.best)
         built.notes.append(f"Portada generada con IA (variante «{covers.best.kind}»)")
-        built.notes += [
-            f"Portada alternativa («{cover.kind}»): {upload_cover(self._store, slug, cover)}" for cover in covers.others
-        ]
+        for cover in covers.others:
+            reason = f", rechazada: {covers.rejected[cover.kind]}" if cover.kind in covers.rejected else ""
+            built.notes.append(
+                f"Portada alternativa («{cover.kind}»{reason}): {upload_cover(self._store, slug, cover)}"
+            )
         return url, covers.best.alt
 
     def _resolve_products(

@@ -11,16 +11,24 @@ registrarse como job de `BackgroundScheduler` (síncrono).
 """
 import asyncio
 import logging
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime, timezone
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.jobs import job_session
+from app.modules.blog.domain.models import BlogPost
 from app.modules.blog.infrastructure.repository import BlogPostRepository
 
 logger = logging.getLogger(__name__)
 
+# Otro módulo puede retener artículos suyos: devuelve los ids que no deben salir aún. Lo
+# conecta `app/scheduler.py`; el blog no sabe quién es.
+PublishGuard = Callable[[AsyncSession, Sequence[BlogPost]], Awaitable[set[str]]]
 
-async def _publish_due_posts(repo: BlogPostRepository) -> int:
+
+async def _publish_due_posts(repo: BlogPostRepository, guard: PublishGuard | None = None) -> int:
     """Publica los artículos programados vencidos. Cada uno se persiste en su
     propio SAVEPOINT (cuando la sesión lo soporta) para que un fallo puntual
     no envenene la sesión ni impida procesar el resto (§10: continuar si uno
@@ -29,6 +37,9 @@ async def _publish_due_posts(repo: BlogPostRepository) -> int:
     published = 0
     now = datetime.now(timezone.utc)
     session = getattr(repo, "session", None)
+    if guard and due:
+        held = await guard(session, due)
+        due = [post for post in due if post.id not in held]
     for post in due:
         post_id = post.id  # si falla, el rollback caduca el objeto y ya no se puede leer
         try:
@@ -45,14 +56,14 @@ async def _publish_due_posts(repo: BlogPostRepository) -> int:
     return published
 
 
-async def _run(settings: Settings) -> int:
+async def _run(settings: Settings, guard: PublishGuard | None) -> int:
     if not settings.database_url:
         logger.error("DATABASE_URL no configurada para el worker de publicación de blog")
         return 0
     async with job_session(settings) as session:
         try:
             repo = BlogPostRepository(session)
-            count = await _publish_due_posts(repo)
+            count = await _publish_due_posts(repo, guard)
             await session.commit()
             if count:
                 logger.info("Worker de blog publicó %d artículo(s) programado(s)", count)
@@ -63,5 +74,5 @@ async def _run(settings: Settings) -> int:
             return 0
 
 
-def run_due_scheduled_posts(settings: Settings) -> int:
-    return asyncio.run(_run(settings))
+def run_due_scheduled_posts(settings: Settings, guard: PublishGuard | None = None) -> int:
+    return asyncio.run(_run(settings, guard))

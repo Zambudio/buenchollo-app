@@ -125,7 +125,7 @@ def cmd_build(args) -> None:
     settings = get_settings()
     source, folder = _local_folder(args.folder)
     out = Path(args.out)
-    builder = build_builder(settings, source, store=_LocalImageStore(out))
+    builder = build_builder(settings, source, store=_LocalImageStore(out), cover_dir=out / "portadas")
     built = builder.build(folder, asyncio.run(_categories(settings)))
     out.mkdir(parents=True, exist_ok=True)
     (out / "post.json").write_text(json.dumps(built.fields, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -183,6 +183,8 @@ async def _run_job() -> None:
 
 async def _requeue(args) -> int:
     from app.modules.blog_autopublish.application.requeue import each, requeue
+    from app.modules.blog_autopublish.infrastructure.cover_job import allow_retry
+    from app.modules.blog_autopublish.infrastructure.factory import COVER_DIR
 
     async with job_session(get_settings()) as session:
         outcomes = await each(
@@ -190,6 +192,10 @@ async def _requeue(args) -> int:
             lambda folder_id: requeue(session, folder_id, Path(args.backup_dir), dry_run=args.dry_run),
             session,
         )
+    for outcome in outcomes:
+        if outcome.ok and not outcome.detail and not args.dry_run:
+            # Lo pide una persona: vuelve a haber intentos de portada. Las ya pagadas se aprovechan.
+            allow_retry(COVER_DIR, outcome.item)
     return _print_outcomes(outcomes, "se puede devolver a la cola" if args.dry_run else "vuelve a la cola")
 
 
@@ -201,17 +207,11 @@ async def _restore(args) -> int:
     return _print_outcomes(outcomes, "restaurado")
 
 
-def _download(url: str) -> bytes:
-    resp = requests.get(url, timeout=30)
-    resp.raise_for_status()
-    return resp.content
-
-
 async def _recut(args) -> int:
     from app.modules.blog_autopublish.application import recut
     from app.modules.blog_autopublish.domain.ports import CutoutUnavailableError
     from app.modules.blog_autopublish.infrastructure.amazon_catalog import AmazonCatalog
-    from app.modules.blog_autopublish.infrastructure.factory import build_image_store
+    from app.modules.blog_autopublish.infrastructure.factory import build_image_downloader, build_image_store
     from app.modules.blog_autopublish.infrastructure.rembg_client import RembgClient
 
     settings, directory = get_settings(), Path(args.dir)
@@ -219,7 +219,7 @@ async def _recut(args) -> int:
         if args.dry_run:
             try:
                 items = await recut.plan(
-                    session, AmazonCatalog(settings), RembgClient(settings.rembg_url), _download, directory,
+                    session, AmazonCatalog(settings), RembgClient(settings.rembg_url), build_image_downloader(settings), directory,
                     slugs=args.slug, include=args.include,
                 )
             except CutoutUnavailableError as exc:
@@ -239,8 +239,23 @@ async def _recut(args) -> int:
 
 async def _covers(args) -> int:
     from app.modules.blog_autopublish.application import cover_refresh
-    from app.modules.blog_autopublish.domain.ports import AIUnavailableError
-    from app.modules.blog_autopublish.infrastructure.factory import build_cover_generator, build_image_store
+    from app.modules.blog_autopublish.domain.ports import ServiceUnavailableError
+
+    try:
+        return await _run_covers(args, cover_refresh)
+    except ServiceUnavailableError as exc:
+        print(f"Parado: {exc.what} no funciona ({exc}). Lo hecho está guardado: repite el comando para seguir.")
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"No se ha hecho nada: {exc}")
+    return 1
+
+
+async def _run_covers(args, cover_refresh) -> int:
+    from app.modules.blog_autopublish.infrastructure.factory import (
+        build_cover_generator,
+        build_image_downloader,
+        build_image_store,
+    )
 
     settings, directory = get_settings(), Path(args.dir)
     async with job_session(settings) as session:
@@ -248,13 +263,9 @@ async def _covers(args) -> int:
             generator = build_cover_generator(settings)
             if generator is None:
                 sys.exit("Falta OPENAI_API_KEY en el .env")
-            try:
-                items = await cover_refresh.plan(
-                    session, generator, _download, directory, slugs=args.slug, limit=args.limit
-                )
-            except AIUnavailableError as exc:
-                print(f"La IA no funciona ({exc}). Lo hecho está guardado: repite el comando para seguir.")
-                return 1
+            items = await cover_refresh.plan(
+                session, generator, build_image_downloader(settings), directory, slugs=args.slug, limit=args.limit
+            )
             for item in items:
                 print(f"{item.slug}: {'ERROR, ' + item.error if item.error else item.kind}")
             print(f"\n{len(items)} artículo(s) en el plan. Revísalos en {directory / 'revision.html'}")
@@ -266,8 +277,25 @@ async def _covers(args) -> int:
             report = await cover_refresh.apply(
                 session, build_image_store(settings), directory, skip=args.skip, choose=choose
             )
-    print("\n".join(report) or "Nada que hacer")
+    print("\n".join(map(str, report)) or "Nada que hacer")
+    if conflicts := sum(outcome.conflict for outcome in report):
+        print(f"\nINCOMPLETO: {conflicts} de {len(report)} no han quedado como se pedía (arriba, el motivo)")
+        return 1
     return 0
+
+
+# Los argumentos que no harían nada en cada modo.
+_COVERS_UNUSED = {"dry_run": ("skip", "choose"), "undo": ("limit", "skip", "choose"), "apply": ("slug", "limit")}
+
+
+def _check_covers(args, parser: argparse.ArgumentParser) -> None:
+    mode = "dry_run" if args.dry_run else "undo" if args.undo else "apply"
+    name = {"dry_run": "con --dry-run", "undo": "con --undo", "apply": "al aplicar"}[mode]
+    for option in _COVERS_UNUSED[mode]:
+        if getattr(args, option) not in (None, []):
+            parser.error(f"--{option} no sirve {name}")
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit tiene que ser 1 o más")
 
 
 def _print_outcomes(outcomes, done: str) -> int:
@@ -429,6 +457,8 @@ def main() -> None:
     sub.add_parser("status")
 
     args = parser.parse_args()
+    if args.command == "covers":
+        _check_covers(args, covers)
     # Sin esto los avisos al canal Admin se darían por enviados sin salir.
     register_subscribers()
     if args.command == "authorize-drive":
