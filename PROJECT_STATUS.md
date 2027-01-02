@@ -1,19 +1,23 @@
 # PROJECT_STATUS — BuenCholloTech
 
-*Última actualización de producción: 2027-01-01 (#263 y #264, release #265).*
+*Última actualización de producción: 2027-01-02 (#268, release #269).*
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
-## 2027-01-02 · Portadas del blog ilustradas (pendiente de revisión y despliegue)
+## 2027-01-02 · Portadas del blog ilustradas (#268, desplegada a las 12:54)
 
 - **Cambio** (decisión del dueño): las portadas pasan de foto oscura con luz azul a ilustración de cómic urbano con neón, como la cabecera de la web.
 - **Artículos nuevos**: el publicador genera siempre tres variantes, aunque la carpeta traiga imágenes, y publica la mejor. Si no sale ninguna, borrador con aviso.
 - **Publicados**: comando `covers` (generar, revisar, aplicar y deshacer), del más reciente al más antiguo, reanudable y sin tocar texto, slug ni fechas.
-  El 2-ene eran 42 publicados y 1 programado: unos 2,2 USD y 30 min.
+  Cambiadas las 43: los 42 publicados y el programado (`mejores-nas-domesticos-2027`, que hizo de prueba). Elegidas a ojo: en 8 se cambió la variante y 4 se
+  repitieron (monitores gaming, enchufes, cámaras de coche y estaciones meteorológicas). 141 imágenes, unos 2,4 USD (estimado).
+- **Comprobado en producción**: solo cambiaron la portada, su alt y la imagen para compartir; texto, slug y fechas, iguales. Listado, carrusel y fichas
+  en escritorio y móvil, y `og:image` de las 42. Peso medio: 203 KB, antes 88 (TD-74).
 - **De paso**: 14 artículos antiguos tenían como imagen para compartir un nombre de archivo, no una dirección; al aplicar usan la portada.
 - **De la revisión de la #268**: lo pagado se guarda en `backups/` y se reanuda, con tope de seis imágenes por artículo entre pasadas; un programado del publicador con la
   portada antigua se retiene con aviso; un solo proceso por carpeta; el panel envía solo lo editado y avisa si la portada cambió; respuestas de la IA y descargas, comprobadas.
-- **Despliegue**: sin migración, dependencias ni variables nuevas; `docker restart` de la API y el scheduler. Guía:
+- **Instalación**: release #269, `c248b4c`; sin migración, dependencias ni variables nuevas; `docker restart` de la API y el scheduler.
+- **Volver atrás**: las portadas, con `covers --undo` en las cuatro carpetas de copias; el código, con el share en `241dd4f` y reinicio de los dos. Guía:
   [`BLOG-AUTOPUBLICADOR.md`](docs/guides/BLOG-AUTOPUBLICADOR.md#cambiar-las-portadas-publicadas-covers).
 
 ## 2026-12-31 · Lo que no está en oferta, como catálogo (#263 y #264, desplegadas el 1-ene a las 00:28)
