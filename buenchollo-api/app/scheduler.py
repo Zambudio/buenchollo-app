@@ -24,6 +24,7 @@ from app.modules.instagram.application.publisher import run_instagram_queue
 from app.modules.whatsapp.application.publisher import run_whatsapp_queue
 from app.modules.categories.application.cover_job import run_category_cover_refresh
 from app.modules.blog_autopublish.application.job import run_blog_autopublisher
+from app.modules.blog_autopublish.application.publish_guard import OldCoverGuard
 from app.modules.deal_autopilot.application.discover import run_autopilot_discovery
 from app.modules.deal_autopilot.application.prepare import run_autopilot_prepare
 from app.modules.store_search.application.cleanup import run_store_search_cleanup
@@ -53,7 +54,7 @@ def build_deals_scheduler(settings: Settings) -> tuple[BackgroundScheduler, Deal
         run_due_scheduled_posts,
         "cron",
         minute="*/5",
-        args=[settings],
+        args=[settings, OldCoverGuard()],
         id="publish_scheduled_blog_posts",
     )
     scheduler.add_job(

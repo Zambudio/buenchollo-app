@@ -107,7 +107,9 @@ class AutopublishService:
     async def _build(self, folder: FolderRef) -> BuiltArticle:
         """Monta el artículo en otro hilo y, mientras tanto, renueva la reserva."""
         building = asyncio.create_task(
-            asyncio.to_thread(self._builder.build, folder, await self._active_categories())
+            asyncio.to_thread(
+                self._builder.build, folder, await self._active_categories(), await self.imports.recent_covers()
+            )
         )
         while self._record and not (await asyncio.wait({building}, timeout=CLAIM_RENEWAL.total_seconds()))[0]:
             try:

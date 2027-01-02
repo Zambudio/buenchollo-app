@@ -358,7 +358,8 @@ async def update_post(
     current_user=Depends(require_admin),
 ):
     diff = post_in.model_dump(exclude_unset=True)
-    updated = await service.update_post(post_id, diff)
+    seen_images = diff.pop("seen_images", None)
+    updated = await service.update_post(post_id, diff, seen_images)
     if not updated:
         raise BlogPostNotFound(post_id)
     await audit_log(

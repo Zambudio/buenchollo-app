@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from app.modules.blog_autopublish.infrastructure.cover_job import CoverJob
 
 
 @dataclass(frozen=True)
@@ -86,14 +90,35 @@ class BackgroundRemover(Protocol):
 
 class ImageStore(Protocol):
     def upload(self, path: str, data: bytes, content_type: str) -> str:
-        """Sube y devuelve la URL pública. Lanza `StorageUnavailableError` si no se pudo."""
+        """Sube y devuelve la URL pública. `path` es único para ese contenido: si ya
+        existe, es que se subió antes. Lanza `StorageUnavailableError` si no se pudo."""
         ...
 
 
 @dataclass(frozen=True)
+class CoverBrief:
+    """Lo que hace falta para ilustrar la portada de un artículo."""
+
+    title: str
+    slug: str
+    context: str
+    photos: tuple[bytes, ...] = ()  # fotos de sus productos, para dibujarlos reconocibles
+    recent_alts: tuple[str, ...] = ()  # portadas que salen al lado: para no repetirse
+    recent_kinds: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class GeneratedCover:
-    image: bytes  # PNG ya recortado a 16:9
+    kind: str  # `cover_style.KINDS`
+    image: bytes  # WebP a 16:9, tal como se publica
     alt: str
+
+
+@dataclass(frozen=True)
+class CoverSet:
+    best: GeneratedCover
+    others: tuple[GeneratedCover, ...]
+    rejected: Mapping[str, str] = field(default_factory=dict)  # variante → por qué no se debe publicar
 
 
 class CoverGenerationError(Exception):
@@ -140,25 +165,17 @@ class AIUnavailableError(ServiceUnavailableError):
 
 
 class CoverGenerator(Protocol):
-    """Portada fotográfica generada con IA cuando la carpeta no trae ninguna foto."""
+    """Portada ilustrada con IA en tres variantes."""
 
-    def generate(self, title: str, context: str) -> GeneratedCover:
-        """Lanza `CoverGenerationError` si no se pudo generar esta portada y
+    def generate(self, brief: CoverBrief, job: CoverJob) -> CoverSet:
+        """Sigue por donde iba `job`, donde guarda cada cosa al pagarla. Lanza `CoverGenerationError` si no salió ninguna publicable y
         `AIUnavailableError` si la IA está caída."""
         ...
-
-
-# `choose_cover`: ninguna candidata es una foto realista (son ilustraciones).
-NO_PHOTO = -1
 
 
 class EditorialAssistant(Protocol):
     """Decisiones con IA (modelo barato). `None` = no hay respuesta fiable; si
     la IA está caída, cualquier método lanza `AIUnavailableError`."""
-
-    def choose_cover(self, title: str, images: list[bytes]) -> int | None:
-        """Índice de la mejor foto realista, `NO_PHOTO` si todas son ilustraciones."""
-        ...
 
     def choose_product(self, name: str, context: str, candidates: list[AmazonCandidate]) -> int | None: ...
 

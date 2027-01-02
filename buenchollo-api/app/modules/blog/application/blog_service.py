@@ -8,7 +8,12 @@ from app.modules.blog.domain.content import (
     is_content_empty,
     validate_document,
 )
-from app.modules.blog.domain.exceptions import BlogPostNotFound, DuplicateSlugError, PostNotPublishableError
+from app.modules.blog.domain.exceptions import (
+    BlogPostNotFound,
+    DuplicateSlugError,
+    PostNotPublishableError,
+    StaleImagesError,
+)
 from app.modules.blog.domain.highlights import HIGHLIGHTS_SIZE
 from app.modules.blog.domain.models import BlogPost
 from app.modules.blog.domain.ports import DealLookupPort, DealSummary
@@ -18,6 +23,7 @@ from app.modules.blog.infrastructure.repository import BlogCategoryRepository, B
 logger = logging.getLogger(__name__)
 
 _DEFAULT_DOC = {"type": "doc", "content": []}
+_IMAGE_FIELDS = ("cover_image_url", "cover_image_alt", "og_image_url")
 
 
 class BlogPostService:
@@ -53,7 +59,16 @@ class BlogPostService:
         created = await self.repo.create(post)
         return await self.repo.get_by_id(created.id)
 
-    async def update_post(self, post_id: str, data: dict) -> BlogPost | None:
+    async def update_post(self, post_id: str, data: dict, seen_images: dict | None = None) -> BlogPost | None:
+        """`seen_images`: las imágenes que había cuando se abrió el artículo; para
+        cambiar alguna tienen que seguir siendo las mismas."""
+        if images := {field: data[field] for field in _IMAGE_FIELDS if field in data}:
+            current = await self.repo.lock_images(post_id)
+            if current and any((value or None) != (current[field] or None) for field, value in images.items()):
+                if seen_images is None or any(
+                    (seen_images.get(field) or None) != (current[field] or None) for field in _IMAGE_FIELDS
+                ):
+                    raise StaleImagesError()
         post = await self.repo.get_by_id(post_id)
         if not post:
             return None

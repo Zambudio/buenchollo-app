@@ -269,12 +269,12 @@ class Settings(BaseSettings):
     blog_autopublish_enabled: bool = False
     # Autor de los artículos (user_id del perfil del dueño).
     blog_autopublish_author_id: str = ""
-    # Modelo barato de OpenAI para elegir portada, confirmar productos y categoría.
+    # Modelo barato de OpenAI para describir y revisar portadas, confirmar productos y categoría.
     blog_autopublish_ai_model: str = "gpt-6-luna"
     # Para redactar la sección de un producto sustituto y ajustar menciones.
     blog_autopublish_writer_model: str = "gpt-6-luna"
-    # Portada generada con IA cuando la carpeta no trae ninguna foto: el modelo de
-    # imagen más barato disponible en la cuenta (~0,02-0,03 USD por portada en medium).
+    # Portadas ilustradas: tres variantes por artículo, siempre generadas con IA
+    # (unos 0,05 USD por artículo en medium, 0,12 en high).
     blog_autopublish_cover_model: str = "gpt-image-2.5-flare"
     blog_autopublish_cover_quality: str = "medium"
     # Servidor rembg (contenedor buenchollo-rembg en el NAS).

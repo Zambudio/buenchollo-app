@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState, lazy, Suspense } from "react";
+import { useEffect, useRef, useState, lazy, Suspense } from "react";
 import { toast } from "sonner";
 import { Eye, Send, CalendarClock, Archive, Trash2 } from "lucide-react";
 import {
@@ -21,9 +21,9 @@ import {
   useDeletePost,
 } from "@/features/blog/hooks/useBlogAdmin";
 import { PostMetadataSidebar } from "@/features/blog/components/admin/PostMetadataSidebar";
-import type { BlogPostFormInput } from "@/features/blog/schemas/blogPostSchema";
+import { changedFields, toPayload, type PostForm } from "@/features/blog/utils/postChanges";
 import type { JSONContent } from "@tiptap/core";
-import type { BlogPostUpdatePayload } from "@/services/api/blog";
+import type { BlogPostCreatePayload } from "@/services/api/blog";
 
 const BlogEditor = lazy(() =>
   import("@/features/blog/components/editor/BlogEditor").then((m) => ({ default: m.BlogEditor })),
@@ -43,15 +43,17 @@ function AdminBlogEdit() {
   const archive = useArchivePost();
   const del = useDeletePost();
 
-  const [form, setForm] = useState<(BlogPostFormInput & { tags: string[] }) | null>(null);
+  const [form, setForm] = useState<PostForm | null>(null);
   const [content, setContent] = useState<JSONContent | null>(null);
+  // Lo último que consta guardado: solo se envía lo que cambie respecto a esto.
+  const saved = useRef<BlogPostCreatePayload | null>(null);
   const [scheduleOpen, setScheduleOpen] = useState(false);
   const [scheduledFor, setScheduledFor] = useState("");
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   useEffect(() => {
     if (!post) return;
-    setForm({
+    const loaded: PostForm = {
       title: post.title,
       excerpt: post.excerpt ?? "",
       cover_image_url: post.cover_image_url ?? "",
@@ -63,8 +65,10 @@ function AdminBlogEdit() {
       canonical_url: post.canonical_url ?? "",
       og_image_url: post.og_image_url ?? "",
       is_featured: post.is_featured,
-    });
+    };
+    setForm(loaded);
     setContent(post.content);
+    saved.current = toPayload(loaded, post.content);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [post?.id]);
 
@@ -72,20 +76,13 @@ function AdminBlogEdit() {
     return <div className="h-96 border border-surface-700 animate-pulse" />;
   }
 
-  const buildPayload = (): BlogPostUpdatePayload => ({
-    title: form.title,
-    excerpt: form.excerpt || null,
-    content: content ?? undefined,
-    cover_image_url: form.cover_image_url || null,
-    cover_image_alt: form.cover_image_alt || null,
-    category_id: form.category_id || null,
-    tags: form.tags,
-    seo_title: form.seo_title || null,
-    seo_description: form.seo_description || null,
-    canonical_url: form.canonical_url || null,
-    og_image_url: form.og_image_url || null,
-    is_featured: !!form.is_featured,
-  });
+  const save = async () => {
+    const current = toPayload(form, content);
+    const changes = changedFields(saved.current ?? current, current);
+    if (Object.keys(changes).length === 0) return;
+    await update.mutateAsync(changes);
+    saved.current = current;
+  };
 
   // Las mutaciones (useUpdatePost/usePublishPost/useSchedulePost) ya
   // muestran su propio toast de error en `onError` (con los nombres de
@@ -93,7 +90,7 @@ function AdminBlogEdit() {
   // siguiente paso si el anterior falla, sin volver a mostrar el error.
   const saveDraft = async () => {
     try {
-      await update.mutateAsync(buildPayload());
+      await save();
       toast.success("Guardado");
     } catch {
       /* el toast ya lo muestra la mutación */
@@ -102,7 +99,7 @@ function AdminBlogEdit() {
 
   const publishOrUpdate = async () => {
     try {
-      await update.mutateAsync(buildPayload());
+      await save();
       if (post.status !== "published") await publish.mutateAsync(postId);
       else toast.success("Artículo actualizado");
     } catch {
@@ -116,7 +113,7 @@ function AdminBlogEdit() {
       return;
     }
     try {
-      await update.mutateAsync(buildPayload());
+      await save();
       await schedule.mutateAsync({ postId, scheduledFor: new Date(scheduledFor).toISOString() });
       setScheduleOpen(false);
     } catch {
@@ -230,6 +227,7 @@ function AdminBlogEdit() {
               isPersisted
               onAutosave={async (doc) => {
                 await update.mutateAsync({ content: doc });
+                if (saved.current) saved.current = { ...saved.current, content: doc };
               }}
             />
           </Suspense>

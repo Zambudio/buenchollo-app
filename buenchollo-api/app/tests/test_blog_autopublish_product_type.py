@@ -7,7 +7,7 @@ from app.modules.blog_autopublish.application.builder import ArticleBuilder
 from app.modules.blog_autopublish.domain.ports import AmazonCandidate, ProductFacts
 from app.modules.blog_autopublish.domain.product_type import infer_type
 from app.modules.blog_autopublish.infrastructure.amazon_catalog import category_ids
-from app.tests.test_blog_autopublish_builder import CATEGORIES, FOLDER, FakeAssistant, FakeCatalog, FakeRemover, FakeSource, FakeStore
+from app.tests.test_blog_autopublish_builder import CATEGORIES, FOLDER, FakeAssistant, FakeCatalog, FakeCovers, FakeRemover, FakeSource, FakeStore
 
 STATIONS, AIR_METERS = "5940750031", "6684293031"
 
@@ -231,7 +231,7 @@ class EagerAssistant(FakeAssistant):
 
 def _build(catalog):
     assistant = EagerAssistant()
-    built = ArticleBuilder(StationSource(), catalog, FakeRemover(), FakeStore(), assistant).build(FOLDER, CATEGORIES)
+    built = ArticleBuilder(StationSource(), catalog, FakeRemover(), FakeStore(), assistant, FakeCovers()).build(FOLDER, CATEGORIES)
     return built, assistant
 
 

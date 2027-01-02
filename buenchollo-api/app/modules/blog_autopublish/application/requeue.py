@@ -104,7 +104,10 @@ def _write_backup(path: Path, record: dict, post: dict | None) -> None:
 # ── casos de uso ─────────────────────────────────────────────────────────────
 
 
-async def requeue(session: AsyncSession, folder_id: str, backup_dir: Path, *, dry_run: bool = False) -> str | None:
+async def requeue(
+    session: AsyncSession, folder_id: str, backup_dir: Path, *, dry_run: bool = False,
+    allow_retry: Callable[[str], None] | None = None,
+) -> str | None:
     """Devuelve el motivo si no se toca. Repetible: si se corta antes del commit
     no se ha borrado nada y la siguiente ejecución aprovecha la copia."""
     record, post, same_transaction = await _locked(session, folder_id)
@@ -118,6 +121,10 @@ async def requeue(session: AsyncSession, folder_id: str, backup_dir: Path, *, dr
     await session.flush()
     if post is not None:
         await session.delete(post)
+    if allow_retry:
+        # Vuelve a haber intentos de portada, solo si de verdad vuelve a la cola. Si falla, no se confirma nada.
+        await session.flush()
+        allow_retry(folder_id)
     await session.commit()
     return None
 

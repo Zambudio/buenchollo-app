@@ -17,6 +17,16 @@ class DuplicateSlugError(ConflictError):
         super().__init__(f"Ya existe un artículo con el slug '{slug}'")
 
 
+class StaleImagesError(ConflictError):
+    """Quien guarda no vio la portada que hay ahora (p. ej. la cambió `covers`)."""
+
+    def __init__(self):
+        super().__init__(
+            "No se ha guardado: la portada, su texto alternativo o la imagen para compartir han cambiado desde que "
+            "abriste el artículo. Recarga la página para ver las actuales y repite tus cambios."
+        )
+
+
 class InvalidContentError(ValidationError):
     """El documento Tiptap no cumple el esquema permitido (nodo, marca, url, tamaño...)."""
 

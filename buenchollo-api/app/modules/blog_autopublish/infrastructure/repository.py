@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.blog.domain.models import BlogPost
+from app.modules.blog_autopublish.application.covers import RECENT_COVERS, RecentCover, recent_cover
 from app.modules.blog_autopublish.domain.models import ALERT_KEY, BlogDriveImport
 
 
@@ -177,6 +178,16 @@ class DriveImportRepository:
             ).limit(1)
         )
         return result.first() is not None
+
+    async def recent_covers(self) -> list[RecentCover]:
+        """Portadas de los últimos artículos, del más reciente al más antiguo."""
+        rows = await self.session.execute(
+            select(BlogPost.cover_image_url, BlogPost.cover_image_alt)
+            .where(BlogPost.status.in_(("published", "scheduled")))
+            .order_by(func.coalesce(BlogPost.published_at, BlogPost.scheduled_for).desc())
+            .limit(RECENT_COVERS)
+        )
+        return [recent_cover(url, alt) for url, alt in rows]
 
     async def save(self, record: BlogDriveImport) -> BlogDriveImport:
         self.session.add(record)
