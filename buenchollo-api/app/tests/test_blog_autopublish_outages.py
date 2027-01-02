@@ -12,12 +12,11 @@ import pytest
 import requests
 
 from app.modules.blog_autopublish.application import job
-from app.modules.blog_autopublish.application.builder import ArticleBuilder, ArticleBuildError
+from app.modules.blog_autopublish.application.builder import ArticleBuilder
 from app.modules.blog_autopublish.application.service import AutopublishService, ImportResult
 from app.modules.blog_autopublish.domain.ports import (
     CatalogUnavailableError,
     CutoutUnavailableError,
-    GeneratedCover,
     SourceUnavailableError,
     StorageUnavailableError,
 )
@@ -32,12 +31,11 @@ from app.tests.test_blog_autopublish_builder import (
     FOLDER,
     FakeAssistant,
     FakeCatalog,
+    FakeCovers,
     FakeRemover,
     FakeSource,
     FakeStore,
-    _png,
 )
-from app.tests.test_blog_autopublish_covers import FakeCovers, FolderSource
 from scripts import blog_autopublish as cli
 
 
@@ -135,7 +133,7 @@ def test_la_caida_de_amazon_atraviesa_el_montaje(method):
 
     setattr(catalog, method, down)
     with pytest.raises(CatalogUnavailableError):
-        ArticleBuilder(FakeSource(), catalog, FakeRemover(), FakeStore(), FakeAssistant()).build(FOLDER, CATEGORIES)
+        ArticleBuilder(FakeSource(), catalog, FakeRemover(), FakeStore(), FakeAssistant(), FakeCovers()).build(FOLDER, CATEGORIES)
 
 
 def test_una_caida_al_buscar_sustituto_no_quita_el_producto():
@@ -149,7 +147,7 @@ def test_una_caida_al_buscar_sustituto_no_quita_el_producto():
 
     for Falls.down_at in ("destructoras de papel", "destructora minicorte"):
         with pytest.raises(CatalogUnavailableError):
-            ArticleBuilder(FakeSource(), Falls(), FakeRemover(), FakeStore(), FakeAssistant()).build(FOLDER, CATEGORIES)
+            ArticleBuilder(FakeSource(), Falls(), FakeRemover(), FakeStore(), FakeAssistant(), FakeCovers()).build(FOLDER, CATEGORIES)
 
 
 def test_con_amazon_caido_no_se_gasta_ia_ni_se_suben_imagenes():
@@ -157,10 +155,21 @@ def test_con_amazon_caido_no_se_gasta_ia_ni_se_suben_imagenes():
         def check(self):
             raise CatalogUnavailableError("HTTP 403")
 
-    store, covers = FakeStore(), FakeCovers(GeneratedCover(_png(), "alt"))
+    store, covers = FakeStore(), FakeCovers()
     with pytest.raises(CatalogUnavailableError):
-        ArticleBuilder(FolderSource({}), Down(), FakeRemover(), store, FakeAssistant(), covers).build(FOLDER, CATEGORIES)
-    assert store.uploads == [] and covers.calls == []
+        ArticleBuilder(FakeSource(), Down(), FakeRemover(), store, FakeAssistant(), covers).build(FOLDER, CATEGORIES)
+    assert store.uploads == [] and covers.briefs == []
+
+
+def test_si_falla_algo_antes_de_la_portada_no_se_gastan_imagenes():
+    class Down(FakeStore):
+        def upload(self, path, data, content_type):
+            raise StorageUnavailableError("HTTP 503")
+
+    covers = FakeCovers()
+    with pytest.raises(StorageUnavailableError):
+        ArticleBuilder(FakeSource(), FakeCatalog(), FakeRemover(), Down(), FakeAssistant(), covers).build(FOLDER, CATEGORIES)
+    assert covers.briefs == []
 
 
 # ── Drive y Storage ──────────────────────────────────────────────────────────
@@ -217,34 +226,6 @@ def test_un_fallo_al_subir_una_imagen_es_una_caida():
 
     with pytest.raises(StorageUnavailableError, match="ConnectionError"):
         BlogImageStore(client, "https://test.supabase.co").upload("a.webp", b"x", "image/webp")
-
-
-# ── portadas dañadas ─────────────────────────────────────────────────────────
-
-
-def _build(covers, generator=None):
-    source, store = FolderSource(covers), FakeStore()
-
-    class First(FakeAssistant):
-        def choose_cover(self, title, images):
-            assert len(images) == 1
-            return 0
-
-    return ArticleBuilder(source, FakeCatalog(), FakeRemover(), store, First(), generator).build(FOLDER, CATEGORIES)
-
-
-def test_una_portada_danada_se_descarta_si_hay_otra_buena():
-    built = _build({"portada-1.jpg": b"HEIC con otro nombre", "portada-2.png": _png()})
-    assert built.complete, built.missing
-    assert any("portada-1.jpg" in note for note in built.notes)
-    assert any("Portada elegida con IA: portada-2.png" in note for note in built.notes)
-
-
-def test_si_todas_las_portadas_estan_danadas_la_carpeta_no_es_legible():
-    covers = FakeCovers(GeneratedCover(_png(), "alt"))
-    with pytest.raises(ArticleBuildError, match="portada-1.jpg"):
-        _build({"portada-1.jpg": b"no es una foto", "portada-2.png": _png()[:60]}, covers)
-    assert covers.calls == [], "no se genera otra sin avisar"
 
 
 # ── la pasada ────────────────────────────────────────────────────────────────
@@ -319,25 +300,6 @@ def test_un_fallo_inesperado_del_job_tambien_avisa(alerts, monkeypatch):  # noqa
 
 
 # ── importación de una carpeta ───────────────────────────────────────────────
-
-
-def test_una_carpeta_sin_portada_legible_se_aparta_como_error_con_aviso(alerts):  # noqa: F811
-    async def nothing(*args):
-        return None
-
-    async def categories():
-        return CATEGORIES
-
-    service = AutopublishService.__new__(AutopublishService)
-    service._record = False
-    service._builder = ArticleBuilder(
-        FolderSource({"portada-1.jpg": b"no es una foto"}), FakeCatalog(), FakeRemover(), FakeStore(), FakeAssistant()
-    )
-    service._posts_repo = SimpleNamespace(get_by_slug=nothing)
-    service._active_categories = categories
-    result = asyncio.run(service.import_folder(FOLDER, NOW))
-    assert (result.status, result.post_id) == ("error", None)
-    assert len(alerts) == 1 and "portada-1.jpg" in alerts[0] and "borrador" not in alerts[0]
 
 
 def test_una_carpeta_duplicada_avisa(alerts):  # noqa: F811

@@ -91,9 +91,28 @@ class ImageStore(Protocol):
 
 
 @dataclass(frozen=True)
+class CoverBrief:
+    """Lo que hace falta para ilustrar la portada de un artículo."""
+
+    title: str
+    slug: str
+    context: str
+    photos: tuple[bytes, ...] = ()  # fotos de sus productos, para dibujarlos reconocibles
+    recent_alts: tuple[str, ...] = ()  # portadas que salen al lado: para no repetirse
+    recent_kinds: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class GeneratedCover:
+    kind: str  # `cover_style.KINDS`
     image: bytes  # PNG ya recortado a 16:9
     alt: str
+
+
+@dataclass(frozen=True)
+class CoverSet:
+    best: GeneratedCover
+    others: tuple[GeneratedCover, ...]
 
 
 class CoverGenerationError(Exception):
@@ -140,25 +159,17 @@ class AIUnavailableError(ServiceUnavailableError):
 
 
 class CoverGenerator(Protocol):
-    """Portada fotográfica generada con IA cuando la carpeta no trae ninguna foto."""
+    """Portada ilustrada con IA en tres variantes."""
 
-    def generate(self, title: str, context: str) -> GeneratedCover:
-        """Lanza `CoverGenerationError` si no se pudo generar esta portada y
+    def generate(self, brief: CoverBrief) -> CoverSet:
+        """Lanza `CoverGenerationError` si no salió ninguna publicable y
         `AIUnavailableError` si la IA está caída."""
         ...
-
-
-# `choose_cover`: ninguna candidata es una foto realista (son ilustraciones).
-NO_PHOTO = -1
 
 
 class EditorialAssistant(Protocol):
     """Decisiones con IA (modelo barato). `None` = no hay respuesta fiable; si
     la IA está caída, cualquier método lanza `AIUnavailableError`."""
-
-    def choose_cover(self, title: str, images: list[bytes]) -> int | None:
-        """Índice de la mejor foto realista, `NO_PHOTO` si todas son ilustraciones."""
-        ...
 
     def choose_product(self, name: str, context: str, candidates: list[AmazonCandidate]) -> int | None: ...
 

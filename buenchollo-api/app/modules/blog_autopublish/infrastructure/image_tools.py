@@ -12,7 +12,10 @@ PRODUCT_CANVAS = 600
 PRODUCT_PADDING = 24
 COVER_MAX_WIDTH = 1600
 COVER_RATIO = (16, 9)
-PREVIEW_MAX_SIDE = 512
+# Las ilustraciones pesan varias veces más que las fotos y la transferencia de Supabase es
+# limitada (ADR-028): con 70 no se nota la diferencia.
+COVER_QUALITY = 70
+PREVIEW_MAX_SIDE = 1024
 # Un recorte que deja menos de esto de la foto no es un producto.
 MIN_SUBJECT_RATIO = 0.08
 
@@ -42,15 +45,6 @@ def product_canvas(image: Image.Image) -> bytes:
     return out.getvalue()
 
 
-def is_readable(image: bytes) -> bool:
-    """¿Es una foto entera que Pillow sabe abrir?"""
-    try:
-        Image.open(io.BytesIO(image)).load()
-    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
-        return False
-    return True
-
-
 def crop_to_cover(image: bytes) -> bytes:
     """Recorte centrado al formato 16:9 de las portadas del blog (PNG)."""
     picture = Image.open(io.BytesIO(image)).convert("RGB")
@@ -75,13 +69,16 @@ def to_cover_webp(image: bytes) -> bytes:
         ratio = COVER_MAX_WIDTH / picture.width
         picture = picture.resize((COVER_MAX_WIDTH, round(picture.height * ratio)), Image.LANCZOS)
     out = io.BytesIO()
-    picture.save(out, format="WEBP", quality=85, method=6)
+    picture.save(out, format="WEBP", quality=COVER_QUALITY, method=6)
     return out.getvalue()
 
 
 def preview_jpeg(image: bytes) -> bytes:
-    """Miniatura para que la IA compare portadas sin gastar tokens de más."""
-    picture = Image.open(io.BytesIO(image)).convert("RGB")
+    """Versión reducida para que la IA mire una portada o una foto de producto (las nuestras
+    son transparentes: se ponen sobre blanco)."""
+    source = Image.open(io.BytesIO(image)).convert("RGBA")
+    picture = Image.new("RGB", source.size, "white")
+    picture.paste(source, mask=source.getchannel("A"))
     picture.thumbnail((PREVIEW_MAX_SIDE, PREVIEW_MAX_SIDE), Image.LANCZOS)
     out = io.BytesIO()
     picture.save(out, format="JPEG", quality=80)

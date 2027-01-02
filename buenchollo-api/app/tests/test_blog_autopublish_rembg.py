@@ -27,6 +27,7 @@ from app.tests.test_blog_autopublish_builder import (
     FOLDER,
     FakeAssistant,
     FakeCatalog,
+    FakeCovers,
     FakeRemover,
     FakeSource,
     FakeStore,
@@ -137,13 +138,13 @@ def test_solo_falla_el_segundo_modelo():
             return super().mask(image, model)
 
     with pytest.raises(CutoutUnavailableError, match="sin memoria"):
-        ArticleBuilder(FakeSource(), FakeCatalog(), Remover(), FakeStore(), FakeAssistant()).build(FOLDER, CATEGORIES)
+        ArticleBuilder(FakeSource(), FakeCatalog(), Remover(), FakeStore(), FakeAssistant(), FakeCovers()).build(FOLDER, CATEGORIES)
 
 
 def test_sin_numpy_en_la_imagen_se_avisa(monkeypatch):
     monkeypatch.setitem(sys.modules, "app.modules.blog_autopublish.infrastructure.cutout", None)
     with pytest.raises(CutoutUnavailableError, match="reconstruir la imagen"):
-        ArticleBuilder(FakeSource(), FakeCatalog(), FakeRemover(), FakeStore(), None).build(FOLDER, CATEGORIES)
+        ArticleBuilder(FakeSource(), FakeCatalog(), FakeRemover(), FakeStore(), None, FakeCovers()).build(FOLDER, CATEGORIES)
 
 
 def test_la_pasada_se_para_sin_gastar_la_cola_y_con_un_solo_aviso(alerts):  # noqa: F811

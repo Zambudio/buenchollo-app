@@ -6,7 +6,15 @@ from PIL import Image
 
 from app.modules.blog.domain.content import validate_document
 from app.modules.blog_autopublish.application.builder import ArticleBuilder, Category
-from app.modules.blog_autopublish.domain.ports import AmazonCandidate, FileRef, FolderRef, ProductFacts
+from app.modules.blog_autopublish.domain.cover_style import KINDS
+from app.modules.blog_autopublish.domain.ports import (
+    AmazonCandidate,
+    CoverSet,
+    FileRef,
+    FolderRef,
+    GeneratedCover,
+    ProductFacts,
+)
 
 ARTICLE = """* **Título SEO:** Mejores destructoras
 * **Descripción SEO:** Tres destructoras P-4.
@@ -153,6 +161,21 @@ class FakeStore:
         return f"https://cdn.test/{path}"
 
 
+class FakeCovers:
+    """Las tres variantes, con «detalle» como la mejor; `error` en su lugar si se pasa."""
+
+    def __init__(self, error: Exception | None = None):
+        self.error = error
+        self.briefs = []
+
+    def generate(self, brief):
+        self.briefs.append(brief)
+        if self.error:
+            raise self.error
+        context, detail, person = (GeneratedCover(kind, _png(), f"Ilustración de {kind}") for kind in KINDS)
+        return CoverSet(best=detail, others=(context, person))
+
+
 class FakeAssistant:
     def __init__(self, substitute=True, invent=False, checks=True):
         self.substitute = substitute
@@ -160,9 +183,6 @@ class FakeAssistant:
         self.checks = checks
         self.rewrites = []
         self.verified = []
-
-    def choose_cover(self, title, images):
-        return 1
 
     def choose_product(self, name, context, candidates):
         return 0
@@ -220,7 +240,7 @@ CATEGORIES = [Category("cat-1", "Oficina"), Category("cat-2", "Audio")]
 
 def _builder(assistant):
     store = FakeStore()
-    return ArticleBuilder(FakeSource(), FakeCatalog(), FakeRemover(), store, assistant), store
+    return ArticleBuilder(FakeSource(), FakeCatalog(), FakeRemover(), store, assistant, FakeCovers()), store
 
 
 def _texts(doc):
@@ -249,7 +269,7 @@ def test_articulo_completo_con_sustituto():
     assert fields["category_id"] == "cat-1"
     assert fields["is_featured"] is False, "destacar es a mano, diga lo que diga la ficha"
     assert fields["cover_image_url"].endswith(".webp")
-    assert any("Portada elegida con IA: portada-2.png" in n for n in built.notes)
+    assert any("Portada generada con IA" in n for n in built.notes)
     assert [p.asin for p in built.products] == ["B0LX85", "B0X410", "B012MS"]
     assert any("sustituido por «Fellowes Powershred 12Ms»" in n for n in built.notes)
 
@@ -314,7 +334,7 @@ class OnlyFellowes(FakeCatalog):
 
 def test_con_un_solo_valido_no_se_poda_y_se_explica():
     assistant = FakeAssistant(substitute=False)
-    built = ArticleBuilder(FakeSource(), OnlyFellowes(), FakeRemover(), FakeStore(), assistant).build(FOLDER, CATEGORIES)
+    built = ArticleBuilder(FakeSource(), OnlyFellowes(), FakeRemover(), FakeStore(), assistant, FakeCovers()).build(FOLDER, CATEGORIES)
 
     assert not built.complete
     assert [p.asin for p in built.products] == ["B0LX85"]
@@ -383,7 +403,7 @@ class OmenCatalog(FakeCatalog):
 
 def test_el_sustituto_se_nombra_con_el_modelo_de_amazon_en_todo_el_articulo():
     assistant = OmenAssistant()
-    built = ArticleBuilder(FakeSource(), OmenCatalog(), FakeRemover(), FakeStore(), assistant).build(FOLDER, CATEGORIES)
+    built = ArticleBuilder(FakeSource(), OmenCatalog(), FakeRemover(), FakeStore(), assistant, FakeCovers()).build(FOLDER, CATEGORIES)
 
     assert built.complete, built.missing
     texts = _texts(built.fields["content"])
@@ -403,7 +423,7 @@ def test_todas_las_menciones_cortas_llevan_el_modelo_aunque_una_ya_este_completa
     assistant.write_section = lambda *args: {**write(*args), "paragraphs": [paragraph]}
     assistant.rewrite_fragments = lambda fragments, instruction: [
         f.replace("Hama Premium M10", "HP OMEN 27q") for f in fragments]
-    built = ArticleBuilder(FakeSource(), OmenCatalog(), FakeRemover(), FakeStore(), assistant).build(FOLDER, CATEGORIES)
+    built = ArticleBuilder(FakeSource(), OmenCatalog(), FakeRemover(), FakeStore(), assistant, FakeCovers()).build(FOLDER, CATEGORIES)
 
     texts = " ".join(_texts(built.fields["content"]))
     assert "El HP OMEN 27q G3 brilla y el OMEN 27q G3 es nítido." in texts
@@ -422,7 +442,7 @@ def test_el_nombre_largo_del_sustituto_no_pierde_su_modelo():
     write = assistant.write_section
     assistant.write_section = lambda *args: {**write(*args), "name": "Logitech G PRO X SUPERLIGHT 2",
                                              "paragraphs": ["Ratón ligero."], "pros": ["Ligero."]}
-    built = ArticleBuilder(FakeSource(), Catalog(), FakeRemover(), FakeStore(), assistant).build(FOLDER, CATEGORIES)
+    built = ArticleBuilder(FakeSource(), Catalog(), FakeRemover(), FakeStore(), assistant, FakeCovers()).build(FOLDER, CATEGORIES)
 
     assert "Logitech G PRO X SUPERLIGHT 2" in [p.name for p in built.products]
 
@@ -430,7 +450,7 @@ def test_el_nombre_largo_del_sustituto_no_pierde_su_modelo():
 def test_un_sustituto_con_el_codigo_de_otro_modelo_se_descarta():
     assistant = OmenAssistant()
     assistant.code = " G2"
-    built = ArticleBuilder(FakeSource(), OmenCatalog(), FakeRemover(), FakeStore(), assistant).build(FOLDER, CATEGORIES)
+    built = ArticleBuilder(FakeSource(), OmenCatalog(), FakeRemover(), FakeStore(), assistant, FakeCovers()).build(FOLDER, CATEGORIES)
 
     assert [p.asin for p in built.products] == ["B0LX85", "B0X410"]
     assert any("«HP OMEN 27q G2»" in n and "no es el del producto" in n for n in built.notes)
@@ -440,7 +460,7 @@ def test_un_sustituto_sin_nombre_se_descarta():
     assistant = OmenAssistant()
     write = assistant.write_section
     assistant.write_section = lambda *args: {**write(*args), "name": " "}
-    built = ArticleBuilder(FakeSource(), OmenCatalog(), FakeRemover(), FakeStore(), assistant).build(FOLDER, CATEGORIES)
+    built = ArticleBuilder(FakeSource(), OmenCatalog(), FakeRemover(), FakeStore(), assistant, FakeCovers()).build(FOLDER, CATEGORIES)
 
     assert [p.asin for p in built.products] == ["B0LX85", "B0X410"]
 
@@ -450,7 +470,7 @@ def test_el_parentesis_que_opina_no_se_usa_al_buscar():
     source.files["md"] = ARTICLE.replace("### Fellowes LX85: para oficina", "### Fellowes LX85 (la de oficina)").encode()
     search = catalog.search
     catalog.search = lambda keywords: searched.append(keywords) or search(keywords)
-    built = ArticleBuilder(source, catalog, FakeRemover(), FakeStore(), FakeAssistant()).build(FOLDER, CATEGORIES)
+    built = ArticleBuilder(source, catalog, FakeRemover(), FakeStore(), FakeAssistant(), FakeCovers()).build(FOLDER, CATEGORIES)
 
     assert "Fellowes LX85" in searched and not any("(" in k for k in searched)
     assert "Fellowes LX85: la de oficina" in _texts(built.fields["content"])

@@ -29,6 +29,12 @@ Uso (desde buenchollo-api/, con el .env cargado):
     python scripts/blog_autopublish.py recut --dir backups/<nombre> [--skip <ASIN> ...]
     python scripts/blog_autopublish.py recut --dir backups/<nombre> --undo
 
+    # Cambiar las portadas publicadas por ilustradas: generar (deja revision.html en la
+    # carpeta), publicar lo revisado y volver a la portada anterior
+    python scripts/blog_autopublish.py covers --dir backups/<nombre> --dry-run [--limit N] [--slug <slug> ...]
+    python scripts/blog_autopublish.py covers --dir backups/<nombre> [--skip <slug> ...] [--choose <slug>=persona ...]
+    python scripts/blog_autopublish.py covers --dir backups/<nombre> --undo [--slug <slug> ...]
+
     # Estado de las carpetas procesadas
     python scripts/blog_autopublish.py status
 """
@@ -40,6 +46,7 @@ import asyncio
 import getpass
 import http.server
 import json
+import logging
 import secrets
 import sys
 import urllib.parse
@@ -230,6 +237,39 @@ async def _recut(args) -> int:
     return 0
 
 
+async def _covers(args) -> int:
+    from app.modules.blog_autopublish.application import cover_refresh
+    from app.modules.blog_autopublish.domain.ports import AIUnavailableError
+    from app.modules.blog_autopublish.infrastructure.factory import build_cover_generator, build_image_store
+
+    settings, directory = get_settings(), Path(args.dir)
+    async with job_session(settings) as session:
+        if args.dry_run:
+            generator = build_cover_generator(settings)
+            if generator is None:
+                sys.exit("Falta OPENAI_API_KEY en el .env")
+            try:
+                items = await cover_refresh.plan(
+                    session, generator, _download, directory, slugs=args.slug, limit=args.limit
+                )
+            except AIUnavailableError as exc:
+                print(f"La IA no funciona ({exc}). Lo hecho está guardado: repite el comando para seguir.")
+                return 1
+            for item in items:
+                print(f"{item.slug}: {'ERROR, ' + item.error if item.error else item.kind}")
+            print(f"\n{len(items)} artículo(s) en el plan. Revísalos en {directory / 'revision.html'}")
+            return 1 if any(item.error for item in items) else 0
+        if args.undo:
+            report = await cover_refresh.undo(session, directory, slugs=args.slug)
+        else:
+            choose = dict(pair.split("=", 1) for pair in args.choose)
+            report = await cover_refresh.apply(
+                session, build_image_store(settings), directory, skip=args.skip, choose=choose
+            )
+    print("\n".join(report) or "Nada que hacer")
+    return 0
+
+
 def _print_outcomes(outcomes, done: str) -> int:
     """Una línea por elemento; código de salida 1 si alguno falló."""
     for outcome in outcomes:
@@ -328,6 +368,14 @@ def cmd_authorize_drive(args) -> None:
     print(f"GOOGLE_DRIVE_REFRESH_TOKEN={refresh}")
 
 
+def _choice(value: str) -> str:
+    from app.modules.blog_autopublish.domain.cover_style import KINDS
+
+    if value.partition("=")[2] not in KINDS:
+        raise argparse.ArgumentTypeError(f"«{value}» no es <slug>=<{'|'.join(KINDS)}>")
+    return value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -366,6 +414,17 @@ def main() -> None:
     again.add_argument("--include", nargs="+", default=[], help="Con --dry-run: ASIN que se rehacen en todo caso")
     again.add_argument("--skip", nargs="+", default=[], help="Al aplicar: ASIN que se dejan como están")
 
+    covers = sub.add_parser("covers")
+    covers.add_argument("--dir", required=True, help="Carpeta del plan: portadas anteriores, variantes y plan.json")
+    mode = covers.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="Genera las variantes sin escribir en la web")
+    mode.add_argument("--undo", action="store_true", help="Devuelve las portadas anteriores")
+    covers.add_argument("--slug", nargs="+", default=[], help="Con --dry-run o --undo: solo estos artículos")
+    covers.add_argument("--limit", type=int, help="Con --dry-run: cuántos artículos se generan en esta ejecución")
+    covers.add_argument("--skip", nargs="+", default=[], help="Al aplicar: artículos que se dejan como están")
+    covers.add_argument("--choose", nargs="+", default=[], metavar="SLUG=VARIANTE", type=_choice,
+                        help="Al aplicar: publica otra variante (contexto, detalle o persona)")
+
     sub.add_parser("run-job")
     sub.add_parser("status")
 
@@ -384,6 +443,9 @@ def main() -> None:
         sys.exit(asyncio.run(_requeue(args)))
     elif args.command == "recut":
         sys.exit(asyncio.run(_recut(args)))
+    elif args.command == "covers":
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        sys.exit(asyncio.run(_covers(args)))
     elif args.command == "restore":
         sys.exit(asyncio.run(_restore(args)))
     else:

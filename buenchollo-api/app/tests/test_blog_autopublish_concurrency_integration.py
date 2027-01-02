@@ -121,7 +121,7 @@ class _Builder:
     def read_article(self, folder):
         return Article(title=f"Artículo {folder.id}", meta=ArticleMeta(slug=folder.id), blocks=[]), []
 
-    def build(self, folder, categories):
+    def build(self, folder, categories, recent=()):
         self.builds += 1
         if self.fail:
             raise RuntimeError("Amazon no responde")
@@ -214,7 +214,7 @@ async def test_una_importacion_larga_renueva_su_reserva_y_nadie_la_pisa(engine, 
     started, finish = threading.Event(), threading.Event()
 
     class Slow(_Builder):
-        def build(self, folder, categories):
+        def build(self, folder, categories, recent=()):
             started.set()
             finish.wait(20)
             return super().build(folder, categories)
@@ -256,7 +256,7 @@ async def test_un_corte_al_renovar_no_tira_la_importacion(engine, ctx, monkeypat
     monkeypatch.setattr(DriveImportRepository, "renew_claim", broken)
 
     class Slow(_Builder):
-        def build(self, folder, categories):
+        def build(self, folder, categories, recent=()):
             assert tried.wait(20)
             return super().build(folder, categories)
 
@@ -270,7 +270,7 @@ async def test_una_carpeta_mala_no_impide_importar_la_siguiente(engine, ctx, ale
                for day, name in ((1, "mala"), (2, "buena"))]
 
     class Picky(_Builder):
-        def build(self, folder, categories):
+        def build(self, folder, categories, recent=()):
             if folder.name == "mala":
                 raise RuntimeError("algo de esta carpeta")
             return super().build(folder, categories)
@@ -415,7 +415,7 @@ async def alerts(engine, monkeypatch):
 
 
 class _DownBuilder(_Builder):
-    def build(self, folder, categories):
+    def build(self, folder, categories, recent=()):
         raise AIUnavailableError("modelo-x: HTTP 404 model_not_found")
 
 
@@ -719,7 +719,7 @@ async def _import_weather(engine, tag, user_id, available):
     """Una pasada del job con el builder real. Devuelve el servicio de una pasada nueva."""
     source = _WeatherSource(tag)
     builder = ArticleBuilder(source, _WeatherCatalog(available), fakes.FakeRemover(), fakes.FakeStore(),
-                             fakes.FakeAssistant(substitute=False))
+                             fakes.FakeAssistant(substitute=False), fakes.FakeCovers())
     async with AsyncSession(engine, expire_on_commit=False) as session:
         session.add(BlogCategory(name=f"Categoría {tag}", slug=f"it-{tag}-categoria"))
         await session.commit()

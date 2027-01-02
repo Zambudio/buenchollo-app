@@ -1,24 +1,32 @@
-"""Portada generada con la API de imágenes de OpenAI cuando la carpeta no trae
-ninguna foto. Mismo estilo que las portadas del blog: foto de producto realista,
-fondo oscuro y luz azul/cian. Dos portadas publicadas van como referencia de
-estilo (endpoint de edición).
+"""Portada ilustrada con la API de imágenes de OpenAI, con el estilo de la cabecera
+de la web (`domain/cover_style.py`).
 
-Pasos: el modelo de texto barato describe la escena y escribe el alt; el modelo
-de imagen la pinta. Si falla solo esta portada, `CoverGenerationError` con el
-motivo (saneado) y el artículo se queda en borrador con aviso; si la IA está
-caída, `AIUnavailableError` y el publicador para la pasada.
+Pasos: el modelo de texto mira las fotos de los productos y describe tres escenas y sus
+alt; el de imagen las pinta con un recorte de la cabecera como referencia de estilo (sin
+las fotos: con ellas copiaba los logotipos); el de texto las revisa y elige la mejor. Lo que
+OpenAI rechaza o no pasa la revisión se repite una vez. Si aun así no hay ninguna
+publicable, `CoverGenerationError` con el motivo (saneado); si la IA está caída,
+`AIUnavailableError` y el publicador para la pasada.
 """
 
 from __future__ import annotations
 
 import base64
 import logging
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
 
-from app.modules.blog_autopublish.domain.ports import AIUnavailableError, CoverGenerationError, GeneratedCover
-from app.modules.blog_autopublish.infrastructure.image_tools import crop_to_cover
+from app.modules.blog_autopublish.domain.cover_style import KINDS, paint_prompt, review_request, scene_request
+from app.modules.blog_autopublish.domain.ports import (
+    AIUnavailableError,
+    CoverBrief,
+    CoverGenerationError,
+    CoverSet,
+    GeneratedCover,
+)
+from app.modules.blog_autopublish.infrastructure.image_tools import crop_to_cover, preview_jpeg
 from app.modules.blog_autopublish.infrastructure.openai_chat import (
     OpenAIChat,
     describe,
@@ -30,20 +38,18 @@ from app.modules.blog_autopublish.infrastructure.openai_chat import (
 logger = logging.getLogger(__name__)
 
 _EDIT_URL = "https://api.openai.com/v1/images/edits"
-_REFERENCES = sorted((Path(__file__).resolve().parents[3] / "assets" / "images" / "blog_cover_refs").glob("*.jpg"))
-# 3:2 es el formato apaisado de la API; se recorta a 16:9 después.
-IMAGE_SIZE = "1536x1024"
+# Recorte de la cabecera de la web (buenchollo-web/public/images/home-hero-neon.jpg).
+STYLE_REFERENCE = Path(__file__).resolve().parents[3] / "assets" / "images" / "blog_cover_refs" / "cabecera-neon.jpg"
+IMAGE_SIZE = "1536x864"  # 16:9: no hay que recortar nada
 # Rechazos por el contenido de una portada concreta: no son una caída.
 _CONTENT_CODES = {"moderation_blocked", "content_policy_violation"}
+ATTEMPTS = 2
+MAX_PRODUCT_PHOTOS = 4
 
-HOUSE_STYLE = (
-    "Photorealistic product photograph for a tech blog cover, 16:9 landscape composition. "
-    "Same visual style as the reference images: dark moody scene, ambient blue and cyan lighting, "
-    "subtle blue LED glow, soft reflections, shallow depth of field, premium studio look. "
-    "Products placed on a dark desk or in a coherent realistic setting. "
-    "No text, no letters, no numbers, no logos, no real brand names, no watermarks, no recognizable people. "
-    "Use the reference images only for style, lighting and colour, not for their content. Subject: "
-)
+
+def _image_part(jpeg: bytes, detail: str) -> dict:
+    url = f"data:image/jpeg;base64,{base64.b64encode(jpeg).decode()}"
+    return {"type": "image_url", "image_url": {"url": url, "detail": detail}}
 
 
 class OpenAICoverGenerator:
@@ -57,58 +63,95 @@ class OpenAICoverGenerator:
         self._timeout = timeout
         self._chat = OpenAIChat(api_key, timeout)
 
-    def generate(self, title: str, context: str) -> GeneratedCover:
-        try:
-            subject, alt = self._scene(title, context)
-        except AIUnavailableError:
-            raise
-        except Exception as exc:
-            raise self._failure("la IA no describió la escena", title, exc) from None
-        try:
-            image = crop_to_cover(self._paint(subject))
-        except AIUnavailableError:
-            raise
-        except Exception as exc:
-            raise self._failure("la API de imágenes no la generó", title, exc) from None
-        return GeneratedCover(image=image, alt=alt)
+    def generate(self, brief: CoverBrief) -> CoverSet:
+        covers: dict[str, GeneratedCover] = {}
+        reasons: list[str] = []
+        best = None
+        for _attempt in range(ATTEMPTS):
+            if best is None:
+                covers.clear()  # ninguna valía: se repiten todas
+            self._fill(brief, covers, reasons)
+            if covers:
+                best = self._review(brief, list(covers.values()), reasons)
+            if best is not None and len(covers) == len(KINDS):
+                break
+        if best is None:
+            reason = "; ".join(dict.fromkeys(reasons)) or "sin motivo"
+            logger.warning("Portada de «%s» sin generar: %s", brief.title, reason)
+            raise CoverGenerationError(reason)
+        return CoverSet(best=best, others=tuple(cover for cover in covers.values() if cover is not best))
 
-    def _failure(self, step: str, title: str, exc: Exception) -> CoverGenerationError:
+    def _fill(self, brief: CoverBrief, covers: dict[str, GeneratedCover], reasons: list[str]) -> None:
+        """Pinta a la vez las variantes que faltan."""
+        missing = tuple(kind for kind in KINDS if kind not in covers)
+        try:
+            scenes = self._scenes(brief, missing)
+        except AIUnavailableError:
+            raise
+        except Exception as exc:
+            reasons.append(self._reason("la IA no describió la escena", exc))
+            return
+
+        def paint(kind: str) -> GeneratedCover | str:
+            scene, alt = scenes[kind]
+            try:
+                return GeneratedCover(kind, crop_to_cover(self._paint(scene)), alt)
+            except AIUnavailableError:
+                raise
+            except Exception as exc:
+                return self._reason("la API de imágenes no la generó", exc)
+
+        with ThreadPoolExecutor(len(missing)) as pool:
+            for kind, result in zip(missing, pool.map(paint, missing)):
+                if isinstance(result, str):
+                    reasons.append(result)
+                else:
+                    covers[kind] = result
+
+    def _reason(self, step: str, exc: Exception) -> str:
         """Motivo para el aviso y el log: tipo y mensaje recortado, nunca la traza
         ni la petición (lleva la clave en las cabeceras)."""
         reason = f"{step} ({type(exc).__name__}: {str(exc)[:160]})"
-        if self._api_key:
-            reason = reason.replace(self._api_key, "***")
-        logger.warning("Portada de «%s» sin generar: %s", title, reason)
-        return CoverGenerationError(reason)
+        return reason.replace(self._api_key, "***") if self._api_key else reason
 
-    def _scene(self, title: str, context: str) -> tuple[str, str]:
-        answer = self._chat.ask(
-            self._text_model,
-            (
-                f"Artículo de un blog de tecnología: «{title}».\n{context[:1500]}\n\n"
-                "Describe la foto de portada: 2-4 productos genéricos del tipo del artículo (sin "
-                "marcas ni modelos reales) en una escena realista y coherente con su uso, "
-                "normalmente sobre un escritorio oscuro. Sin personas ni texto. Responde solo "
-                "JSON: {\"subject\": \"<la escena en inglés, una o dos frases>\", "
-                "\"alt\": \"<texto alternativo en español que describe solo lo que se ve en "
-                "esa foto, una frase de 80-140 caracteres, sin marcas y sin palabras como "
-                "«genérico»>\"}."
-            ),
-        ) or {}
-        subject, alt = answer.get("subject"), answer.get("alt")
-        if not (isinstance(subject, str) and subject.strip() and isinstance(alt, str) and alt.strip()):
-            raise ValueError("respuesta sin escena o sin alt")
-        return subject.strip(), alt.strip()
+    def _scenes(self, brief: CoverBrief, kinds: tuple[str, ...]) -> dict[str, tuple[str, str]]:
+        request = scene_request(brief.title, brief.slug, brief.context, kinds, brief.recent_alts)
+        photos = [_image_part(preview_jpeg(photo), "low") for photo in brief.photos[:MAX_PRODUCT_PHOTOS]]
+        answer = self._chat.ask(self._text_model, [{"type": "text", "text": request}, *photos]) or {}
+        scenes = {}
+        for kind in kinds:
+            item = answer.get(kind)
+            scene, alt = (item.get("scene"), item.get("alt")) if isinstance(item, dict) else (None, None)
+            if not (isinstance(scene, str) and scene.strip() and isinstance(alt, str) and alt.strip()):
+                raise ValueError(f"respuesta sin escena o sin alt para «{kind}»")
+            scenes[kind] = (scene.strip(), alt.strip())
+        return scenes
 
-    def _paint(self, subject: str) -> bytes:
-        files = [("image[]", (ref.name, ref.read_bytes(), "image/jpeg")) for ref in _REFERENCES]
+    def _review(self, brief: CoverBrief, covers: list[GeneratedCover], reasons: list[str]) -> GeneratedCover | None:
+        """La mejor, o `None` si ninguna se puede publicar."""
+        content: list[dict] = [{
+            "type": "text",
+            "text": review_request(brief.title, tuple(cover.kind for cover in covers), brief.recent_kinds),
+        }]
+        content += [_image_part(preview_jpeg(cover.image), "high") for cover in covers]
+        answer = self._chat.ask(self._text_model, content) or {}
+        best, rejected = answer.get("best"), answer.get("rejected")
+        logger.info("Revisión de portadas de «%s»: %s", brief.title, answer)
+        if isinstance(best, int) and 1 <= best <= len(covers):
+            return covers[best - 1]
+        detail = "; ".join(str(value) for value in rejected.values())[:200] if isinstance(rejected, dict) else ""
+        reasons.append(f"ninguna superó la revisión ({detail or 'respuesta ilegible de la IA'})")
+        return None
+
+    def _paint(self, scene: str) -> bytes:
+        files = [("image[]", (STYLE_REFERENCE.name, STYLE_REFERENCE.read_bytes(), "image/jpeg"))]
         resp = post_openai(
             lambda: requests.post(
                 _EDIT_URL,
                 headers={"Authorization": f"Bearer {self._api_key}"},
                 data={
                     "model": self._image_model,
-                    "prompt": HOUSE_STYLE + subject,
+                    "prompt": paint_prompt(scene),
                     "size": IMAGE_SIZE,
                     "quality": self._quality,
                     "n": "1",
@@ -124,4 +167,6 @@ class OpenAICoverGenerator:
             if error_code(resp) not in _CONTENT_CODES:
                 raise unavailable(self._image_model, describe(resp), self._api_key)
             raise ValueError(describe(resp))
-        return base64.b64decode(resp.json()["data"][0]["b64_json"])
+        payload = resp.json()
+        logger.info("Portada pintada con %s: %s", self._image_model, payload.get("usage"))
+        return base64.b64decode(payload["data"][0]["b64_json"])

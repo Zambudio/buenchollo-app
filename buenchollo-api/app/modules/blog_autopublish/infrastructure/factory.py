@@ -42,6 +42,17 @@ def build_image_store(settings: Settings) -> BlogImageStore:
     )
 
 
+def build_cover_generator(settings: Settings) -> OpenAICoverGenerator | None:
+    if not settings.openai_api_key:
+        return None
+    return OpenAICoverGenerator(
+        settings.openai_api_key,
+        settings.blog_autopublish_cover_model,
+        settings.blog_autopublish_ai_model,
+        settings.blog_autopublish_cover_quality,
+    )
+
+
 def build_builder(settings: Settings, source: ArticleSource, store: ImageStore | None = None) -> ArticleBuilder:
     assistant = (
         OpenAIEditorialAssistant(
@@ -52,21 +63,11 @@ def build_builder(settings: Settings, source: ArticleSource, store: ImageStore |
         if settings.openai_api_key
         else None
     )
-    covers = (
-        OpenAICoverGenerator(
-            settings.openai_api_key,
-            settings.blog_autopublish_cover_model,
-            settings.blog_autopublish_ai_model,
-            settings.blog_autopublish_cover_quality,
-        )
-        if settings.openai_api_key
-        else None
-    )
     return ArticleBuilder(
         source=source,
         catalog=AmazonCatalog(settings),
         remover=RembgClient(settings.rembg_url),
         store=store or build_image_store(settings),
         assistant=assistant,
-        covers=covers,
+        covers=build_cover_generator(settings),
     )

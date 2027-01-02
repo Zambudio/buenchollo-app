@@ -1,7 +1,6 @@
 """Monta un artículo a partir de una carpeta de Drive: lee el Markdown, busca
-cada producto en Amazon, le quita el fondo a su foto, elige la portada (o la
-genera con IA si la carpeta no trae ninguna foto) y
-devuelve los campos del post más la lista de lo que falta.
+cada producto en Amazon, le quita el fondo a su foto, genera la portada
+ilustrada (siempre, aunque la carpeta traiga imágenes) y devuelve los campos del post más la lista de lo que falta.
 
 No escribe en la base de datos: eso lo hace `AutopublishService`.
 """
@@ -12,12 +11,13 @@ import io
 import re
 import logging
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 from PIL import Image
 
 from app.modules.blog.domain.utils import slugify
+from app.modules.blog_autopublish.application.covers import RecentCover, make_brief, upload_cover
 from app.modules.blog_autopublish.domain.article import (
     Article,
     Paragraph,
@@ -59,7 +59,6 @@ from app.modules.blog_autopublish.domain.pruning import (
 )
 from app.modules.blog_autopublish.domain.ports import (
     ArticleSource,
-    NO_PHOTO,
     BackgroundRemover,
     CoverGenerationError,
     CoverGenerator,
@@ -71,13 +70,11 @@ from app.modules.blog_autopublish.domain.ports import (
     ProductCatalog,
     ServiceUnavailableError,
 )
-from app.modules.blog_autopublish.infrastructure.image_tools import is_readable, product_canvas, to_cover_webp
+from app.modules.blog_autopublish.infrastructure.image_tools import product_canvas
 
 logger = logging.getLogger(__name__)
 
 SUBSTITUTE_ATTEMPTS = 2
-# Solo fotos: las SVG son ilustraciones y nunca se usan de portada.
-_COVER_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp")
 # Límites de los campos del post (BlogPostCreate).
 _LIMITS = {"title": 180, "excerpt": 500, "seo_title": 200, "seo_description": 320, "cover_image_alt": 300}
 
@@ -133,13 +130,6 @@ def pick_markdown(files: list[FileRef]) -> FileRef | None:
     return (preferred or markdowns)[0]
 
 
-def cover_files(files: list[FileRef]) -> list[FileRef]:
-    return sorted(
-        (f for f in files if "portada" in f.name.lower() and f.name.lower().endswith(_COVER_EXTENSIONS)),
-        key=lambda f: f.name.lower(),
-    )
-
-
 class ArticleBuilder:
     def __init__(
         self,
@@ -157,6 +147,7 @@ class ArticleBuilder:
         self._assistant = assistant
         self._covers = covers
         self._reasons: list[str] = []
+        self._photos: list[bytes] = []  # de los productos del artículo en curso, para dibujarlos
 
     def read_article(self, folder: FolderRef) -> tuple[Article, list[FileRef]]:
         files = self._source.list_files(folder.id)
@@ -166,19 +157,23 @@ class ArticleBuilder:
         text = self._source.download(markdown.id).decode("utf-8", errors="replace")
         return parse_article(text), files
 
-    def build(self, folder: FolderRef, categories: list[Category]) -> BuiltArticle:
-        article, files = self.read_article(folder)
+    def build(
+        self, folder: FolderRef, categories: list[Category], recent: Sequence[RecentCover] = ()
+    ) -> BuiltArticle:
+        article, _files = self.read_article(folder)
         self._catalog.check()  # como el quitafondos: se sabe antes de gastar nada
         self._check_cutouts()
         self._reasons = [p.reason for p in article.products if p.reason]
+        self._photos = []
         slug = slugify(article.meta.slug or article.title)
         built = BuiltArticle(folder=folder, fields={})
         meta = article.meta
 
         category_id = self._category(article, categories, built)
-        cover_url, generated_alt = self._cover(article, files, slug, built)
         article, assets = self._resolve_products(article, slug, built)
         meta = article.meta
+        # Al final: con los productos definitivos y sus fotos, y sin gastar imágenes si algo de antes falla.
+        cover_url, cover_alt = self._cover(article, slug, built, recent)
         if not article.products:
             built.missing.append("El artículo no tiene productos con «Ventajas»")
 
@@ -188,7 +183,7 @@ class ArticleBuilder:
             "excerpt": (meta.excerpt or "")[: _LIMITS["excerpt"]] or None,
             "content": build_document(article, assets),
             "cover_image_url": cover_url,
-            "cover_image_alt": (generated_alt or meta.cover_alt or "")[: _LIMITS["cover_image_alt"]] or None,
+            "cover_image_alt": (cover_alt or meta.cover_alt or "")[: _LIMITS["cover_image_alt"]] or None,
             "category_id": category_id,
             "tags": meta.tags,
             "seo_title": clean_seo_title(meta.seo_title or "")[: _LIMITS["seo_title"]] or None,
@@ -237,63 +232,28 @@ class ArticleBuilder:
             return None
         return categories[index].id
 
-    def _cover(self, article: Article, files: list[FileRef], slug: str, built: BuiltArticle) -> tuple[str | None, str | None]:
-        """URL de la portada y, si se generó, su alt. Solo fotos: sin ninguna en
-        la carpeta (o si la IA ve que todas son ilustraciones) se genera una;
-        si eso falla, no hay portada y el artículo se queda en borrador."""
-        candidates, images, damaged = [], [], []
-        for candidate in cover_files(files):
-            image = self._source.download(candidate.id)
-            if is_readable(image):
-                candidates.append(candidate)
-                images.append(image)
-            else:
-                damaged.append(candidate.name)
-        if damaged and not images:
-            raise ArticleBuildError(f"No se puede abrir ninguna foto de portada: {', '.join(damaged)}")
-        if damaged:
-            built.notes.append(f"Portadas descartadas porque no se pueden abrir: {', '.join(damaged)}")
-        index = None
-        if images and self._assistant:
-            index = self._assistant.choose_cover(article.title, images)
-        if index == NO_PHOTO:
-            built.notes.append("Las portadas de la carpeta son ilustraciones: se descartan")
-        elif images:
-            if index is None:
-                index = self._fallback_cover(article, candidates)
-                if len(images) > 1:
-                    built.notes.append("Portada elegida sin IA (la del Open Graph o la primera)")
-            else:
-                built.notes.append(f"Portada elegida con IA: {candidates[index].name}")
-            return self._upload_cover(slug, images[index]), None
-
+    def _cover(
+        self, article: Article, slug: str, built: BuiltArticle, recent: Sequence[RecentCover]
+    ) -> tuple[str | None, str | None]:
+        """URL y alt de la portada ilustrada. Las imágenes que traiga la carpeta no se
+        usan. Si la generación falla, no hay portada y el artículo se queda en borrador."""
         if self._covers is None:
-            built.missing.append("La carpeta no trae ninguna foto de portada y no hay generador (falta OPENAI_API_KEY)")
+            built.missing.append("No hay generador de portadas (falta OPENAI_API_KEY)")
             return None, None
+        brief = make_brief(
+            article.title, slug, article.meta.excerpt, [p.name for p in article.products], self._photos, recent
+        )
         try:
-            generated = self._covers.generate(article.title, self._cover_context(article))
+            covers = self._covers.generate(brief)
         except CoverGenerationError as exc:
-            built.missing.append(f"La carpeta no trae ninguna foto de portada y no se pudo generar una: {exc}")
+            built.missing.append(f"No se pudo generar la portada: {exc}")
             return None, None
-        built.notes.append("Portada generada con IA (la carpeta no traía ninguna foto)")
-        return self._upload_cover(slug, generated.image), generated.alt
-
-    def _upload_cover(self, slug: str, image: bytes) -> str:
-        path = f"autopublish/{slug}/portada-{uuid.uuid4().hex[:10]}.webp"
-        return self._store.upload(path, to_cover_webp(image), "image/webp")
-
-    @staticmethod
-    def _cover_context(article: Article) -> str:
-        products = ", ".join(p.name for p in article.products)
-        return f"{article.meta.excerpt or ''}\nProductos que compara: {products}".strip()
-
-    @staticmethod
-    def _fallback_cover(article: Article, candidates: list[FileRef]) -> int:
-        og = normalize_key(article.meta.og_image or "")
-        for index, candidate in enumerate(candidates):
-            if og and normalize_key(candidate.name) == og:
-                return index
-        return 0
+        url = upload_cover(self._store, slug, covers.best)
+        built.notes.append(f"Portada generada con IA (variante «{covers.best.kind}»)")
+        built.notes += [
+            f"Portada alternativa («{cover.kind}»): {upload_cover(self._store, slug, cover)}" for cover in covers.others
+        ]
+        return url, covers.best.alt
 
     def _resolve_products(
         self, article: Article, slug: str, built: BuiltArticle
@@ -556,5 +516,6 @@ class ArticleBuilder:
         except Exception:
             logger.exception("Foto sin fondo fallida para %s", name)
             return None
+        self._photos.append(webp)
         path = f"autopublish/{slug}/{slugify(name)}-{uuid.uuid4().hex[:10]}.webp"
         return self._store.upload(path, webp, "image/webp")

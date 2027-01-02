@@ -4,6 +4,16 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2027-01-02 · Portadas del blog ilustradas (pendiente de revisión y despliegue)
+
+- **Cambio** (decisión del dueño): las portadas pasan de foto oscura con luz azul a ilustración de cómic urbano con neón, como la cabecera de la web.
+- **Artículos nuevos**: el publicador genera siempre tres variantes, aunque la carpeta traiga imágenes, y publica la mejor. Si no sale ninguna, borrador con aviso.
+- **Publicados**: comando `covers` (generar, revisar, aplicar y deshacer), del más reciente al más antiguo, reanudable y sin tocar texto, slug ni fechas.
+  El 2-ene eran 42 publicados y 1 programado: unos 2,2 USD y 30 min.
+- **De paso**: 14 artículos antiguos tenían como imagen para compartir un nombre de archivo, no una dirección; al aplicar usan la portada.
+- **Despliegue**: sin migración, dependencias ni variables nuevas; `docker restart` de la API y el scheduler. Guía:
+  [`BLOG-AUTOPUBLICADOR.md`](docs/guides/BLOG-AUTOPUBLICADOR.md#cambiar-las-portadas-publicadas-covers).
+
 ## 2026-12-31 · Lo que no está en oferta, como catálogo (#263 y #264, desplegadas el 1-ene a las 00:28)
 
 - **Problema**: 823 fichas sin oferta frente a 206 activas, con sellos rojos y solo visibles buscando por texto. Y 485 terminadas por fecha que nunca volvían,
