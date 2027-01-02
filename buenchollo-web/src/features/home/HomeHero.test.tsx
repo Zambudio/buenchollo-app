@@ -21,9 +21,8 @@ describe("HomeHero", () => {
       "href",
       "/explorar",
     );
-    expect(container.querySelector(".home-hero-art")).toHaveAttribute(
-      "src",
-      "/images/home-hero-neon.jpg",
-    );
+    const art = container.querySelector(".home-hero-art");
+    expect(art).toHaveAttribute("src", "/images/home-hero-productos-704.webp");
+    expect(art).toHaveAttribute("alt", "");
   });
 });

@@ -4,6 +4,12 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2027-01-02 · Banner de la portada con el azul de la marca (pendiente de despliegue)
+
+- **Cambio** (decisión del dueño): la ciudad de neón deja paso a un portátil, unos auriculares y un móvil, con la misma estética que las portadas del blog. Textos, botón y enlace, iguales.
+- **Cómo**: el fondo es CSS (`.home-hero`) con los azules de la paleta, igual en claro y oscuro; el dibujo va aparte, a la derecha del texto o, en móvil, encima. Nunca detrás.
+- **Peso**: de 544 KB a 23, 35 o 54 KB según la pantalla (WebP en tres tamaños). `home-hero-neon.jpg`, borrada: nada más la usaba.
+
 ## 2027-01-02 · Portadas del blog con el azul de la marca (pendiente de revisión y despliegue)
 
 - **Por qué**: las ilustradas de la mañana estaban recargadas y cada una iba por su lado. El dueño quiere una estética única, con el azul del canal.
