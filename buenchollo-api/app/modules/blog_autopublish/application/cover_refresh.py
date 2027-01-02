@@ -89,17 +89,19 @@ async def plan(
     *,
     slugs: Collection[str] = (),
     limit: int | None = None,
+    again: bool = False,
 ) -> list[Item]:
     """`slugs`: solo esos, en cualquier estado y aunque ya tengan portada ilustrada.
+    `again`: también los publicados y programados que ya la tienen.
     `limit`: cuántos se generan en esta ejecución."""
     directory.mkdir(parents=True, exist_ok=True)
     with exclusive(directory):
-        return await _plan(session, covers, download, directory, slugs, limit)
+        return await _plan(session, covers, download, directory, slugs, limit, again)
 
 
 async def _plan(
     session: AsyncSession, covers: CoverGenerator, download: Callable[[str], bytes], directory: Path,
-    slugs: Collection[str], limit: int | None,
+    slugs: Collection[str], limit: int | None, again: bool,
 ) -> list[Item]:
     items = read_plan(directory) if (directory / _PLAN).exists() else []
     done = {item.post_id for item in items if not item.error}
@@ -112,7 +114,7 @@ async def _plan(
     rows = (await session.execute(query)).all()
     await session.rollback()  # sin transacción abierta mientras se generan, que es lento
 
-    pending = [row for row in rows if row.id not in done and (slugs or not kind_of(row.cover_image_url))]
+    pending = [row for row in rows if row.id not in done and (slugs or again or not kind_of(row.cover_image_url))]
     order = {row.id: position for position, row in enumerate(rows)}
     for row in pending[:limit]:
         item = Item(row.id, row.slug, row.title, row.cover_image_url, row.cover_image_alt, row.og_image_url)

@@ -1,9 +1,8 @@
-"""Portada ilustrada con la API de imágenes de OpenAI, con el estilo de la cabecera
-de la web (`domain/cover_style.py`).
+"""Portada ilustrada con la API de imágenes de OpenAI, con el estilo de `domain/cover_style.py`.
 
 Pasos: el modelo de texto mira las fotos de los productos y describe tres escenas y sus
-alt; el de imagen las pinta con un recorte de la cabecera como referencia de estilo (sin
-las fotos: con ellas copiaba los logotipos); el de texto las revisa y elige la mejor. Lo que
+alt; el de imagen pinta el producto sin fondo, solo con ese texto (con las fotos copiaba los
+logotipos), y `cover_canvas.py` lo pone sobre el azul de la marca; el de texto las revisa y elige la mejor. Lo que
 OpenAI rechaza o no pasa la revisión se repite una vez. Cada paso queda guardado en el
 `CoverJob`, que también lleva la cuenta de los intentos: otra pasada sigue desde ahí. Si aun así no hay ninguna publicable, `CoverGenerationError` con el motivo (saneado); si la IA está caída,
 `AIUnavailableError` y el publicador para la pasada.
@@ -14,11 +13,11 @@ from __future__ import annotations
 import base64
 import logging
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import requests
 
 from app.modules.blog_autopublish.domain.cover_style import (
+    STYLE_VERSION,
     paint_prompt,
     read_review,
     read_scene,
@@ -32,8 +31,9 @@ from app.modules.blog_autopublish.domain.ports import (
     GeneratedCover,
     ServiceUnavailableError,
 )
-from app.modules.blog_autopublish.infrastructure.cover_job import CoverJob, CoverWorkspaceError
-from app.modules.blog_autopublish.infrastructure.image_tools import crop_to_cover, preview_jpeg, to_cover_webp
+from app.modules.blog_autopublish.infrastructure.cover_canvas import compose_cover
+from app.modules.blog_autopublish.infrastructure.cover_job import CoverJob
+from app.modules.blog_autopublish.infrastructure.image_tools import preview_jpeg, to_cover_webp
 from app.modules.blog_autopublish.infrastructure.openai_chat import (
     OpenAIChat,
     describe,
@@ -44,10 +44,8 @@ from app.modules.blog_autopublish.infrastructure.openai_chat import (
 
 logger = logging.getLogger(__name__)
 
-_EDIT_URL = "https://api.openai.com/v1/images/edits"
-# Recorte de la cabecera de la web (buenchollo-web/public/images/home-hero-neon.jpg).
-STYLE_REFERENCE = Path(__file__).resolve().parents[3] / "assets" / "images" / "blog_cover_refs" / "cabecera-neon.jpg"
-IMAGE_SIZE = "1536x864"  # 16:9: no hay que recortar nada
+_IMAGES_URL = "https://api.openai.com/v1/images/generations"
+IMAGE_SIZE = "1024x1024"  # el producto solo: el lienzo 16:9 lo pone `compose_cover`
 # Rechazos por el contenido de una portada concreta: no son una caída.
 _CONTENT_CODES = {"moderation_blocked", "content_policy_violation"}
 MAX_PRODUCT_PHOTOS = 4
@@ -70,6 +68,7 @@ class OpenAICoverGenerator:
         self._chat = OpenAIChat(api_key, timeout)
 
     def generate(self, brief: CoverBrief, job: CoverJob) -> CoverSet:
+        job.use_style(STYLE_VERSION)
         while (missing := job.missing()) or job.needs_review():
             if missing:
                 before = job.spent()
@@ -88,10 +87,6 @@ class OpenAICoverGenerator:
     def _fill(self, brief: CoverBrief, job: CoverJob, missing: tuple[str, ...]) -> None:
         """Pinta a la vez las variantes que faltan."""
         try:
-            reference = STYLE_REFERENCE.read_bytes()
-        except OSError as exc:  # antes de gastar: sin ella no sale ninguna
-            raise CoverWorkspaceError(f"no se puede leer {STYLE_REFERENCE.name} ({type(exc).__name__})") from exc
-        try:
             self._scenes(brief, job, tuple(kind for kind in missing if kind not in job.scenes))
         except ServiceUnavailableError:
             raise
@@ -104,8 +99,8 @@ class OpenAICoverGenerator:
         def paint(kind: str) -> str | None:
             scene, alt = job.scenes[kind]
             try:
-                image = self._paint(scene, kind, job, reference)
-                job.add(GeneratedCover(kind, to_cover_webp(crop_to_cover(image)), alt))
+                image = self._paint(scene, kind, job)
+                job.add(GeneratedCover(kind, to_cover_webp(compose_cover(image)), alt))
             except ServiceUnavailableError:
                 raise
             except Exception as exc:
@@ -128,7 +123,7 @@ class OpenAICoverGenerator:
     def _scenes(self, brief: CoverBrief, job: CoverJob, kinds: tuple[str, ...]) -> None:
         if not kinds:
             return
-        request = scene_request(brief.title, brief.slug, brief.context, kinds, brief.recent_alts)
+        request = scene_request(brief.title, brief.context, kinds, brief.recent_alts)
         photos = [_image_part(preview_jpeg(photo), "low") for photo in brief.photos[:MAX_PRODUCT_PHOTOS]]
         answer = self._chat.ask(self._text_model, [{"type": "text", "text": request}, *photos]) or {}
         scenes = {kind: read_scene(answer.get(kind)) for kind in kinds}
@@ -157,22 +152,21 @@ class OpenAICoverGenerator:
             job.discard_all()
         job.save()
 
-    def _paint(self, scene: str, kind: str, job: CoverJob, reference: bytes) -> bytes:
-        files = [("image[]", (STYLE_REFERENCE.name, reference, "image/jpeg"))]
-
+    def _paint(self, scene: str, kind: str, job: CoverJob) -> bytes:
         def send() -> requests.Response:
             job.spend(kind)
             return requests.post(
-                _EDIT_URL,
+                _IMAGES_URL,
                 headers={"Authorization": f"Bearer {self._api_key}"},
-                data={
+                json={
                     "model": self._image_model,
                     "prompt": paint_prompt(scene),
                     "size": IMAGE_SIZE,
                     "quality": self._quality,
-                    "n": "1",
+                    "background": "transparent",
+                    "output_format": "png",
+                    "n": 1,
                 },
-                files=files,
                 timeout=self._timeout,
             )
 

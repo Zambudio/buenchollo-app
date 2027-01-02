@@ -4,6 +4,15 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2027-01-02 · Portadas del blog con el azul de la marca (pendiente de revisión y despliegue)
+
+- **Por qué**: las ilustradas de la mañana estaban recargadas y cada una iba por su lado. El dueño quiere una estética única, con el azul del canal.
+- **Ahora**: un solo producto en dibujo de cómic, blanco y grafito con detalles en cian, sobre el mismo azul, con la misma luz, sombra y tamaño. La IA entrega el producto sin fondo y el
+  fondo lo pone `cover_canvas.py`, así que el azul no depende de ella. Sin personas ni ciudad.
+- **Lo guardado con otro estilo no se reutiliza**: `CoverJob` apunta una versión que sale de los textos y de la paleta; los intentos gastados siguen contando.
+- **Peso**: 32 KB de media en 9 muestras, antes 216 (TD-74).
+- **`covers --again`**: también rehace las que ya tienen portada ilustrada. Pasos en [`BLOG-AUTOPUBLICADOR.md`](docs/guides/BLOG-AUTOPUBLICADOR.md#rehacerlas-todas-con-el-estilo-azul-pendiente).
+
 ## 2027-01-02 · Portadas del blog ilustradas (#268, desplegada a las 12:54)
 
 - **Cambio** (decisión del dueño): las portadas pasan de foto oscura con luz azul a ilustración de cómic urbano con neón, como la cabecera de la web.

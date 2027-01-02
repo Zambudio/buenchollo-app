@@ -1,5 +1,4 @@
-"""Tratamiento de imágenes con Pillow: foto de producto sin fondo en un lienzo fijo, recorte de la
-portada generada a 16:9 y portada a WebP."""
+"""Tratamiento de imágenes con Pillow: foto de producto sin fondo en un lienzo fijo y portada a WebP."""
 
 from __future__ import annotations
 
@@ -11,7 +10,6 @@ from PIL import Image
 PRODUCT_CANVAS = 600
 PRODUCT_PADDING = 24
 COVER_MAX_WIDTH = 1600
-COVER_RATIO = (16, 9)
 # Las ilustraciones pesan varias veces más que las fotos y la transferencia de Supabase es
 # limitada (ADR-028): con 70 no se nota la diferencia.
 COVER_QUALITY = 70
@@ -42,23 +40,6 @@ def product_canvas(image: Image.Image) -> bytes:
     canvas.paste(subject, ((PRODUCT_CANVAS - subject.width) // 2, (PRODUCT_CANVAS - subject.height) // 2), subject)
     out = io.BytesIO()
     canvas.save(out, format="WEBP", quality=85, method=6)
-    return out.getvalue()
-
-
-def crop_to_cover(image: bytes) -> bytes:
-    """Recorte centrado al formato 16:9 de las portadas del blog (PNG)."""
-    picture = Image.open(io.BytesIO(image)).convert("RGB")
-    width, height = picture.width, picture.height
-    if width * COVER_RATIO[1] > height * COVER_RATIO[0]:
-        new_width = round(height * COVER_RATIO[0] / COVER_RATIO[1])
-        left = (width - new_width) // 2
-        picture = picture.crop((left, 0, left + new_width, height))
-    else:
-        new_height = round(width * COVER_RATIO[1] / COVER_RATIO[0])
-        top = (height - new_height) // 2
-        picture = picture.crop((0, top, width, top + new_height))
-    out = io.BytesIO()
-    picture.save(out, format="PNG")
     return out.getvalue()
 
 

@@ -275,9 +275,9 @@ def test_mascara_de_otro_tamano_es_un_error():
 
 def test_componentes_conexas():
     mask = np.array([[1, 1, 0, 1], [0, 1, 0, 1], [1, 0, 0, 1], [1, 1, 1, 1], [0, 0, 0, 0], [1, 0, 1, 0]], dtype=bool)
-    labels, count = cutout._label(mask)
+    labels, count = cutout.label(mask)
     assert count == 4
     assert labels[0, 0] == labels[1, 1] and labels[0, 3] == labels[2, 0] == labels[3, 2]
     assert len({labels[0, 0], labels[0, 3], labels[5, 0], labels[5, 2]}) == 4
     assert ((labels > 0) == mask).all()
-    assert cutout._label(np.zeros((3, 3), dtype=bool))[1] == 0
+    assert cutout.label(np.zeros((3, 3), dtype=bool))[1] == 0

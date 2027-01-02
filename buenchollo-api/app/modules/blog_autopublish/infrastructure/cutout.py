@@ -239,8 +239,8 @@ class _Scene:
         residue = (thin(_PALE, 12, near=24) & ~voted) | thin(_FAINT, 2, near=3)
         residue = product & _connected_to_border(~product | residue)
         outer = _dilate(~product, 2 * self.scale) & self._inside
-        objects, _ = _label(product)
-        strips, count = _label(residue)
+        objects, _ = label(product)
+        strips, count = label(residue)
         for index in range(1, count + 1):
             strip = strips == index
             whole = objects == objects[strip][0]
@@ -275,7 +275,7 @@ class _Scene:
         # Fondo encerrado que ningún modelo da por producto. El contorno tiene que
         # contrastar: el blanco quemado de una caja también es liso, pero sin borde.
         flat = _open(self._inside & (self._distance <= _FLAT), self.scale)
-        labels, count = _label(self._sizeable(flat & ~voted))
+        labels, count = label(self._sizeable(flat & ~voted))
         for index in range(1, count + 1):
             hole = labels == index
             around = _dilate(hole, 3 * self.scale) & ~hole
@@ -283,14 +283,14 @@ class _Scene:
                 yield hole
 
     def _sizeable(self, mask: np.ndarray) -> np.ndarray:
-        labels, count = _label(mask)
+        labels, count = label(mask)
         big = np.bincount(labels.ravel(), minlength=count + 1) >= _MIN_PIECE * self._area
         big[0] = False
         return big[labels]
 
     def _pieces(self, product: np.ndarray, thickness: int = 2) -> list[_Piece]:
         rest = _open(self._inside & ~product, thickness * self.scale)
-        labels, count = _label(self._sizeable(rest))
+        labels, count = label(self._sizeable(rest))
         return [self._classify(labels == index, product) for index in range(1, count + 1)]
 
     def _classify(self, piece: np.ndarray, product: np.ndarray) -> _Piece:
@@ -405,7 +405,7 @@ def _apart(mask: np.ndarray, other: np.ndarray) -> np.ndarray:
     """Los trozos de `mask` que no tocan `other`."""
     if not other.any():
         return mask
-    labels, count = _label(mask)
+    labels, count = label(mask)
     keep = np.ones(count + 1, dtype=bool)
     keep[labels[other]] = False
     keep[0] = False
@@ -413,7 +413,7 @@ def _apart(mask: np.ndarray, other: np.ndarray) -> np.ndarray:
 
 
 def _connected_to_border(mask: np.ndarray) -> np.ndarray:
-    labels, count = _label(mask)
+    labels, count = label(mask)
     touching = np.zeros(count + 1, dtype=bool)
     for edge in (labels[0], labels[-1], labels[:, 0], labels[:, -1]):
         touching[edge] = True
@@ -421,7 +421,7 @@ def _connected_to_border(mask: np.ndarray) -> np.ndarray:
     return touching[labels]
 
 
-def _label(mask: np.ndarray) -> tuple[np.ndarray, int]:
+def label(mask: np.ndarray) -> tuple[np.ndarray, int]:
     """Componentes conexas (4 vecinos) uniendo los tramos de cada fila."""
     height, width = mask.shape
     padded = np.zeros((height, width + 2), dtype=np.int8)

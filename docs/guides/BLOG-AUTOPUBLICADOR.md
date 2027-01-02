@@ -91,22 +91,28 @@ otra a tiempo para ese día.
   (p. ej. «4 × 12 mm» si la ficha dice 4 × 40, «35 horas de batería», «USB-C 3.2») y toda frase que hable de
   «la ficha» o de lo que «no se especifica». Lo mismo vale para las menciones reescritas en el resto del
   artículo. Si la sección se queda sin análisis o sin ventajas, el sustituto se descarta.
-- **Portada** (decisión del dueño, 2027-01-02; anula las fotos realistas del 2026-12-07): **siempre se genera**, con el estilo de la
-  cabecera de la web (ilustración de cómic urbano, tinta marcada, ciudad de neón). Las imágenes `*portada*` de la carpeta no se usan ni se
-  descargan. Estilo y textos: `domain/cover_style.py`; llamadas: `infrastructure/openai_cover_generator.py`.
-  - **Tres variantes** por artículo: `contexto` (los productos donde se usan), `detalle` (primer plano) y `persona` (alguien usándolo). La IA
-    de texto mira las fotos de los productos y escribe las tres escenas con su alt; la de imagen las pinta a 1536 × 864 (16:9) con un recorte de la cabecera
-    como referencia (`app/assets/images/blog_cover_refs/cabecera-neon.jpg`). A la que pinta no se le dan las fotos: copiaba los logotipos.
-  - **Cuál se publica**: la IA las revisa (estilo, textos o logotipos, producto reconocible y entero, manos) y elige la mejor, de tipo distinto
-    al de las dos últimas portadas. Las otras se suben también y su dirección queda en `notes` de `blog_drive_imports`, con el motivo si las rechazó.
+- **Portada** (decisión del dueño, 2027-01-02; anula las fotos realistas del 2026-12-07): **siempre se genera**, y todas son de la misma colección:
+  **un solo producto en dibujo de cómic sobre el azul de la marca**. Las imágenes `*portada*` de la carpeta no se usan ni se descargan.
+  Estilo y textos: `domain/cover_style.py`; llamadas: `infrastructure/openai_cover_generator.py`; fondo: `infrastructure/cover_canvas.py`.
+  - **Paleta**: fondo `#1E66DC` donde da la luz y `#0E3F98` en los bordes (el azul de las letras del logo), sombra `#0A2C70`. El producto, en blanco y
+    grafito con detalles en cian y uno pequeño en ámbar, aunque el real sea de otro color: así combinan todas y ninguno se pierde en el azul.
+  - **El fondo no lo pinta la IA**: entrega el producto en PNG sin fondo y `cover_canvas.py` lo limpia (quita velos y resplandores), lo escala por superficie, lo centra y le pone el
+    azul, la luz y la sombra, iguales en todas. Si la imagen no viene recortada o trae el producto cortado
+    por el borde, cuenta como fallida y se repite; si lo mete en un recuadro, la rechaza la revisión.
+  - **Tres variantes** por artículo: `frontal`, `angulo` (de tres cuartos) y `uso` (con la pieza suya que mejor explica para qué sirve). La IA
+    de texto mira las fotos de los productos y escribe las tres escenas con su alt; la de imagen las pinta solo con ese texto: con las fotos copiaba los logotipos.
+    Nunca llevan personas. Las publicadas con estilos anteriores son `contexto`, `detalle` y `persona`, y se siguen reconociendo.
+  - **Cuál se publica**: la IA las revisa (estilo, textos o logotipos, producto reconocible y entero, manos), rechaza las que llevan algo más que el producto, otros colores
+    o un contorno sucio, y elige la que mejor explica el artículo; a igualdad, de tipo distinto al de las dos últimas portadas. Las otras se suben también y su dirección queda en `notes` de `blog_drive_imports`, con el motivo si las rechazó.
     Puede haber menos de tres si OpenAI se niega a pintar alguna. Una respuesta que no es la pedida o se contradice (elige una que ella misma
     rechaza) no vale: se le pregunta otra vez, sin repintar.
-  - **Variedad**: lugar, luz, encuadre y personaje se reparten según el slug, y a la IA se le dicen las últimas portadas para que no las repita.
   - **Reintento**: lo que OpenAI rechaza se repite una vez, solo esa variante; si ninguna pasa la revisión, se repiten las tres.
   - **Lo pagado no se paga dos veces**: escenas, imágenes y revisión se guardan al momento en `backups/portadas-publicador/<carpeta>/<slug>/`. Si
     después falla Storage, la revisión o la base de datos, la siguiente pasada sigue desde ahí. El tope es de **dos imágenes por variante (seis por
     artículo) entre todas las pasadas**; al agotarse, borrador con aviso. Una petición sin respuesta clara (plazo agotado, corte, error 5xx) no se reenvía y
     cuenta; un rechazo que no se cobra (sin saldo, demasiadas peticiones, modelo retirado) no cuenta. Con OpenAI dando errores 5xx, a la tercera pasada el artículo queda en borrador. `requeue` devuelve los intentos y aprovecha lo pagado.
+    Si entre medias cambian los textos o la paleta de `cover_style.py`, lo guardado con los anteriores se aparta y se pide otra vez con los intentos que queden (seis por artículo en total, también si las variantes cambian de nombre); sin
+    ellos, borrador con aviso. Aplicar un plan de `covers` ya revisado sí lo publica, aunque sea de otro estilo.
     Las carpetas de artículos ya publicados se pueden borrar.
   - **Programados antes de este cambio**: uno del publicador que aún lleve la portada antigua **no sale** a su hora. Se retiene, llega un aviso a
     Admin (y un recordatorio al día) y los demás salen igual. Al cambiarle la portada con `covers`, sale en los 5 minutos siguientes. Deshacer la portada de uno programado también lo retiene.
@@ -116,7 +122,7 @@ otra a tiempo para ese día.
     devuélvelo a la cola con `requeue`.
   - **Coste**: unos 0,016 USD por imagen en `medium`, 0,05 por artículo con sus tres variantes y la revisión. Se genera al final del montaje, así
     que si antes falla Amazon, el quitafondos o Storage no se gasta. Probado en `high` (0,04 por imagen): no se ve mejor.
-  - Se sube en WebP (calidad 70, unos 250 KB) a `blog-images/autopublish/<slug>/portada-<variante>-<id>.webp`. La imagen para compartir es la portada.
+  - Se sube en WebP (calidad 70, unos 30 KB) a `blog-images/autopublish/<slug>/portada-<variante>-<id>.webp`. La imagen para compartir es la portada.
   - **Artículos creados en el panel** (excepción aceptada): la portada es la que sube la persona, y salen con ella a su hora, sea o no ilustrada. Tampoco se
     retiene uno del publicador si alguien le puso otra portada a mano. Para ponerles una ilustrada, `covers --slug <slug>`.
 - **Categoría**: la del Markdown si existe; si no, la IA elige la más parecida (y lo anota).
@@ -299,15 +305,15 @@ que tenían manchas).
 
 ### Cambiar las portadas publicadas (`covers`)
 
-Del más reciente al más antiguo, los artículos publicados y programados que aún no tienen portada ilustrada. Con `--slug`, solo esos, en cualquier
+Del más reciente al más antiguo, los artículos publicados y programados que aún no tienen portada ilustrada. Con `--again`, también los que ya la tienen; con `--slug`, solo esos, en cualquier
 estado. No cambia el texto, el slug ni las fechas (tampoco la de actualización). Se ejecuta en `buenchollo-scheduler`; no usa el quitafondos ni Drive.
 
-1. `covers --dir backups/portadas-<fecha> --dry-run [--limit N] [--slug <slug> …]`: guarda la portada actual (`anterior.webp`), genera las tres
+1. `covers --dir backups/portadas-<fecha> --dry-run [--limit N] [--again | --slug <slug> …]`: guarda la portada actual (`anterior.webp`), genera las tres
    variantes y elige una. No escribe en la web. Deja `plan.json` y **`revision.html`**, que se abre en el navegador con la anterior y las tres nuevas.
    Tarda 35-40 s por artículo. Se guarda imagen a imagen: si se corta o lo paras, repite el mismo comando y sigue por donde iba, sin pagar
    otra vez lo hecho. Los que dieron error se reintentan hasta el tope de dos imágenes por variante; para pasar de ahí, otra carpeta.
 2. **Mira `revision.html`.** Enseña también las que la IA rechazó y por qué. Puede haber artículos con menos de tres variantes.
-3. `covers --dir backups/portadas-<fecha> [--skip <slug> …] [--choose <slug>=persona …]`: sube las tres variantes y publica la elegida, un
+3. `covers --dir backups/portadas-<fecha> [--skip <slug> …] [--choose <slug>=uso …]`: sube las tres variantes y publica la elegida, un
    artículo por transacción. `--choose` cambia la elegida, también después de publicar. Se puede repetir.
 4. `covers --dir backups/portadas-<fecha> --undo [--slug <slug> …]`: vuelve a la portada, el alt y la imagen para compartir anteriores.
 
@@ -324,7 +330,7 @@ ROLLBACK;
 ```
 
 **Primera vez, con uno solo.** Tras aplicarlo, mira su tarjeta en el blog, el artículo, el carrusel si está en él (recorta la imagen a otra proporción en móvil)
-y la imagen para compartir. Elige uno cuya variante `contexto` lleve varios productos: es la que más pierde al recortar.
+y la imagen para compartir.
 
 - **Ninguna de las tres vale**: al aplicar, `--skip <slug>`; luego repite con `--slug <slug>` en otra carpeta.
 - **Portada cambiada a mano** después de generar: no se toca, ni al aplicar ni al deshacer.
@@ -361,6 +367,17 @@ done
 ```
 
 Antes de que salga el artículo del piloto (2-ene a las 21:00), deshacer el suyo lo retiene.
+
+#### Rehacerlas todas con el estilo azul (pendiente)
+
+Con el código nuevo desplegado en `buenchollo-scheduler` (antes no: saldrían con el estilo anterior):
+
+1. `covers --dir backups/portadas-<fecha>-azul --dry-run --again`: todos los publicados y programados, unos 30 min y 2 USD. Si se corta, el mismo comando
+   **con `--again`** sigue por donde iba.
+2. Mira `revision.html`, y después aplica con `--skip` y `--choose`. Las que fallen, otra vez con `--slug` en otra carpeta.
+
+Para deshacer, **al revés de como se aplicaron**: primero estas carpetas (vuelve a las recargadas) y luego, si se quieren las fotos, las del 2027-01-02. En otro orden,
+los artículos que están en las dos no se tocan y sale `INCOMPLETO`, pero los que solo están en la antigua sí vuelven a su foto.
 
 ## Problemas conocidos
 
