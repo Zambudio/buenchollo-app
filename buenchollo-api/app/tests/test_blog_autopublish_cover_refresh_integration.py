@@ -179,6 +179,8 @@ async def test_sin_slug_solo_entran_los_que_no_tienen_portada_ilustrada(session,
     await _edit(session, posts[1], status="draft")
     items = await cover_refresh.plan(session, FakeCovers(), _download, tmp_path, limit=1)
     assert [item.slug for item in items] == [posts[2].slug]
+    items = await cover_refresh.plan(session, FakeCovers(), _download, tmp_path, again=True)
+    assert [item.slug for item in items] == [posts[0].slug, posts[2].slug], "con `again`, también el que ya la tiene"
 
 
 async def test_el_publicador_sabe_que_portadas_hay_al_lado(session, posts):

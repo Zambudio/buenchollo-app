@@ -134,7 +134,7 @@ def _image_api(answer):
     api, sent = OpenAI(), []
 
     def post(url, **kwargs):
-        if not url.endswith("/images/edits"):
+        if not url.endswith("/images/generations"):
             return api(url, **kwargs)
         sent.append(url)
         if isinstance(answer, Exception):
@@ -219,14 +219,6 @@ def test_tras_un_corte_no_se_recupera_una_imagen_ilegible_ni_la_de_otro_intento(
     (tmp_path / "persona.webp").write_bytes(_webp())  # de un intento anterior
     _cut_before_state(monkeypatch, tmp_path, left)
     assert set(CoverJob(tmp_path).covers) == {"contexto", "detalle"}
-
-
-def test_sin_la_imagen_de_referencia_se_para_sin_gastar(monkeypatch, tmp_path):
-    api = OpenAI()
-    monkeypatch.setattr(openai_cover_generator, "STYLE_REFERENCE", tmp_path / "no-esta.jpg")
-    with pytest.raises(CoverWorkspaceError, match="no-esta.jpg"):
-        _generate(monkeypatch, api, job=CoverJob(tmp_path))
-    assert api.scene_calls == api.painted == []
 
 
 def test_una_vuelta_que_no_avanza_termina(monkeypatch):
@@ -419,6 +411,7 @@ def test_un_slug_raro_no_sale_de_la_carpeta_ni_mete_html(tmp_path):
 @pytest.mark.parametrize("extra", [
     ["--slug", "a"], ["--limit", "1"], ["--dry-run", "--skip", "a"], ["--dry-run", "--choose", "a=persona"],
     ["--dry-run", "--limit", "0"], ["--undo", "--limit", "1"], ["--undo", "--skip", "a"],
+    ["--again"], ["--undo", "--again"], ["--dry-run", "--again", "--slug", "a"],
 ])
 def test_covers_rechaza_los_argumentos_sin_efecto_antes_de_empezar(monkeypatch, capsys, extra):
     monkeypatch.setattr(cli, "_covers", lambda args: pytest.fail("no debía empezar"))

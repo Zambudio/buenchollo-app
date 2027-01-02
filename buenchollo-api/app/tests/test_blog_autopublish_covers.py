@@ -6,6 +6,7 @@ import base64
 import io
 import json
 import logging
+import re
 from datetime import datetime, timezone
 
 import pytest
@@ -13,7 +14,7 @@ from PIL import Image
 
 from app.modules.blog_autopublish.application.builder import ArticleBuilder
 from app.modules.blog_autopublish.application.covers import RecentCover, make_brief
-from app.modules.blog_autopublish.domain.cover_style import KINDS, kind_of, paint_prompt, scene_request
+from app.modules.blog_autopublish.domain.cover_style import KINDS, kind_of, paint_prompt, review_request, scene_request
 from app.modules.blog_autopublish.domain.ports import AIUnavailableError, CoverBrief, CoverGenerationError
 from app.modules.blog_autopublish.infrastructure import openai_cover_generator
 from app.modules.blog_autopublish.infrastructure.cover_job import CoverJob
@@ -100,10 +101,39 @@ def test_la_peticion_de_escenas_varia_con_el_articulo_y_es_estable():
     assert "- persona:" in partial and "- detalle:" not in partial and "Ilustración de un tren" in partial
 
 
-def test_el_estilo_pide_ilustracion_sin_texto_ni_marcas():
+def test_el_estilo_pide_comic_minimalista_sin_texto_ni_ciudad():
     prompt = paint_prompt("a robot")
-    assert "comic book" in prompt and "NOT a photograph" in prompt and "No text" in prompt
+    for rule in ("comic book", "minimalist", "NOT a 3D render", "no text", "single focal point", "no scenery"):
+        assert rule in prompt
+    assert "city" not in prompt and "skyline" not in prompt, "nombrarla hace que la pinte"
     assert prompt.endswith("Scene: a robot")
+
+
+@pytest.mark.parametrize(
+    ("scene", "someone"),
+    [("A woman around 30 holds a camera", True), ("Two hands on a keyboard", True),
+     ("A black handheld camera on a table", False), ("A manual shredder", False)],
+)
+def test_solo_se_habla_de_personas_y_manos_si_la_escena_las_lleva(scene, someone):
+    prompt = paint_prompt(scene)
+    assert ("five fingers" in prompt) is someone
+    assert ("nobody in the picture" in prompt) is not someone
+
+
+def _colours(request):
+    return re.findall(r"Color: «fondo ([^»]+)»", request)
+
+
+def test_cada_variante_lleva_un_color_y_no_el_de_las_portadas_de_al_lado():
+    first = _colours(scene_request("T", "a", "", KINDS, ()))
+    assert len(set(first)) == 3
+    recent = tuple(f"Ilustración de una cámara sobre fondo {colour}." for colour in first)
+    assert not set(first) & set(_colours(scene_request("T", "a", "", KINDS, recent)))
+
+
+def test_la_revision_rechaza_las_recargadas_y_las_que_llevan_ciudad():
+    request = review_request("T", KINDS, ())
+    assert "está recargada" in request and "ve una ciudad" in request
 
 
 @pytest.mark.parametrize("size", [(1536, 1024), (1024, 1536), (1536, 864)])
@@ -143,8 +173,8 @@ class OpenAI:
         self.scene_calls, self.painted, self.review_calls = [], [], []
 
     def __call__(self, url, **kwargs):
-        if url.endswith("/images/edits"):
-            prompt = kwargs["data"]["prompt"]
+        if url.endswith("/images/generations"):
+            prompt = kwargs["json"]["prompt"]
             self.painted.append(kwargs)
             for scene in self.blocked:
                 if prompt.endswith(scene):
@@ -171,7 +201,7 @@ def _generate(monkeypatch, api, brief=BRIEF, job=None):
     return OpenAICoverGenerator("sk-test", "gpt-image-2.5-flare", "gpt-6-luna").generate(brief, job or CoverJob())
 
 
-def test_genera_tres_variantes_con_la_cabecera_de_referencia_y_elige_una(monkeypatch):
+def test_genera_tres_variantes_solo_con_texto_y_elige_una(monkeypatch):
     api = OpenAI(reviews=[{"best": 3, "rejected": {"1": "logo"}}])
     photo = io.BytesIO()
     Image.new("RGB", (20, 20)).save(photo, "PNG")
@@ -181,12 +211,12 @@ def test_genera_tres_variantes_con_la_cabecera_de_referencia_y_elige_una(monkeyp
     assert [cover.kind for cover in result.others] == ["contexto", "detalle"]
     assert len(api.painted) == 3
     for call in api.painted:
-        assert call["data"]["size"] == "1536x864"
-        # Solo el estilo: con las fotos de producto copiaba los logotipos.
-        assert [name for _, (name, *_rest) in call["files"]] == ["cabecera-neon.jpg"]
+        assert call["json"]["size"] == "1536x864"
+        # Sin imágenes: con las fotos copiaba los logotipos y con la cabecera, la ciudad.
+        assert "files" not in call
     assert len(api.scene_calls[0]) == 2, "la foto del producto la ve quien describe la escena"
     assert len(api.review_calls[0]) == 4
-    assert "«detalle»: elige otro tipo" in api.review_calls[0][0]["text"]
+    assert "«detalle»: a igualdad, elige otro tipo" in api.review_calls[0][0]["text"]
 
 
 def test_la_variante_rechazada_por_openai_se_repite_sola(monkeypatch):
@@ -225,7 +255,7 @@ def test_lanza_el_motivo_si_no_sale_ninguna(monkeypatch, api, step):
 
 def test_si_la_ia_se_cae_no_se_da_por_rechazada(monkeypatch):
     def down(url, **kwargs):
-        if url.endswith("/images/edits"):
+        if url.endswith("/images/generations"):
             return FakeResponse({"error": {"code": "model_not_found"}}, 404)
         return OpenAI()(url, **kwargs)
 

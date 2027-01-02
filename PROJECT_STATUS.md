@@ -4,6 +4,14 @@
 
 > Bitácora cronológica inversa. Estado operativo vigente: [`docs/project/11-current-state.md`](docs/project/11-current-state.md); pendientes abiertos: [`docs/project/10-technical-debt.md`](docs/project/10-technical-debt.md).
 
+## 2027-01-02 · Portadas del blog minimalistas (pendiente de revisión y despliegue)
+
+- **Por qué**: las ilustradas de la mañana estaban recargadas y todas llevaban una ciudad de fondo. La traían la imagen de referencia (la cabecera de la web) y los propios textos.
+- **Ahora**: mismo cómic de tinta y color plano, con un solo foco (el producto), fondo liso y un color distinto al de las portadas de al lado. Sin imagen de referencia. La
+  revisión rechaza las recargadas y las que llevan ciudad.
+- **Peso**: 30 KB de media en 9 muestras, antes 216 (TD-74).
+- **`covers --again`**: también rehace las que ya tienen portada ilustrada. Pasos en [`BLOG-AUTOPUBLICADOR.md`](docs/guides/BLOG-AUTOPUBLICADOR.md#rehacerlas-todas-con-el-estilo-minimalista-pendiente).
+
 ## 2027-01-02 · Portadas del blog ilustradas (#268, desplegada a las 12:54)
 
 - **Cambio** (decisión del dueño): las portadas pasan de foto oscura con luz azul a ilustración de cómic urbano con neón, como la cabecera de la web.

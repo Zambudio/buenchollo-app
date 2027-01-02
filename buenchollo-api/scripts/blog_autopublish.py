@@ -31,7 +31,7 @@ Uso (desde buenchollo-api/, con el .env cargado):
 
     # Cambiar las portadas publicadas por ilustradas: generar (deja revision.html en la
     # carpeta), publicar lo revisado y volver a la portada anterior
-    python scripts/blog_autopublish.py covers --dir backups/<nombre> --dry-run [--limit N] [--slug <slug> ...]
+    python scripts/blog_autopublish.py covers --dir backups/<nombre> --dry-run [--limit N] [--again | --slug <slug> ...]
     python scripts/blog_autopublish.py covers --dir backups/<nombre> [--skip <slug> ...] [--choose <slug>=persona ...]
     python scripts/blog_autopublish.py covers --dir backups/<nombre> --undo [--slug <slug> ...]
 
@@ -263,7 +263,8 @@ async def _run_covers(args, cover_refresh) -> int:
             if generator is None:
                 sys.exit("Falta OPENAI_API_KEY en el .env")
             items = await cover_refresh.plan(
-                session, generator, build_image_downloader(settings), directory, slugs=args.slug, limit=args.limit
+                session, generator, build_image_downloader(settings), directory,
+                slugs=args.slug, limit=args.limit, again=args.again,
             )
             for item in items:
                 print(f"{item.slug}: {'ERROR, ' + item.error if item.error else item.kind}")
@@ -284,15 +285,18 @@ async def _run_covers(args, cover_refresh) -> int:
 
 
 # Los argumentos que no harían nada en cada modo.
-_COVERS_UNUSED = {"dry_run": ("skip", "choose"), "undo": ("limit", "skip", "choose"), "apply": ("slug", "limit")}
+_COVERS_UNUSED = {"dry_run": ("skip", "choose"), "undo": ("limit", "again", "skip", "choose"),
+                  "apply": ("slug", "limit", "again")}
 
 
 def _check_covers(args, parser: argparse.ArgumentParser) -> None:
     mode = "dry_run" if args.dry_run else "undo" if args.undo else "apply"
     name = {"dry_run": "con --dry-run", "undo": "con --undo", "apply": "al aplicar"}[mode]
     for option in _COVERS_UNUSED[mode]:
-        if getattr(args, option) not in (None, []):
+        if getattr(args, option) not in (None, [], False):
             parser.error(f"--{option} no sirve {name}")
+    if args.again and args.slug:
+        parser.error("--again no sirve con --slug: esos se generan siempre")
     if args.limit is not None and args.limit < 1:
         parser.error("--limit tiene que ser 1 o más")
 
@@ -448,6 +452,8 @@ def main() -> None:
     mode.add_argument("--undo", action="store_true", help="Devuelve las portadas anteriores")
     covers.add_argument("--slug", nargs="+", default=[], help="Con --dry-run o --undo: solo estos artículos")
     covers.add_argument("--limit", type=int, help="Con --dry-run: cuántos artículos se generan en esta ejecución")
+    covers.add_argument("--again", action="store_true",
+                        help="Con --dry-run: también los que ya tienen portada ilustrada")
     covers.add_argument("--skip", nargs="+", default=[], help="Al aplicar: artículos que se dejan como están")
     covers.add_argument("--choose", nargs="+", default=[], metavar="SLUG=VARIANTE", type=_choice,
                         help="Al aplicar: publica otra variante (contexto, detalle o persona)")

@@ -1,11 +1,12 @@
 """Estilo de las portadas del blog (decisión del dueño, 2027-01-02): ilustración de
-cómic urbano con neón, como la cabecera de la web. Lógica pura: los textos que
-reciben la IA que describe la escena y la que pinta."""
+cómic minimalista, con un solo foco (el producto) y el fondo casi vacío. Lógica pura: los
+textos que reciben la IA que describe la escena y la que pinta."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 
 CONTEXT, DETAIL, PERSON = "contexto", "detalle", "persona"
@@ -15,75 +16,77 @@ MAX_SCENE, MAX_ALT, MAX_REASON = 3000, 300, 200
 
 _KIND_RULES = {
     CONTEXT: (
-        "los productos del artículo (2-4, de modelos distintos) en el lugar donde se usan de verdad, en primer "
-        "término y grandes; puede haber alguien al fondo, pequeño"
+        "el producto (uno; dos o tres modelos solo si enseñarlos juntos explica mejor el artículo) con UNA sola "
+        "insinuación del lugar donde se usa (una mesa, una puerta, un suelo o césped liso que ocupa todo el tercio de "
+        "abajo), sin nada más encima ni detrás y sin personas ni manos"
     ),
     DETAIL: (
-        "primer plano de un solo producto (dos como mucho), enorme, con sus materiales, botones, puertos y "
-        "pantalla bien dibujados; sin personas"
+        "un solo producto, enorme y de tres cuartos, apoyado sobre el color de fondo (o montado en él, si va montado), "
+        "con su sombra; ni lugar, ni personas, ni manos"
     ),
     PERSON: (
-        "una persona adulta ficticia usando el producto de forma natural; el producto se ve entero, grande y en "
-        "primer término, y ni las manos ni el cuerpo lo tapan"
+        "solo si ver a alguien usándolo ayuda a entender el producto: una persona adulta ficticia, de medio cuerpo, con "
+        "el fondo liso y el producto entero, grande y sin tapar. Si no ayuda, el producto solo, sin nadie, desde un "
+        "ángulo distinto al de las otras"
     ),
 }
 
-# Se reparten según el slug para que la cuadrícula del blog no repita la misma imagen.
+# Se reparten según el slug para que la cuadrícula del blog no salga de un solo color; las sombras
+# azul marino y el filo de neón son comunes. El nombre va en el alt («fondo amarillo»): así se
+# sabe cuáles llevan las portadas de al lado.
+_PALETTES = {
+    "azul marino": "deep navy blue background, cyan neon line on the product",
+    "amarillo": "golden yellow background, cyan neon line on the product",
+    "cian": "bright cyan background, magenta neon line on the product",
+    "azul noche": "very dark midnight blue background, orange neon line on the product",
+    "coral": "coral red background, cyan neon line on the product",
+    "verde azulado": "deep teal green background, lime neon line on the product",
+    "azul eléctrico": "vivid cobalt blue background, yellow neon line on the product",
+    "magenta": "deep magenta background, cyan neon line on the product",
+    "celeste": "pale sky blue background, hot pink neon line on the product",
+    "naranja": "warm orange background, cyan neon line on the product",
+}
 _PEOPLE = (
-    "a woman around 30 with short black bob hair and a teal bomber jacket",
-    "a man around 35 with a trimmed beard, glasses and a mustard overshirt",
-    "a Black woman around 28 with long braids and a magenta windbreaker",
-    "a man around 30 with a shaved fade haircut and a cream hoodie with cyan details",
-    "a red-haired woman around 35 with freckles and a dark green utility jacket",
-    "an East Asian man around 27 with messy hair and a purple varsity jacket",
-    "a woman around 40 with silver-streaked hair tied back and a burgundy knit sweater",
-    "a South Asian man around 32 with wavy hair and an orange technical vest",
-    "a blonde woman around 27 with a side braid and an oversized white sweatshirt",
-    "a Black man around 38 with short dreadlocks and a cobalt blue denim jacket",
-)
-_LIGHTS = (
-    "violet and pink sunset",
-    "deep blue night with magenta and cyan neon signs without letters",
-    "rainy night with neon reflections on wet surfaces",
-    "golden and orange dusk with the first neon lights turning on",
-    "pale pink and turquoise dawn",
-)
-_BACKDROPS = (
-    "a skyline of neon towers in the distance",
-    "a narrow street with shop awnings and glowing signs that are only shapes",
-    "a river or harbour with an illuminated bridge",
-    "rooftops with water tanks, cables and antennas",
-    "a tree-lined boulevard with light trails from traffic",
-    "a glass shopping arcade with plants and coloured lights",
-    "hills with scattered neon houses and the city far below",
-    "a close facade with lit windows, balconies and laundry",
-)
-_CAMERAS = (
-    "low angle close to the product",
-    "three-quarter view from slightly above",
-    "eye-level side view with strong depth",
-    "dynamic diagonal comic-panel angle",
-    "frontal symmetrical view",
+    "a woman around 30 with short black bob hair and a plain teal jacket",
+    "a man around 35 with a trimmed beard, glasses and a plain mustard overshirt",
+    "a Black woman around 28 with long braids and a plain magenta sweatshirt",
+    "a man around 30 with a shaved fade haircut and a plain cream hoodie",
+    "a red-haired woman around 35 with freckles and a plain dark green jacket",
+    "an East Asian man around 27 with messy hair and a plain purple sweatshirt",
+    "a woman around 40 with silver-streaked hair tied back and a plain burgundy sweater",
+    "a South Asian man around 32 with wavy hair and a plain orange jacket",
+    "a blonde woman around 27 with a side braid and a plain white sweatshirt",
+    "a Black man around 38 with short dreadlocks and a plain cobalt blue jacket",
 )
 
 HOUSE_STYLE = (
-    "Hand-drawn digital illustration in an urban comic book / anime style, exactly the same art style as the "
-    "reference image: bold black ink outlines of varying width, cel shading with hard-edged shadows, black hatching "
-    "and ink texture, glossy highlights, highly saturated colour. Futuristic neon city in the setting or seen through "
-    "a window, terrace or street: purple, magenta and cyan glow with warm orange accents, and a subtle deep navy blue "
-    "base in the shadows. It must clearly look drawn by a comic artist: NOT a photograph, NOT a 3D render, NOT a "
-    "realistic painting. "
-    "The reference is ONLY for the art style: do not copy its people, clothes, sofa, skyline, monorail, hanging "
-    "lamp, composition or objects. "
+    "Hand-drawn comic book illustration, minimalist. The ink does the work: bold, visibly hand-inked black brush "
+    "outlines of varying width around every shape, solid black spot shadows, a few short ink strokes on the darkest "
+    "side of the product, and cel shading in two flat tones with hard edges, like a printed comic. Saturated flat "
+    "colour, the product in its own real colours, a navy shadow on the surface, a few sharp white highlights and one "
+    "thin neon-coloured line along one side of the product only, never all around it nor anywhere else, without blur or"
+    " glow. It must clearly look drawn by a comic artist: NOT a 3D render, NOT a product photo, NOT a smooth airbrushed"
+    " or corporate vector picture; no soft gradients on the product. Two or three dominant colours in the whole "
+    "picture. "
 )
 _FRAMING = (
-    "Wide landscape composition. The product is the clear protagonist, big and sharp. Keep the products, heads and "
-    "hands fully inside the central 75% of the width and the central 80% of the height, with space above every "
-    "head; only background near the edges, because the image is cropped. Correct anatomy, five fingers per hand, no duplicated or floating objects. "
-    "Any person is a fictional adult, not a real or famous person. "
-    "Every object is an unbranded generic design with clean plain surfaces. No text, letters, numbers, emblems, signs with writing, logos, brand names, watermarks, speech bubbles, panels or frames "
-    "anywhere; screens show only abstract colours, simple shapes or scenery. "
+    "Wide landscape composition with a single focal point: the product, centred, large and instantly recognisable in a "
+    "small thumbnail, filling about 60% of the height with clear space above and below. Everything around it is empty: "
+    "one plain flat colour and plenty of free space, without border or frame. If the scene has a table, floor or grass,"
+    " it fills the whole lower part of the picture. Draw only what the scene names and nothing else: no scenery, "
+    "furniture, decoration or extra objects. Keep everything that matters inside the central 75% of the width and the "
+    "central 80% of the height, because the image is cropped. The product is built as in real life, in one piece, "
+    "resting on a surface or fixed where it belongs, and its colour stands out clearly from the background. Unbranded "
+    "generic design: no text, letters, numbers, logos, emblems or watermarks anywhere; a screen shows one or two simple"
+    " shapes, and keys and buttons are blank. "
 )
+# Solo si la escena lleva a alguien: nombrar las manos hace que las pinte en todas.
+_WITH_PERSON = (
+    "Exactly one person, a fictional adult, not a real or famous one, with correct anatomy, five fingers per hand and "
+    "free space above the head. "
+)
+_WITHOUT_PERSON = "Still life: the product alone, nobody in the picture. "
+_SOMEONE = re.compile(r"\b(wom[ae]n|m[ae]n|person|people|someone|hands?|fingers?|feet|foot|she|he)\b", re.IGNORECASE)
 
 
 def kind_of(url: str | None) -> str | None:
@@ -96,41 +99,53 @@ def is_old_cover(url: str | None) -> bool:
     return "/blog-images/autopublish/" in (url or "") and kind_of(url) is None
 
 
-def _pick(options: tuple[str, ...], slug: str, salt: str) -> str:
-    return options[int(hashlib.sha256(f"{salt}:{slug}".encode()).hexdigest(), 16) % len(options)]
+def _seed(slug: str, salt: str) -> int:
+    return int(hashlib.sha256(f"{salt}:{slug}".encode()).hexdigest(), 16)
+
+
+def _palettes(slug: str, count: int, recent: tuple[str, ...]) -> list[str]:
+    """Una por variante, sin las de las portadas de al lado."""
+    names = list(_PALETTES)
+    start = _seed(slug, "fondo") % len(names)
+    used = [name for name in names if any(f"fondo {name}" in alt.lower() for alt in recent)]
+    return sorted(names[start:] + names[:start], key=lambda name: name in used)[:count]
 
 
 def scene_request(title: str, slug: str, context: str, kinds: tuple[str, ...], recent: tuple[str, ...]) -> str:
     """Petición a la IA de texto: una escena y su alt por variante."""
-    rules = "\n".join(f"- {kind}: {_KIND_RULES[kind]}." for kind in kinds)
+    palettes = _palettes(slug, len(kinds), recent)
+    rules = "\n".join(
+        f"- {kind}: {_KIND_RULES[kind]}. Color: «fondo {name}» ({_PALETTES[name]})." for kind, name in zip(kinds, palettes)
+    )
     avoid = "\n".join(f"- {alt}" for alt in recent)
-    avoid = f"Portadas recientes del blog: no repitas su lugar, encuadre ni personaje.\n{avoid}\n\n" if avoid else ""
+    avoid = f"Portadas que salen al lado: no repitas su composición ni su personaje.\n{avoid}\n\n" if avoid else ""
     shape = json.dumps({kind: {"scene": "…", "alt": "…"} for kind in kinds}, ensure_ascii=False)
     return (
         f"Artículo de un blog de tecnología: «{title}».\n{context[:1500]}\n\n"
-        "Eres el director de arte del blog. Las portadas son ilustraciones de cómic urbano en una ciudad futurista "
-        f"de neón. Describe {len(kinds)} portadas distintas para este artículo:\n{rules}\n\n"
-        "Elige para cada una un lugar de uso creíble para ESTE producto y diferente entre ellas (escritorio, salón, "
-        "cocina, dormitorio, terraza, garaje, jardín, calle, tren, aeropuerto, parque, gimnasio, montaña…); nada de "
-        "ponerlo en un escritorio si no se usa ahí. El producto se usa como en la realidad (colocado, enchufado y "
-        "orientado bien). Las fotos adjuntas, si las hay, son de los productos reales: dibújalos reconocibles describiendo "
-        "su forma exacta, proporciones, colores, materiales, botones, puertos y piezas, pero como modelos sin marca. En cada escena "
-        "nombra el tipo exacto de producto y lo que lo distingue de otros parecidos (un robot cortacésped va solo, sin "
-        "manillar; unos auriculares gaming llevan micrófono). La ciudad de neón se ve de fondo o por una ventana, distinta en "
-        f"cada una; en la primera: {_pick(_BACKDROPS, slug, 'fondo')}.\n"
-        f"Luz: {_pick(_LIGHTS, slug, 'luz')} para la primera; varía las demás. "
-        f"Encuadre de la primera: {_pick(_CAMERAS, slug, 'camara')}; otro distinto en las demás. "
-        f"Si hay una persona en primer término, es {_pick(_PEOPLE, slug, 'persona')}.\n\n"
+        "Eres el director de arte del blog. Las portadas son ilustraciones de cómic MINIMALISTAS: se ven en una tarjeta "
+        "pequeña y en medio segundo hay que saber de qué va el artículo. Un solo foco, el producto, grande; el resto, vacío. "
+        f"Describe {len(kinds)} portadas distintas para este artículo:\n{rules}\n\n"
+        "No añadas nada que no sea imprescindible: ni ciudad, edificios, ventanas con vistas, plantas, lámparas, muebles, "
+        "tazas, libros, cables sueltos, accesorios, carteles, reflejos ni lluvia. Si dudas de un objeto, quítalo. "
+        "El producto se usa como en la realidad (colocado, enchufado y orientado bien). Lo que va montado se ve montado: el "
+        "fondo liso es la propia pared o puerta, y una cerradura lleva debajo la manilla de la puerta. Las fotos adjuntas, si las hay, son "
+        "de los productos reales: quédate con la forma, las proporciones, el color y las dos o tres piezas que lo hacen reconocible, "
+        "simplificadas y sin marca. Nombra el tipo exacto de producto y lo que lo distingue de otros parecidos (un robot "
+        "cortacésped va solo, sin manillar; unos auriculares gaming llevan micrófono). Si su color se confunde con el fondo, "
+        "dale otro de los suyos reales.\n"
+        f"Si hay una persona, es {_PEOPLE[_seed(slug, 'persona') % len(_PEOPLE)]}.\n\n"
         f"{avoid}"
-        f"Responde solo JSON con esta forma: {shape}. «scene»: en inglés, de tres a cinco frases concretas "
-        "(lugar, forma física de cada producto con detalle, acción, encuadre, luz). No menciones marcas, modelos, logotipos "
-        "ni textos, ni siquiera para decir que no están. «alt»: texto alternativo en "
-        "español de lo que se ve, una frase de 80-140 caracteres, sin marcas y empezando por «Ilustración de»."
+        f"Responde solo JSON con esta forma: {shape}. «scene»: en inglés, dos o tres frases cortas: el producto, su forma y su color, "
+        "cómo está colocado, y el fondo con su color. Describe solo lo que se ve, no lo que falta. No menciones marcas, "
+        "modelos, logotipos ni textos. «alt»: texto alternativo en español de lo que se ve, una frase de 60-140 caracteres, "
+        "sin marcas, que empieza por «Ilustración de» y acaba con el color de esa portada, escrito igual que arriba y en español "
+        "(«… sobre fondo <color>»)."
     )
 
 
 def paint_prompt(scene: str) -> str:
-    return f"{HOUSE_STYLE}{_FRAMING}Scene: {scene}"
+    people = _WITH_PERSON if _SOMEONE.search(scene) else _WITHOUT_PERSON
+    return f"{HOUSE_STYLE}{_FRAMING}{people}Scene: {scene}"
 
 
 def review_request(title: str, kinds: tuple[str, ...], recent_kinds: tuple[str, ...]) -> str:
@@ -138,15 +153,17 @@ def review_request(title: str, kinds: tuple[str, ...], recent_kinds: tuple[str, 
     listed = ", ".join(f"{number} = {kind}" for number, kind in enumerate(kinds, start=1))
     used = ", ".join(f"«{kind}»" for kind in recent_kinds if kind in kinds)
     variety = (
-        f" Las portadas que salen al lado son de tipo {used}: elige otro tipo, salvo que no sea válido."
+        f" Las portadas que salen al lado son de tipo {used}: a igualdad, elige otro tipo."
         if used else ""
     )
     return (
         f"Portadas candidatas para el artículo «{title}», en orden ({listed}). Revisa cada una. Recházala si: no "
-        "parece una ilustración de cómic con línea de tinta (parece una foto o un render 3D), se lee algún texto, "
-        "número o logotipo, el producto no es del tipo del artículo o no se reconoce, está cortado por el borde o "
-        "tapado, flota o está deformado, o hay manos, caras u objetos mal dibujados. Entre las válidas elige la que "
-        "mejor explica el artículo a primera vista en una tarjeta pequeña, con el producto protagonista."
+        "parece una ilustración de cómic con línea de tinta (parece una foto o un render 3D); está recargada: hay objetos "
+        "que no son el producto ni hacen falta para entenderlo, el fondo no está casi vacío o no se sabe dónde mirar; se "
+        "ve una ciudad, edificios o un paisaje; se lee algún texto, número o logotipo; el producto no es del tipo del "
+        "artículo, no se reconoce, está cortado por el borde o tapado, flota, está deformado o no podría funcionar así "
+        "(conectores o cables imposibles; lo que va en una pared o una puerta puede estar montado sobre el fondo liso); o "
+        "hay manos, caras u objetos mal dibujados. Entre las válidas elige la más simple y la que mejor explica el artículo a primera vista en una tarjeta pequeña."
         f"{variety} Responde solo JSON: {{\"best\": <número, o 0 si ninguna vale>, \"rejected\": "
         "{\"<número>\": \"<motivo breve>\"}}. «rejected» lleva todas las que no valen y solo esas: la elegida nunca está, "
         "y si «best» es 0 están todas."
