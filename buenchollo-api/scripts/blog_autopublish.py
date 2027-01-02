@@ -29,6 +29,12 @@ Uso (desde buenchollo-api/, con el .env cargado):
     python scripts/blog_autopublish.py recut --dir backups/<nombre> [--skip <ASIN> ...]
     python scripts/blog_autopublish.py recut --dir backups/<nombre> --undo
 
+    # Cambiar las portadas publicadas por ilustradas: generar (deja revision.html en la
+    # carpeta), publicar lo revisado y volver a la portada anterior
+    python scripts/blog_autopublish.py covers --dir backups/<nombre> --dry-run [--limit N] [--slug <slug> ...]
+    python scripts/blog_autopublish.py covers --dir backups/<nombre> [--skip <slug> ...] [--choose <slug>=persona ...]
+    python scripts/blog_autopublish.py covers --dir backups/<nombre> --undo [--slug <slug> ...]
+
     # Estado de las carpetas procesadas
     python scripts/blog_autopublish.py status
 """
@@ -40,6 +46,7 @@ import asyncio
 import getpass
 import http.server
 import json
+import logging
 import secrets
 import sys
 import urllib.parse
@@ -118,7 +125,7 @@ def cmd_build(args) -> None:
     settings = get_settings()
     source, folder = _local_folder(args.folder)
     out = Path(args.out)
-    builder = build_builder(settings, source, store=_LocalImageStore(out))
+    builder = build_builder(settings, source, store=_LocalImageStore(out), cover_dir=out / "portadas")
     built = builder.build(folder, asyncio.run(_categories(settings)))
     out.mkdir(parents=True, exist_ok=True)
     (out / "post.json").write_text(json.dumps(built.fields, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -176,11 +183,16 @@ async def _run_job() -> None:
 
 async def _requeue(args) -> int:
     from app.modules.blog_autopublish.application.requeue import each, requeue
+    from app.modules.blog_autopublish.infrastructure.cover_job import allow_retry
+    from app.modules.blog_autopublish.infrastructure.factory import COVER_DIR
 
     async with job_session(get_settings()) as session:
         outcomes = await each(
             args.drive_folder_id,
-            lambda folder_id: requeue(session, folder_id, Path(args.backup_dir), dry_run=args.dry_run),
+            lambda folder_id: requeue(
+                session, folder_id, Path(args.backup_dir), dry_run=args.dry_run,
+                allow_retry=lambda folder: allow_retry(COVER_DIR, folder),
+            ),
             session,
         )
     return _print_outcomes(outcomes, "se puede devolver a la cola" if args.dry_run else "vuelve a la cola")
@@ -194,17 +206,11 @@ async def _restore(args) -> int:
     return _print_outcomes(outcomes, "restaurado")
 
 
-def _download(url: str) -> bytes:
-    resp = requests.get(url, timeout=30)
-    resp.raise_for_status()
-    return resp.content
-
-
 async def _recut(args) -> int:
     from app.modules.blog_autopublish.application import recut
     from app.modules.blog_autopublish.domain.ports import CutoutUnavailableError
     from app.modules.blog_autopublish.infrastructure.amazon_catalog import AmazonCatalog
-    from app.modules.blog_autopublish.infrastructure.factory import build_image_store
+    from app.modules.blog_autopublish.infrastructure.factory import build_image_downloader, build_image_store
     from app.modules.blog_autopublish.infrastructure.rembg_client import RembgClient
 
     settings, directory = get_settings(), Path(args.dir)
@@ -212,7 +218,7 @@ async def _recut(args) -> int:
         if args.dry_run:
             try:
                 items = await recut.plan(
-                    session, AmazonCatalog(settings), RembgClient(settings.rembg_url), _download, directory,
+                    session, AmazonCatalog(settings), RembgClient(settings.rembg_url), build_image_downloader(settings), directory,
                     slugs=args.slug, include=args.include,
                 )
             except CutoutUnavailableError as exc:
@@ -228,6 +234,67 @@ async def _recut(args) -> int:
             report = await recut.apply(session, build_image_store(settings), directory, skip=args.skip)
     print("\n".join(report) or "Nada que hacer")
     return 0
+
+
+async def _covers(args) -> int:
+    from app.modules.blog_autopublish.application import cover_refresh
+    from app.modules.blog_autopublish.domain.ports import ServiceUnavailableError
+
+    try:
+        return await _run_covers(args, cover_refresh)
+    except ServiceUnavailableError as exc:
+        print(f"Parado: {exc.what} no funciona ({exc}). Lo hecho está guardado: repite el comando para seguir.")
+    except (ValueError, FileNotFoundError) as exc:
+        print(f"No se ha hecho nada: {exc}")
+    return 1
+
+
+async def _run_covers(args, cover_refresh) -> int:
+    from app.modules.blog_autopublish.infrastructure.factory import (
+        build_cover_generator,
+        build_image_downloader,
+        build_image_store,
+    )
+
+    settings, directory = get_settings(), Path(args.dir)
+    async with job_session(settings) as session:
+        if args.dry_run:
+            generator = build_cover_generator(settings)
+            if generator is None:
+                sys.exit("Falta OPENAI_API_KEY en el .env")
+            items = await cover_refresh.plan(
+                session, generator, build_image_downloader(settings), directory, slugs=args.slug, limit=args.limit
+            )
+            for item in items:
+                print(f"{item.slug}: {'ERROR, ' + item.error if item.error else item.kind}")
+            print(f"\n{len(items)} artículo(s) en el plan. Revísalos en {directory / 'revision.html'}")
+            return 1 if any(item.error for item in items) else 0
+        if args.undo:
+            report = await cover_refresh.undo(session, directory, slugs=args.slug)
+        else:
+            choose = dict(pair.split("=", 1) for pair in args.choose)
+            report = await cover_refresh.apply(
+                session, build_image_store(settings), directory, skip=args.skip, choose=choose
+            )
+    print("\n".join(map(str, report)) or "Nada que hacer")
+    if conflicts := sum(outcome.conflict for outcome in report):
+        print(f"\nINCOMPLETO: {conflicts} de {len(report)} no han quedado como se pedía (arriba, el motivo)")
+        return 1
+    return 0
+
+
+# Los argumentos que no harían nada en cada modo.
+_COVERS_UNUSED = {"dry_run": ("skip", "choose"), "undo": ("limit", "skip", "choose"), "apply": ("slug", "limit")}
+
+
+def _check_covers(args, parser: argparse.ArgumentParser) -> None:
+    mode = "dry_run" if args.dry_run else "undo" if args.undo else "apply"
+    name = {"dry_run": "con --dry-run", "undo": "con --undo", "apply": "al aplicar"}[mode]
+    for option in _COVERS_UNUSED[mode]:
+        if getattr(args, option) not in (None, []):
+            parser.error(f"--{option} no sirve {name}")
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit tiene que ser 1 o más")
 
 
 def _print_outcomes(outcomes, done: str) -> int:
@@ -328,6 +395,14 @@ def cmd_authorize_drive(args) -> None:
     print(f"GOOGLE_DRIVE_REFRESH_TOKEN={refresh}")
 
 
+def _choice(value: str) -> str:
+    from app.modules.blog_autopublish.domain.cover_style import KINDS
+
+    if value.partition("=")[2] not in KINDS:
+        raise argparse.ArgumentTypeError(f"«{value}» no es <slug>=<{'|'.join(KINDS)}>")
+    return value
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -366,10 +441,23 @@ def main() -> None:
     again.add_argument("--include", nargs="+", default=[], help="Con --dry-run: ASIN que se rehacen en todo caso")
     again.add_argument("--skip", nargs="+", default=[], help="Al aplicar: ASIN que se dejan como están")
 
+    covers = sub.add_parser("covers")
+    covers.add_argument("--dir", required=True, help="Carpeta del plan: portadas anteriores, variantes y plan.json")
+    mode = covers.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="Genera las variantes sin escribir en la web")
+    mode.add_argument("--undo", action="store_true", help="Devuelve las portadas anteriores")
+    covers.add_argument("--slug", nargs="+", default=[], help="Con --dry-run o --undo: solo estos artículos")
+    covers.add_argument("--limit", type=int, help="Con --dry-run: cuántos artículos se generan en esta ejecución")
+    covers.add_argument("--skip", nargs="+", default=[], help="Al aplicar: artículos que se dejan como están")
+    covers.add_argument("--choose", nargs="+", default=[], metavar="SLUG=VARIANTE", type=_choice,
+                        help="Al aplicar: publica otra variante (contexto, detalle o persona)")
+
     sub.add_parser("run-job")
     sub.add_parser("status")
 
     args = parser.parse_args()
+    if args.command == "covers":
+        _check_covers(args, covers)
     # Sin esto los avisos al canal Admin se darían por enviados sin salir.
     register_subscribers()
     if args.command == "authorize-drive":
@@ -384,6 +472,9 @@ def main() -> None:
         sys.exit(asyncio.run(_requeue(args)))
     elif args.command == "recut":
         sys.exit(asyncio.run(_recut(args)))
+    elif args.command == "covers":
+        logging.basicConfig(level=logging.INFO, format="%(message)s")
+        sys.exit(asyncio.run(_covers(args)))
     elif args.command == "restore":
         sys.exit(asyncio.run(_restore(args)))
     else:

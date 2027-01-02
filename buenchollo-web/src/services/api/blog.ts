@@ -188,7 +188,10 @@ export interface BlogPostCreatePayload {
   is_featured?: boolean;
 }
 
-export type BlogPostUpdatePayload = Partial<BlogPostCreatePayload>;
+export type BlogPostUpdatePayload = Partial<BlogPostCreatePayload> & {
+  /** Las que había al abrir el artículo; obligatorio para cambiar alguna de las tres. */
+  seen_images?: Pick<BlogPostDetail, "cover_image_url" | "cover_image_alt" | "og_image_url">;
+};
 
 export interface SitemapEntry {
   slug: string;

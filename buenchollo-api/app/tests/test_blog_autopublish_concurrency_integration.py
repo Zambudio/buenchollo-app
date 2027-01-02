@@ -16,6 +16,7 @@ import threading
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
@@ -39,6 +40,7 @@ from app.modules.blog_autopublish.domain.article import Article, ArticleMeta
 from app.modules.blog_autopublish.domain.calendar import TIMEZONE, publish_at
 from app.modules.blog_autopublish.domain.models import ALERT_KEY, IMPORT_STATUSES, BlogDriveImport
 from app.modules.blog_autopublish.domain.ports import AIUnavailableError, AmazonCandidate, FolderRef
+from app.modules.blog_autopublish.infrastructure import cover_job, factory
 from app.modules.blog_autopublish.infrastructure.repository import DriveImportRepository
 from app.modules.users.domain.models import Profile
 from app.tests import test_blog_autopublish_builder as fakes
@@ -121,7 +123,7 @@ class _Builder:
     def read_article(self, folder):
         return Article(title=f"Artículo {folder.id}", meta=ArticleMeta(slug=folder.id), blocks=[]), []
 
-    def build(self, folder, categories):
+    def build(self, folder, categories, recent=()):
         self.builds += 1
         if self.fail:
             raise RuntimeError("Amazon no responde")
@@ -214,7 +216,7 @@ async def test_una_importacion_larga_renueva_su_reserva_y_nadie_la_pisa(engine, 
     started, finish = threading.Event(), threading.Event()
 
     class Slow(_Builder):
-        def build(self, folder, categories):
+        def build(self, folder, categories, recent=()):
             started.set()
             finish.wait(20)
             return super().build(folder, categories)
@@ -256,7 +258,7 @@ async def test_un_corte_al_renovar_no_tira_la_importacion(engine, ctx, monkeypat
     monkeypatch.setattr(DriveImportRepository, "renew_claim", broken)
 
     class Slow(_Builder):
-        def build(self, folder, categories):
+        def build(self, folder, categories, recent=()):
             assert tried.wait(20)
             return super().build(folder, categories)
 
@@ -270,7 +272,7 @@ async def test_una_carpeta_mala_no_impide_importar_la_siguiente(engine, ctx, ale
                for day, name in ((1, "mala"), (2, "buena"))]
 
     class Picky(_Builder):
-        def build(self, folder, categories):
+        def build(self, folder, categories, recent=()):
             if folder.name == "mala":
                 raise RuntimeError("algo de esta carpeta")
             return super().build(folder, categories)
@@ -415,7 +417,7 @@ async def alerts(engine, monkeypatch):
 
 
 class _DownBuilder(_Builder):
-    def build(self, folder, categories):
+    def build(self, folder, categories, recent=()):
         raise AIUnavailableError("modelo-x: HTTP 404 model_not_found")
 
 
@@ -617,6 +619,39 @@ async def test_una_copia_que_no_coincide_para_el_borrado(engine, ctx, tmp_path):
         await _restore(engine, backup)
 
 
+@pytest.mark.parametrize("case", ["valido", "ausente", "no elegible", "copia fallida", "ensayo", "disco"])
+async def test_requeue_solo_devuelve_los_intentos_de_portada_si_vuelve_a_la_cola(
+    engine, ctx, tmp_path, monkeypatch, case
+):
+    tag, user_id = ctx
+    folder_id = f"it-{tag}-ausente"
+    if case != "ausente":
+        folder_id, _ = await _draft(engine, tag, user_id)
+    if case == "no elegible":
+        async with AsyncSession(engine) as session:
+            await session.execute(
+                update(BlogDriveImport).where(BlogDriveImport.drive_folder_id == folder_id).values(status="scheduled")
+            )
+            await session.commit()
+    covers, backups = tmp_path / "portadas", tmp_path / "copias"
+    with cover_job.open_cover_job(covers, folder_id, "articulo") as paid:
+        paid.spend("persona", 2)
+    if case == "copia fallida":
+        backups.write_text("no es una carpeta", encoding="utf-8")
+    if case == "disco":
+        monkeypatch.setattr(cover_job.CoverJob, "allow_retry", lambda self: (_ for _ in ()).throw(OSError("disco")))
+    monkeypatch.setattr(factory, "COVER_DIR", covers)
+    before = await _rows(engine, folder_id)
+
+    args = SimpleNamespace(drive_folder_id=[folder_id], backup_dir=str(backups), dry_run=case == "ensayo")
+    code = await cli._requeue(args)
+
+    assert code == (1 if case in ("copia fallida", "disco") else 0)
+    with cover_job.open_cover_job(covers, folder_id, "articulo") as paid:
+        assert paid.paints == ({} if case == "valido" else {"persona": 2})
+    assert await _rows(engine, folder_id) == ((None, None) if case == "valido" else before)
+
+
 async def test_una_edicion_inmediata_no_se_confunde_con_un_borrador_intacto(engine, ctx, tmp_path):
     """Aunque `updated_at` no cambie nada: lo escribió otra transacción."""
     tag, user_id = ctx
@@ -719,7 +754,7 @@ async def _import_weather(engine, tag, user_id, available):
     """Una pasada del job con el builder real. Devuelve el servicio de una pasada nueva."""
     source = _WeatherSource(tag)
     builder = ArticleBuilder(source, _WeatherCatalog(available), fakes.FakeRemover(), fakes.FakeStore(),
-                             fakes.FakeAssistant(substitute=False))
+                             fakes.FakeAssistant(substitute=False), fakes.FakeCovers())
     async with AsyncSession(engine, expire_on_commit=False) as session:
         session.add(BlogCategory(name=f"Categoría {tag}", slug=f"it-{tag}-categoria"))
         await session.commit()

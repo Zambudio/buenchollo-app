@@ -44,6 +44,12 @@ Opción 3.
 - **Tipo del sustituto** (2026-12-22): lo deciden la única categoría dominante de Amazon y el título, no la IA; si hay empate o mezcla, no hay sustituto.
 - **IA**: `gpt-6-luna` (`gpt-5-nano` hasta que OpenAI lo apagó el 2026-12-11) para decidir y redactar, por coste. El modelo de redacción es configurable
   (`BLOG_AUTOPUBLISH_WRITER_MODEL`).
+- **Portada ilustrada, siempre generada** (2027-01-02, decisión del dueño; antes, la foto de la carpeta o una generada realista): estilo de la
+  cabecera de la web, tres variantes y revisión automática. Las fotos de los productos las ve la IA que describe la escena, no la que pinta:
+  dárselas copiaba los logotipos en casi todas las pruebas y costaba el doble. Los publicados se cambian con `covers`, en dos pasos como `recut`.
+  Lo pagado se guarda en disco (`backups/`, en el volumen de la API) y no en la base de datos: solo lo usa el proceso que tiene la carpeta, hay que
+  guardar las imágenes de todos modos y evita una migración. La retención de programados con la portada antigua la conecta `app/scheduler.py`
+  al job del blog, que no conoce al publicador.
 - **rembg** en su propio contenedor, sin puerto ni secretos; modelo `isnet-general-use` (el de por defecto, BRIA,
   es de uso no comercial). Un proceso por máscara que termina al acabar (`scripts/rembg_server.py`) y tope de 1000 MB: el servidor de
   rembg llega a tener dos modelos en memoria al cambiar de uno a otro, y al NAS no le sobra.

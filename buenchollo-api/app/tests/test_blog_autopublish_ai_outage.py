@@ -13,7 +13,8 @@ from app.core import events
 from app.modules.blog_autopublish.application import job
 from app.modules.blog_autopublish.application.builder import ArticleBuilder, Category
 from app.modules.blog_autopublish.application.service import AutopublishService, ImportResult
-from app.modules.blog_autopublish.domain.ports import AIUnavailableError, CoverGenerationError, FolderRef
+from app.modules.blog_autopublish.domain.ports import AIUnavailableError, CoverBrief, CoverGenerationError, FolderRef
+from app.modules.blog_autopublish.infrastructure.cover_job import CoverJob
 from app.modules.blog_autopublish.infrastructure import openai_chat, openai_cover_generator
 from app.modules.blog_autopublish.infrastructure.openai_assistant import OpenAIEditorialAssistant
 from app.modules.blog_autopublish.infrastructure.openai_cover_generator import OpenAICoverGenerator
@@ -22,6 +23,7 @@ from app.tests.test_blog_autopublish_builder import (
     FOLDER,
     FakeAssistant,
     FakeCatalog,
+    FakeCovers,
     FakeRemover,
     FakeSource,
     FakeStore,
@@ -136,18 +138,18 @@ def test_la_clave_no_sale_en_el_motivo_ni_en_el_log(openai, caplog):
     ],
 )
 def test_la_api_de_imagenes_distingue_su_caida_de_una_portada_rechazada(monkeypatch, status, payload, expected):
-    monkeypatch.setattr(OpenAICoverGenerator, "_scene", lambda self, title, context: ("scene", "alt"))
+    monkeypatch.setattr(OpenAICoverGenerator, "_scenes", lambda self, brief, job, kinds: job.scenes.update({k: ["s", "a"] for k in kinds}))
     monkeypatch.setattr(openai_cover_generator.requests, "post", lambda url, **kw: _response(status, payload))
     monkeypatch.setattr(openai_chat.time, "sleep", lambda _s: None)
     with pytest.raises(expected):
-        OpenAICoverGenerator(SECRET, "imagen", "texto").generate("Destructoras", "")
+        OpenAICoverGenerator(SECRET, "imagen", "texto").generate(CoverBrief("Destructoras", "destructoras", ""), CoverJob())
 
 
 # ── montaje, reserva y pasada ────────────────────────────────────────────────
 
 
 @pytest.mark.parametrize(
-    "step", ["choose_category", "choose_cover", "substitute_query", "write_section", "rewrite_fragments"]
+    "step", ["choose_category", "portada", "substitute_query", "write_section", "rewrite_fragments"]
 )
 def test_la_caida_atraviesa_el_montaje_en_cualquier_paso(step):
     assistant = FakeAssistant()
@@ -155,8 +157,10 @@ def test_la_caida_atraviesa_el_montaje_en_cualquier_paso(step):
     def down(*args, **kwargs):
         raise AIUnavailableError("modelo retirado")
 
-    setattr(assistant, step, down)
-    builder = ArticleBuilder(FakeSource(), FakeCatalog(), FakeRemover(), FakeStore(), assistant)
+    if step != "portada":
+        setattr(assistant, step, down)
+    covers = FakeCovers(AIUnavailableError("modelo retirado") if step == "portada" else None)
+    builder = ArticleBuilder(FakeSource(), FakeCatalog(), FakeRemover(), FakeStore(), assistant, covers)
     categories = [Category("1", "Otra")] if step == "choose_category" else CATEGORIES
     with pytest.raises(AIUnavailableError):
         builder.build(FOLDER, categories)

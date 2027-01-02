@@ -189,6 +189,12 @@ class BlogPostCreate(BaseModel):
         return _canonical_url_or_none(value)
 
 
+class SeenImages(BaseModel):
+    cover_image_url: str | None = Field(default=None, max_length=_URL_MAX)
+    cover_image_alt: str | None = Field(default=None, max_length=300)
+    og_image_url: str | None = Field(default=None, max_length=_URL_MAX)
+
+
 class BlogPostUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=3, max_length=_TITLE_MAX)
     slug: str | None = Field(default=None, max_length=_SLUG_MAX)
@@ -203,6 +209,8 @@ class BlogPostUpdate(BaseModel):
     canonical_url: str | None = Field(default=None, max_length=_URL_MAX)
     og_image_url: str | None = Field(default=None, max_length=_URL_MAX)
     is_featured: bool | None = None
+    # Las que había al abrir el artículo. Obligatorio para cambiar alguna de las tres.
+    seen_images: SeenImages | None = None
 
     @field_validator("canonical_url", mode="before")
     @classmethod
