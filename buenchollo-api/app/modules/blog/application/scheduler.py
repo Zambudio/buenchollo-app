@@ -11,8 +11,9 @@ registrarse como job de `BackgroundScheduler` (síncrono).
 """
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Sequence
 from datetime import datetime, timezone
+from typing import Protocol
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,9 +24,18 @@ from app.modules.blog.infrastructure.repository import BlogPostRepository
 
 logger = logging.getLogger(__name__)
 
-# Otro módulo puede retener artículos suyos: devuelve los ids que no deben salir aún. Lo
-# conecta `app/scheduler.py`; el blog no sabe quién es.
-PublishGuard = Callable[[AsyncSession, Sequence[BlogPost]], Awaitable[set[str]]]
+
+class PublishGuard(Protocol):
+    """Otro módulo puede retener artículos suyos. Lo conecta `app/scheduler.py`; el blog no
+    sabe quién es."""
+
+    async def holds(self, session: AsyncSession, post: BlogPost) -> bool:
+        """Con la fila bloqueada: no puede confirmar la transacción."""
+        ...
+
+    async def warn(self, session: AsyncSession, held: Sequence[BlogPost]) -> None:
+        """Después de confirmar lo publicado."""
+        ...
 
 
 async def _publish_due_posts(repo: BlogPostRepository, guard: PublishGuard | None = None) -> int:
@@ -37,14 +47,20 @@ async def _publish_due_posts(repo: BlogPostRepository, guard: PublishGuard | Non
     published = 0
     now = datetime.now(timezone.utc)
     session = getattr(repo, "session", None)
-    if guard and due:
-        held = await guard(session, due)
-        due = [post for post in due if post.id not in held]
+    held = []
     for post in due:
         post_id = post.id  # si falla, el rollback caduca el objeto y ya no se puede leer
         try:
             if session is not None:
                 async with session.begin_nested():
+                    # Desde la lectura puede haber cambiado (portada, fecha, estado): se
+                    # decide y se publica con la fila bloqueada.
+                    post = await repo.lock_due(post_id)
+                    if post is None:
+                        continue
+                    if guard and await guard.holds(session, post):
+                        held.append(post)
+                        continue
                     post.mark_published(now)
                     await repo.update(post)
             else:
@@ -53,6 +69,9 @@ async def _publish_due_posts(repo: BlogPostRepository, guard: PublishGuard | Non
             published += 1
         except Exception:
             logger.exception("Error publicando artículo programado id=%s", post_id)
+    if held:
+        await session.commit()
+        await guard.warn(session, held)
     return published
 
 

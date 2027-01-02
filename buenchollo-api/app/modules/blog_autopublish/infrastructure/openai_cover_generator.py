@@ -32,7 +32,7 @@ from app.modules.blog_autopublish.domain.ports import (
     GeneratedCover,
     ServiceUnavailableError,
 )
-from app.modules.blog_autopublish.infrastructure.cover_job import CoverJob
+from app.modules.blog_autopublish.infrastructure.cover_job import CoverJob, CoverWorkspaceError
 from app.modules.blog_autopublish.infrastructure.image_tools import crop_to_cover, preview_jpeg, to_cover_webp
 from app.modules.blog_autopublish.infrastructure.openai_chat import (
     OpenAIChat,
@@ -72,7 +72,10 @@ class OpenAICoverGenerator:
     def generate(self, brief: CoverBrief, job: CoverJob) -> CoverSet:
         while (missing := job.missing()) or job.needs_review():
             if missing:
+                before = job.spent()
                 self._fill(brief, job, missing)
+                if job.spent() == before and job.missing() == missing:
+                    break  # ha fallado sin llegar a pedir nada: repetirlo daría lo mismo
             else:
                 self._review(brief, job)
         if job.best is None:
@@ -84,6 +87,10 @@ class OpenAICoverGenerator:
 
     def _fill(self, brief: CoverBrief, job: CoverJob, missing: tuple[str, ...]) -> None:
         """Pinta a la vez las variantes que faltan."""
+        try:
+            reference = STYLE_REFERENCE.read_bytes()
+        except OSError as exc:  # antes de gastar: sin ella no sale ninguna
+            raise CoverWorkspaceError(f"no se puede leer {STYLE_REFERENCE.name} ({type(exc).__name__})") from exc
         try:
             self._scenes(brief, job, tuple(kind for kind in missing if kind not in job.scenes))
         except ServiceUnavailableError:
@@ -97,7 +104,7 @@ class OpenAICoverGenerator:
         def paint(kind: str) -> str | None:
             scene, alt = job.scenes[kind]
             try:
-                image = self._paint(scene, kind, job)
+                image = self._paint(scene, kind, job, reference)
                 job.add(GeneratedCover(kind, to_cover_webp(crop_to_cover(image)), alt))
             except ServiceUnavailableError:
                 raise
@@ -150,8 +157,8 @@ class OpenAICoverGenerator:
             job.discard_all()
         job.save()
 
-    def _paint(self, scene: str, kind: str, job: CoverJob) -> bytes:
-        files = [("image[]", (STYLE_REFERENCE.name, STYLE_REFERENCE.read_bytes(), "image/jpeg"))]
+    def _paint(self, scene: str, kind: str, job: CoverJob, reference: bytes) -> bytes:
+        files = [("image[]", (STYLE_REFERENCE.name, reference, "image/jpeg"))]
 
         def send() -> requests.Response:
             job.spend(kind)

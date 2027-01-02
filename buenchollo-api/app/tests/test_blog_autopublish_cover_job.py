@@ -23,7 +23,12 @@ from app.modules.blog_autopublish.domain.ports import (
     CoverGenerationError,
     StorageUnavailableError,
 )
-from app.modules.blog_autopublish.infrastructure import cover_job, image_download, openai_chat
+from app.modules.blog_autopublish.infrastructure import (
+    cover_job,
+    image_download,
+    openai_chat,
+    openai_cover_generator,
+)
 from app.modules.blog_autopublish.infrastructure.cover_job import CoverJob, CoverWorkspaceError, exclusive, safe_name
 from app.modules.blog_autopublish.infrastructure.image_download import ImageDownloader, ImageDownloadError
 from app.modules.blog_autopublish.infrastructure.storage import BlogImageStore
@@ -70,7 +75,6 @@ def _store(bucket):
 
 
 def test_si_storage_falla_en_la_segunda_portada_otra_pasada_no_paga_nada(monkeypatch, tmp_path):
-    from app.modules.blog_autopublish.infrastructure import openai_cover_generator
     from app.modules.blog_autopublish.infrastructure.openai_cover_generator import OpenAICoverGenerator
 
     api = OpenAI()
@@ -141,8 +145,10 @@ def _image_api(answer):
 
 
 @pytest.mark.parametrize(
-    "answer", [requests.ReadTimeout("sin respuesta"), requests.ConnectionError("cortada"), FakeResponse({}, 502)],
-    ids=["plazo agotado", "corte", "pasarela"],
+    "answer", [requests.ReadTimeout("sin respuesta"), requests.ConnectionError("cortada"), FakeResponse({}, 502),
+     FakeResponse({"error": {"message": "The server had an error"}}, 500),
+     FakeResponse({"error": {"code": "internal_error", "message": "overloaded"}}, 503)],
+    ids=["plazo agotado", "corte", "pasarela", "500 con mensaje", "503 con mensaje"],
 )
 def test_una_respuesta_dudosa_no_se_reenvia_y_cuenta(monkeypatch, tmp_path, answer):
     post, sent = _image_api(answer)
@@ -168,6 +174,44 @@ def test_sin_poder_guardar_no_se_gasta(monkeypatch, tmp_path):
     with pytest.raises(CoverWorkspaceError):
         _generate(monkeypatch, api, job=CoverJob(tmp_path / "no-existe"))
     assert api.painted == []
+
+
+@pytest.mark.parametrize("damage", [b"RIFF", b"", None], ids=["a medias", "vacio", "borrado"])
+def test_una_portada_danada_no_se_da_por_buena(monkeypatch, tmp_path, damage):
+    _generate(monkeypatch, OpenAI(), job=CoverJob(tmp_path))
+    file = tmp_path / "contexto.webp"  # la elegida
+    file.unlink() if damage is None else file.write_bytes(damage)
+    api = OpenAI()
+    result = _generate(monkeypatch, api, job=CoverJob(tmp_path))
+    assert (len(api.painted), len(api.review_calls)) == (1, 1), "se repone solo esa y se revisa otra vez"
+    assert result.best.image == file.read_bytes() != damage
+
+
+def test_sin_la_imagen_de_referencia_se_para_sin_gastar(monkeypatch, tmp_path):
+    api = OpenAI()
+    monkeypatch.setattr(openai_cover_generator, "STYLE_REFERENCE", tmp_path / "no-esta.jpg")
+    with pytest.raises(CoverWorkspaceError, match="no-esta.jpg"):
+        _generate(monkeypatch, api, job=CoverJob(tmp_path))
+    assert api.scene_calls == api.painted == []
+
+
+def test_una_vuelta_que_no_avanza_termina(monkeypatch):
+    api = OpenAI()
+    monkeypatch.setattr(openai_cover_generator, "paint_prompt", lambda scene: 1 / 0)
+    monkeypatch.setattr(CoverJob, "spend", lambda self, kind, amount=1: 1 / 0)
+    with pytest.raises(CoverGenerationError, match="ZeroDivisionError"):
+        _generate(monkeypatch, api)
+    assert len(api.scene_calls) == 1
+
+
+def test_las_descartadas_de_antes_de_requeue_no_se_pisan(monkeypatch, tmp_path):
+    api = OpenAI([NONE_VALID] * 4)
+    for _try in range(2):
+        with pytest.raises(CoverGenerationError):
+            _generate(monkeypatch, api, job=CoverJob(tmp_path))
+        CoverJob(tmp_path).allow_retry()
+    assert len({old["file"] for old in CoverJob(tmp_path).discarded}) == 12
+    assert len(list(tmp_path.glob("*-descartada-*.webp"))) == 12
 
 
 # ── un solo proceso por carpeta ───────────────────────────────────────────────
@@ -304,6 +348,11 @@ def test_otro_origen_ni_se_pide_ni_siquiera_por_redireccion(monkeypatch, url):
 
 
 def test_ni_bucles_ni_archivos_enormes_ni_otra_cosa_que_una_imagen(monkeypatch):
+    big = io.BytesIO()
+    Image.effect_noise((64, 64), 50).convert("RGB").save(big, "JPEG")
+    Web(monkeypatch, {AMAZON: big.getvalue()[:-400]})
+    with pytest.raises(ImageDownloadError, match="no es una imagen"):
+        download(AMAZON)
     Web(monkeypatch, {AMAZON: AMAZON, OURS: b"<html>"})
     with pytest.raises(ImageDownloadError, match="redirecciones"):
         download(AMAZON)

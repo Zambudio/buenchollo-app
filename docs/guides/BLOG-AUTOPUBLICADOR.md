@@ -105,11 +105,11 @@ otra a tiempo para ese día.
   - **Reintento**: lo que OpenAI rechaza se repite una vez, solo esa variante; si ninguna pasa la revisión, se repiten las tres.
   - **Lo pagado no se paga dos veces**: escenas, imágenes y revisión se guardan al momento en `backups/portadas-publicador/<carpeta>/<slug>/`. Si
     después falla Storage, la revisión o la base de datos, la siguiente pasada sigue desde ahí. El tope es de **dos imágenes por variante (seis por
-    artículo) entre todas las pasadas**; al agotarse, borrador con aviso. Una petición sin respuesta clara (plazo agotado, corte) no se reenvía y
-    cuenta; un rechazo que no se cobra (sin saldo, modelo retirado, servicio caído) no cuenta. `requeue` devuelve los intentos y aprovecha lo pagado.
+    artículo) entre todas las pasadas**; al agotarse, borrador con aviso. Una petición sin respuesta clara (plazo agotado, corte, error 5xx) no se reenvía y
+    cuenta; un rechazo que no se cobra (sin saldo, demasiadas peticiones, modelo retirado) no cuenta. Con OpenAI dando errores 5xx, a la tercera pasada el artículo queda en borrador. `requeue` devuelve los intentos y aprovecha lo pagado.
     Las carpetas de artículos ya publicados se pueden borrar.
   - **Programados antes de este cambio**: uno del publicador que aún lleve la portada antigua **no sale** a su hora. Se retiene, llega un aviso a
-    Admin (y un recordatorio al día) y los demás salen igual. Al cambiarle la portada con `covers`, sale en los 5 minutos siguientes.
+    Admin (y un recordatorio al día) y los demás salen igual. Al cambiarle la portada con `covers`, sale en los 5 minutos siguientes. Deshacer la portada de uno programado también lo retiene.
   - Si aun así no hay ninguna, el artículo se queda **en borrador** sin portada y llega el aviso al canal Admin con el motivo (nunca la traza ni
     la clave). Con la IA caída, se para la pasada, como con cualquier otro paso.
   - Ese borrador **no se reintenta solo** (`needs_review`). Genera la portada con `covers --slug <slug>` (abajo) y prográmalo en el panel, o
@@ -311,10 +311,10 @@ estado. No cambia el texto, el slug ni las fechas (tampoco la de actualización)
    artículo por transacción. `--choose` cambia la elegida, también después de publicar. Se puede repetir.
 4. `covers --dir backups/portadas-<fecha> --undo [--slug <slug> …]`: vuelve a la portada, el alt y la imagen para compartir anteriores.
 
-Si algún artículo no queda como se pedía (portada cambiada a mano, ya no existe, o alt o imagen para compartir editados), termina con `INCOMPLETO` y código 1.
+Si algún artículo no queda como se pedía (no se pudo generar, archivo dañado, portada cambiada a mano, ya no existe, o alt o imagen para compartir editados), termina con `INCOMPLETO` y código 1.
 Un argumento que no haría nada en ese modo (p. ej. `--slug` al aplicar) o un slug que no está en el plan se rechazan sin tocar nada.
 
-**Los programados, antes de su hora.** Empieza siempre por ellos: entran los primeros, por ser los más recientes. Genera, revisa y aplica, y comprueba que
+**Los programados, antes de su hora.** Empieza siempre por ellos, con el `--slug` que da la consulta de abajo (uno retenido puede no ser de los primeros con `--limit`). Genera, revisa y aplica, y comprueba que
 llevan la nueva antes de que venzan: no debe quedar ninguna fila con `/portada-<id>.webp` sin variante en
 
 ```sql

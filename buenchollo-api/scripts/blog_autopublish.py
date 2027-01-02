@@ -187,15 +187,14 @@ async def _requeue(args) -> int:
     from app.modules.blog_autopublish.infrastructure.factory import COVER_DIR
 
     async with job_session(get_settings()) as session:
-        outcomes = await each(
-            args.drive_folder_id,
-            lambda folder_id: requeue(session, folder_id, Path(args.backup_dir), dry_run=args.dry_run),
-            session,
-        )
-    for outcome in outcomes:
-        if outcome.ok and not outcome.detail and not args.dry_run:
-            # Lo pide una persona: vuelve a haber intentos de portada. Las ya pagadas se aprovechan.
-            allow_retry(COVER_DIR, outcome.item)
+        async def again(folder_id: str) -> str | None:
+            if not args.dry_run:
+                # Lo pide una persona: vuelve a haber intentos de portada y las ya pagadas se aprovechan.
+                # Antes de tocar la base de datos: si falla, se puede repetir.
+                allow_retry(COVER_DIR, folder_id)
+            return await requeue(session, folder_id, Path(args.backup_dir), dry_run=args.dry_run)
+
+        outcomes = await each(args.drive_folder_id, again, session)
     return _print_outcomes(outcomes, "se puede devolver a la cola" if args.dry_run else "vuelve a la cola")
 
 

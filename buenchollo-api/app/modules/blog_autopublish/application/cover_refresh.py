@@ -162,8 +162,7 @@ def _generate(item: Item, row, covers: CoverGenerator, download, directory: Path
     finally:
         item.discarded = job.discarded
     item.rejected = dict(result.rejected)
-    for cover in (result.best, *result.others):
-        (folder / f"{cover.kind}.webp").write_bytes(cover.image)
+    for cover in (result.best, *result.others):  # los archivos ya los ha guardado `job`
         item.alts[cover.kind] = cover.alt
     item.kind = result.best.kind
 
@@ -228,11 +227,21 @@ async def _apply(
     _write_plan(directory, items)
     report = []
     for item in items:
-        if item.error or item.slug in skip:
+        if item.slug in skip:
+            continue
+        if item.error:
+            report.append(Outcome(item.slug, f"sin portada que aplicar: {item.error}", conflict=True))
+            continue
+        paid = CoverJob(directory / safe_name(item.slug)).covers
+        if damaged := [kind for kind in item.alts if kind not in item.urls and kind not in paid]:
+            report.append(Outcome(
+                item.slug, f"NO se toca: falta o está dañado el archivo de {', '.join(damaged)}; genérala en otra carpeta",
+                conflict=True,
+            ))
             continue
         for kind in item.alts:
             if kind not in item.urls:
-                data = (directory / safe_name(item.slug) / f"{kind}.webp").read_bytes()
+                data = paid[kind].image
                 # Si se cortó justo tras subirla, se sube con el mismo nombre y no se duplica.
                 item.urls[kind] = store.upload(cover_path(item.slug, kind, data), data, "image/webp")
                 _write_plan(directory, items)  # antes de tocar el artículo: `undo` lo necesita

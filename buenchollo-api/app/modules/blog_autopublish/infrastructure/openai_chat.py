@@ -44,7 +44,7 @@ def post_openai(
     fallo, tras los reintentos que procedan, es `AIUnavailableError`.
 
     `not_billed` (imágenes, que cuestan): se llama por cada envío que consta que no se
-    cobra. Si no consta (plazo agotado, corte a medias, error de la pasarela), no se
+    cobra. Si no consta (plazo agotado, corte a medias, error 5xx), no se
     reenvía: la imagen puede estar hecha y pagada."""
     for delay in (*RETRY_DELAYS, None):
         try:
@@ -57,7 +57,7 @@ def post_openai(
             code, _ = _error(resp)
             reason = describe(resp)
             retry = resp.status_code >= 500 or (resp.status_code == 429 and code not in _NO_RETRY_CODES)
-            clear = resp.status_code < 500 or (resp.status_code in (500, 503) and any(_error(resp)))
+            clear = resp.status_code < 500  # un 5xx no dice si llegó a hacerla, traiga o no un mensaje
         if not_billed:
             if clear:
                 not_billed()

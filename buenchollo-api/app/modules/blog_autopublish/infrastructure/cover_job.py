@@ -27,7 +27,7 @@ _LOCK = ".lock"
 class CoverWorkspaceError(ServiceUnavailableError):
     """No se puede guardar lo que se paga (o lo está usando otro proceso): no se gasta nada."""
 
-    what = "la carpeta de trabajo de las portadas"
+    what = "el disco de las portadas"
 
 
 def safe_name(text: str) -> str:
@@ -59,6 +59,10 @@ def exclusive(directory: Path) -> Iterator[None]:
         yield
 
 
+def _digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
 class CoverJob:
     """Sin carpeta, solo en memoria."""
 
@@ -76,13 +80,18 @@ class CoverJob:
         self.rejected: dict[str, str] = state.get("rejected", {})  # de las actuales, por variante
         self.discarded: list[dict[str, str]] = state.get("discarded", [])  # kind, alt, reason y file
         self.reasons: list[str] = state.get("reasons", [])
-        self.covers = {
-            kind: GeneratedCover(kind, (directory / f"{kind}.webp").read_bytes(), alt)
-            for kind, alt in state.get("covers", {}).items()
-            if (directory / f"{kind}.webp").exists()
-        }
+        self.covers: dict[str, GeneratedCover] = {}
+        for kind, saved in state.get("covers", {}).items():
+            file = directory / f"{kind}.webp"
+            image = file.read_bytes() if file.exists() else b""
+            if _digest(image) == saved["sha256"]:  # si no, está a medias o no es la que se revisó
+                self.covers[kind] = GeneratedCover(kind, image, saved["alt"])
         if self.best not in self.covers:
             self.best = None
+
+    def spent(self) -> int:
+        """Lo que se ha avanzado hacia los topes."""
+        return sum(self.paints.values()) + self.bad_scenes
 
     def missing(self) -> tuple[str, ...]:
         """Variantes que faltan y aún se pueden pedir."""
@@ -115,9 +124,9 @@ class CoverJob:
     def discard_all(self) -> None:
         """Ninguna vale: se apartan, con su motivo, para pedir otras."""
         for kind, cover in self.covers.items():
-            name = f"{kind}-descartada-{self.paints.get(kind, 0)}.webp"
+            name = f"{kind}-descartada-{len(self.discarded) + 1}.webp"
             if self._directory:
-                os.replace(self._directory / f"{kind}.webp", self._directory / name)
+                self._write(name, cover.image)
             self.discarded.append({"kind": kind, "alt": cover.alt, "reason": self.rejected.get(kind, ""), "file": name})
         self.covers, self.rejected = {}, {}
         self.save()
@@ -138,7 +147,9 @@ class CoverJob:
             "paints": self.paints, "scenes": self.scenes, "bad_scenes": self.bad_scenes,
             "bad_reviews": self.bad_reviews, "best": self.best, "rejected": self.rejected,
             "discarded": self.discarded, "reasons": self.reasons,
-            "covers": {kind: cover.alt for kind, cover in self.covers.items()},
+            "covers": {
+                kind: {"alt": cover.alt, "sha256": _digest(cover.image)} for kind, cover in self.covers.items()
+            },
         }
         self._write(_STATE, json.dumps(state, ensure_ascii=False, indent=2).encode())
 

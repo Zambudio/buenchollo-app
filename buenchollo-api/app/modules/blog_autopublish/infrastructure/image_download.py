@@ -62,7 +62,7 @@ def _image(data: bytes) -> bytes:
         with Image.open(io.BytesIO(data), formats=FORMATS) as picture:
             if picture.width * picture.height > MAX_PIXELS:
                 raise ImageDownloadError("la imagen es demasiado grande")
-            picture.verify()
+            picture.load()  # entera: una a medias fallaría más tarde
     except ImageDownloadError:
         raise
     except Exception as exc:  # Pillow lanza de todo con un archivo dañado

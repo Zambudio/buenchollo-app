@@ -20,29 +20,28 @@ NOTE = "Retenido: le tocaba salir con la portada antigua"
 REMINDER = timedelta(hours=24)
 
 
-async def hold_old_covers(session: AsyncSession, due: Sequence[BlogPost]) -> set[str]:
-    """Ids de los que no deben publicarse todavía."""
-    old = {post.id: (post.slug, post.title) for post in due if is_old_cover(post.cover_image_url)}
-    if not old:
-        return set()
-    records = (
-        await session.execute(select(BlogDriveImport).where(BlogDriveImport.post_id.in_(old)))
-    ).scalars().all()
-    now = datetime.now(timezone.utc)
-    alerts = []
-    for record in records:
-        if NOTE in record.notes and record.updated_at > now - REMINDER:
-            continue
-        record.notes = [*(note for note in record.notes if note != NOTE), NOTE]
-        record.updated_at = now
-        slug, title = old[record.post_id]
-        alerts.append(
-            f"⏸️ Blog: «{title}» no se publica porque aún lleva la portada antigua.\n"
-            f"Genera y aplica la nueva con covers --slug {slug} y saldrá solo en los 5 minutos siguientes."
-        )
-    held = {record.post_id for record in records}
-    if alerts:
+class OldCoverGuard:
+    async def holds(self, session: AsyncSession, post: BlogPost) -> bool:
+        if not is_old_cover(post.cover_image_url):
+            return False
+        ours = await session.execute(select(BlogDriveImport.id).where(BlogDriveImport.post_id == post.id).limit(1))
+        return ours.first() is not None
+
+    async def warn(self, session: AsyncSession, held: Sequence[BlogPost]) -> None:
+        posts = {post.id: (post.slug, post.title) for post in held}
+        records = await session.execute(select(BlogDriveImport).where(BlogDriveImport.post_id.in_(posts)))
+        now = datetime.now(timezone.utc)
+        alerts = []
+        for record in records.scalars():
+            if NOTE in record.notes and record.updated_at > now - REMINDER:
+                continue
+            record.notes = [*(note for note in record.notes if note != NOTE), NOTE]
+            record.updated_at = now
+            slug, title = posts[record.post_id]
+            alerts.append(
+                f"⏸️ Blog: «{title}» no se publica porque aún lleva la portada antigua.\n"
+                f"Genera y aplica la nueva con covers --slug {slug} y saldrá solo en los 5 minutos siguientes."
+            )
         await session.commit()  # antes de avisar: como mucho, un aviso
-    for text in alerts:
-        await events.publish(events.AdminAlert(text=text))
-    return held
+        for text in alerts:
+            await events.publish(events.AdminAlert(text=text))

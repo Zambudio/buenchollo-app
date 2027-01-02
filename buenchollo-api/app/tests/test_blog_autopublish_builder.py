@@ -173,6 +173,8 @@ class FakeCovers:
         if self.error:
             raise self.error
         context, detail, person = (GeneratedCover(kind, _png(), f"Ilustración de {kind}") for kind in KINDS)
+        for cover in (context, detail, person) if job else ():
+            job.add(cover)  # como el generador de verdad
         return CoverSet(best=detail, others=(context, person))
 
 

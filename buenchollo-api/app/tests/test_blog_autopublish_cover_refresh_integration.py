@@ -8,7 +8,8 @@ from urllib.parse import urlsplit
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 import app.modules.users.domain.models  # noqa: F401
@@ -157,7 +158,9 @@ async def test_una_simulacion_cortada_sigue_por_donde_iba(session, posts, tmp_pa
 async def test_el_que_falla_no_se_aplica_y_se_reintenta(session, posts, tmp_path):
     items = await _plan(session, posts[:1], tmp_path, FakeCovers(CoverGenerationError("rechazada")))
     assert "rechazada" in items[0].error
-    assert await cover_refresh.apply(session, Store(), tmp_path) == []
+    (outcome,) = await cover_refresh.apply(session, Store(), tmp_path)
+    assert outcome.conflict and "rechazada" in outcome.detail
+    assert await cover_refresh.apply(session, Store(), tmp_path, skip=[posts[0].slug]) == []
     items = await _plan(session, posts[:1], tmp_path, FakeCovers())
     assert (len(items), items[0].error, items[0].kind) == (1, None, "detalle")
 
@@ -283,7 +286,7 @@ async def test_el_programado_con_la_portada_antigua_espera_y_los_demas_salen(ses
             return [post for post in await due() if post.id in ours]
 
         repo.get_due_scheduled = only_ours
-        await _publish_due_posts(repo, publish_guard.hold_old_covers)
+        await _publish_due_posts(repo, publish_guard.OldCoverGuard())
         await session.commit()
         return [(await _row(session, post))["status"] for post in posts]
 
@@ -296,3 +299,100 @@ async def test_el_programado_con_la_portada_antigua_espera_y_los_demas_salen(ses
     finally:
         await session.execute(delete(BlogDriveImport).where(BlogDriveImport.id.in_([record.id for record in records])))
         await session.commit()
+
+
+async def _publisher_post(session, post, cover):
+    past = datetime.now(timezone.utc) - timedelta(minutes=1)
+    await _edit(session, post, status="scheduled", scheduled_for=past, published_at=None, cover_image_url=cover)
+    session.add(BlogDriveImport(
+        drive_folder_id=f"{post.slug}-dir", folder_name="x", status="scheduled", post_id=post.id, missing=[], notes=[],
+    ))
+    await session.commit()
+
+
+@pytest.mark.parametrize("meanwhile", ["portada", "aplazado"])
+async def test_lo_que_cambia_tras_leerlo_el_worker_se_respeta(session, posts, alerts, meanwhile):
+    """Un `covers --undo` (o el panel) confirma entre la lectura de los programados y la publicación."""
+    base, post = "https://cdn/blog-images/autopublish/x/", posts[0]
+    await _publisher_post(session, post, base + "portada-persona-ab.webp")
+    repo = BlogPostRepository(session)
+    due = repo.get_due_scheduled
+    other_engine = create_async_engine(_DB_URL, connect_args={"statement_cache_size": 0})
+
+    async def read_then_change():
+        found = [entity for entity in await due() if entity.id == post.id]
+        async with AsyncSession(other_engine) as other:
+            await _edit(other, post, **(
+                {"cover_image_url": base + "portada-ab12cd34ef.webp"} if meanwhile == "portada"
+                else {"scheduled_for": NEWEST}
+            ))
+        return found
+
+    repo.get_due_scheduled = read_then_change
+    try:
+        assert await _publish_due_posts(repo, publish_guard.OldCoverGuard()) == 0
+        await session.commit()
+        assert (await _row(session, post))["status"] == "scheduled"
+        assert len(alerts) == (1 if meanwhile == "portada" else 0)
+    finally:
+        await other_engine.dispose()
+        await session.execute(delete(BlogDriveImport).where(BlogDriveImport.post_id == post.id))
+        await session.commit()
+
+
+async def test_la_portada_no_cambia_entre_la_comprobacion_y_la_publicacion(session, posts, alerts):
+    base, post = "https://cdn/blog-images/autopublish/x/", posts[0]
+    await _publisher_post(session, post, base + "portada-persona-ab.webp")
+    other_engine = create_async_engine(_DB_URL, connect_args={"statement_cache_size": 0})
+
+    class Meanwhile(publish_guard.OldCoverGuard):
+        async def holds(self, session, due):
+            held = await super().holds(session, due)
+            async with AsyncSession(other_engine) as other:
+                await other.execute(text("SET LOCAL lock_timeout = '200ms'"))
+                with pytest.raises(DBAPIError, match="lock timeout"):
+                    await _edit(other, post, cover_image_url=base + "portada-ab12cd34ef.webp")
+            return held
+
+    repo = BlogPostRepository(session)
+    due = repo.get_due_scheduled
+
+    async def only_ours():
+        return [entity for entity in await due() if entity.id == post.id]
+
+    repo.get_due_scheduled = only_ours
+    try:
+        assert await _publish_due_posts(repo, Meanwhile()) == 1
+        await session.commit()
+    finally:
+        await other_engine.dispose()
+        await session.execute(delete(BlogDriveImport).where(BlogDriveImport.post_id == post.id))
+        await session.commit()
+
+
+@pytest.mark.parametrize("when", ["antes de cerrar el plan", "despues"])
+async def test_un_archivo_a_medias_no_se_publica(session, posts, tmp_path, monkeypatch, when):
+    post, store = posts[0], Store()
+    before = await _row(session, post)
+    file = tmp_path / post.slug / "detalle.webp"
+    if when == "despues":
+        await _plan(session, [post], tmp_path, FakeCovers())
+        file.write_bytes(b"RIFF")
+        (outcome,) = await cover_refresh.apply(session, store, tmp_path)
+        assert outcome.conflict and "detalle" in outcome.detail
+        assert store.uploads == [] and await _row(session, post) == before
+        return
+
+    def dies(*_args):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(cover_refresh, "_write_plan", dies)
+        await _plan(session, [post], tmp_path, FakeCovers())
+    paid = file.read_bytes()
+    await session.rollback()
+    await _plan(session, [post], tmp_path, FakeCovers())
+    uploaded = []
+    store.upload = lambda path, data, _type: uploaded.append(data) or f"https://cdn/blog-images/{path}"
+    await cover_refresh.apply(session, store, tmp_path)
+    assert paid in uploaded and all(data[:4] == b"\x89PNG" and len(data) > 50 for data in uploaded)

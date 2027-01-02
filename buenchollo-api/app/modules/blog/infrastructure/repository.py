@@ -56,6 +56,21 @@ class BlogPostRepository:
         result = await self.session.execute(self._base_query().where(BlogPost.id == post_id))
         return result.scalars().first()
 
+    async def lock_due(self, post_id: str) -> BlogPost | None:
+        """El artículo tal como está ahora, si sigue programado y vencido. Nadie lo cambia
+        hasta el final de la transacción."""
+        result = await self.session.execute(
+            select(BlogPost)
+            .where(
+                BlogPost.id == post_id,
+                BlogPost.status == "scheduled",
+                BlogPost.scheduled_for <= datetime.now(timezone.utc),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return result.scalar_one_or_none()
+
     async def lock_images(self, post_id: str) -> dict[str, str | None] | None:
         """Portada, alt e imagen para compartir actuales; nadie las cambia hasta el final de la transacción."""
         row = (
