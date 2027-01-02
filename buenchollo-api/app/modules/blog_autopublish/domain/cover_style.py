@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from collections.abc import Mapping
 
 CONTEXT, DETAIL, PERSON = "contexto", "detalle", "persona"
@@ -86,7 +85,6 @@ _WITH_PERSON = (
     "free space above the head. "
 )
 _WITHOUT_PERSON = "Still life: the product alone, nobody in the picture. "
-_SOMEONE = re.compile(r"\b(wom[ae]n|m[ae]n|person|people|someone|hands?|fingers?|feet|foot|she|he)\b", re.IGNORECASE)
 
 
 def kind_of(url: str | None) -> str | None:
@@ -119,7 +117,11 @@ def scene_request(title: str, slug: str, context: str, kinds: tuple[str, ...], r
     )
     avoid = "\n".join(f"- {alt}" for alt in recent)
     avoid = f"Portadas que salen al lado: no repitas su composición ni su personaje.\n{avoid}\n\n" if avoid else ""
-    shape = json.dumps({kind: {"scene": "…", "alt": "…"} for kind in kinds}, ensure_ascii=False)
+    shape = json.dumps(
+        {kind: {"scene": "…", "alt": "…", **({"person": True} if kind == PERSON else {})} for kind in kinds},
+        ensure_ascii=False,
+    )
+    person = f" «person», solo en «{PERSON}»: true si sale alguien, false si va el producto solo." if PERSON in kinds else ""
     return (
         f"Artículo de un blog de tecnología: «{title}».\n{context[:1500]}\n\n"
         "Eres el director de arte del blog. Las portadas son ilustraciones de cómic MINIMALISTAS: se ven en una tarjeta "
@@ -139,12 +141,12 @@ def scene_request(title: str, slug: str, context: str, kinds: tuple[str, ...], r
         "cómo está colocado, y el fondo con su color. Describe solo lo que se ve, no lo que falta. No menciones marcas, "
         "modelos, logotipos ni textos. «alt»: texto alternativo en español de lo que se ve, una frase de 60-140 caracteres, "
         "sin marcas, que empieza por «Ilustración de» y acaba con el color de esa portada, escrito igual que arriba y en español "
-        "(«… sobre fondo <color>»)."
+        f"(«… sobre fondo <color>»).{person}"
     )
 
 
-def paint_prompt(scene: str) -> str:
-    people = _WITH_PERSON if _SOMEONE.search(scene) else _WITHOUT_PERSON
+def paint_prompt(scene: str, person: bool) -> str:
+    people = _WITH_PERSON if person else _WITHOUT_PERSON
     return f"{HOUSE_STYLE}{_FRAMING}{people}Scene: {scene}"
 
 
@@ -170,15 +172,25 @@ def review_request(title: str, kinds: tuple[str, ...], recent_kinds: tuple[str, 
     )
 
 
-def read_scene(item: object) -> tuple[str, str] | None:
-    """Escena y alt de una variante, o `None` si no sirven."""
+# Cambia sola con cualquiera de los textos: lo guardado con otros no se reutiliza (`CoverJob.use_style`).
+STYLE_VERSION = hashlib.sha256(
+    "".join((
+        scene_request("", "", "", KINDS, ()), *_PALETTES.values(), *_PEOPLE,
+        paint_prompt("", True), paint_prompt("", False), review_request("", KINDS, ()),
+    )).encode()
+).hexdigest()[:12]
+
+
+def read_scene(item: object, kind: str) -> tuple[str, str, bool] | None:
+    """Escena, alt y si sale alguien (solo puede en «persona»), o `None` si no sirven."""
     if not isinstance(item, Mapping):
         return None
     scene, alt = item.get("scene"), item.get("alt")
-    if not isinstance(scene, str) or not isinstance(alt, str):
+    person = item.get("person") if kind == PERSON else False
+    if not isinstance(scene, str) or not isinstance(alt, str) or not isinstance(person, bool):
         return None
     scene, alt = " ".join(scene.split()), " ".join(alt.split())
-    return (scene, alt) if 0 < len(scene) <= MAX_SCENE and 0 < len(alt) <= MAX_ALT else None
+    return (scene, alt, person) if 0 < len(scene) <= MAX_SCENE and 0 < len(alt) <= MAX_ALT else None
 
 
 def read_review(answer: Mapping, kinds: tuple[str, ...]) -> tuple[str | None, dict[str, str]] | None:

@@ -102,22 +102,25 @@ def test_la_peticion_de_escenas_varia_con_el_articulo_y_es_estable():
 
 
 def test_el_estilo_pide_comic_minimalista_sin_texto_ni_ciudad():
-    prompt = paint_prompt("a robot")
+    prompt = paint_prompt("a robot", False)
     for rule in ("comic book", "minimalist", "NOT a 3D render", "no text", "single focal point", "no scenery"):
         assert rule in prompt
     assert "city" not in prompt and "skyline" not in prompt, "nombrarla hace que la pinte"
     assert prompt.endswith("Scene: a robot")
 
 
-@pytest.mark.parametrize(
-    ("scene", "someone"),
-    [("A woman around 30 holds a camera", True), ("Two hands on a keyboard", True),
-     ("A black handheld camera on a table", False), ("A manual shredder", False)],
-)
-def test_solo_se_habla_de_personas_y_manos_si_la_escena_las_lleva(scene, someone):
-    prompt = paint_prompt(scene)
-    assert ("five fingers" in prompt) is someone
-    assert ("nobody in the picture" in prompt) is not someone
+@pytest.mark.parametrize("scene", ["A black NAS on four rubber feet", "A round watch with two thin hands"])
+@pytest.mark.parametrize("someone", [True, False])
+def test_solo_la_variante_persona_lleva_a_alguien_y_si_lo_dice_la_ia(monkeypatch, scene, someone):
+    """Las patas de un NAS o las agujas de un reloj no son una persona."""
+    scenes = {kind: {"scene": f"{scene} {kind}", "alt": "a", "person": someone} for kind in KINDS}
+    api = OpenAI(scenes=scenes)
+    _generate(monkeypatch, api)
+    prompts = {call["json"]["prompt"].split()[-1]: call["json"]["prompt"] for call in api.painted}
+    for kind in KINDS:
+        expected = someone and kind == "persona"
+        assert ("five fingers" in prompts[kind]) is ("Exactly one person" in prompts[kind]) is expected
+        assert ("nobody in the picture" in prompts[kind]) is not expected
 
 
 def _colours(request):
@@ -188,7 +191,7 @@ class OpenAI:
             self.review_calls.append(content)
             return self._chat(self.reviews.pop(0))
         self.scene_calls.append(content)
-        answer = {kind: {"scene": f"scene {kind}", "alt": f"Ilustración de {kind}"} for kind in KINDS}
+        answer = {kind: {"scene": f"scene {kind}", "alt": f"Ilustración de {kind}", "person": True} for kind in KINDS}
         return self._chat(answer if self.scenes is None else self.scenes)
 
     @staticmethod

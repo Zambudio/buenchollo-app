@@ -17,6 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 
 from app.modules.blog_autopublish.domain.cover_style import (
+    STYLE_VERSION,
     paint_prompt,
     read_review,
     read_scene,
@@ -66,6 +67,7 @@ class OpenAICoverGenerator:
         self._chat = OpenAIChat(api_key, timeout)
 
     def generate(self, brief: CoverBrief, job: CoverJob) -> CoverSet:
+        job.use_style(STYLE_VERSION)
         while (missing := job.missing()) or job.needs_review():
             if missing:
                 before = job.spent()
@@ -94,9 +96,9 @@ class OpenAICoverGenerator:
             return
 
         def paint(kind: str) -> str | None:
-            scene, alt = job.scenes[kind]
+            scene, alt, person = job.scenes[kind]
             try:
-                image = self._paint(scene, kind, job)
+                image = self._paint(scene, person, kind, job)
                 job.add(GeneratedCover(kind, to_cover_webp(crop_to_cover(image)), alt))
             except ServiceUnavailableError:
                 raise
@@ -123,7 +125,7 @@ class OpenAICoverGenerator:
         request = scene_request(brief.title, brief.slug, brief.context, kinds, brief.recent_alts)
         photos = [_image_part(preview_jpeg(photo), "low") for photo in brief.photos[:MAX_PRODUCT_PHOTOS]]
         answer = self._chat.ask(self._text_model, [{"type": "text", "text": request}, *photos]) or {}
-        scenes = {kind: read_scene(answer.get(kind)) for kind in kinds}
+        scenes = {kind: read_scene(answer.get(kind), kind) for kind in kinds}
         if bad := [kind for kind, scene in scenes.items() if scene is None]:
             raise ValueError(f"respuesta sin escena o sin alt válidos para «{'», «'.join(bad)}»")
         job.scenes.update({kind: list(scene) for kind, scene in scenes.items()})
@@ -149,7 +151,7 @@ class OpenAICoverGenerator:
             job.discard_all()
         job.save()
 
-    def _paint(self, scene: str, kind: str, job: CoverJob) -> bytes:
+    def _paint(self, scene: str, person: bool, kind: str, job: CoverJob) -> bytes:
         def send() -> requests.Response:
             job.spend(kind)
             return requests.post(
@@ -157,7 +159,7 @@ class OpenAICoverGenerator:
                 headers={"Authorization": f"Bearer {self._api_key}"},
                 json={
                     "model": self._image_model,
-                    "prompt": paint_prompt(scene),
+                    "prompt": paint_prompt(scene, person),
                     "size": IMAGE_SIZE,
                     "quality": self._quality,
                     "n": 1,

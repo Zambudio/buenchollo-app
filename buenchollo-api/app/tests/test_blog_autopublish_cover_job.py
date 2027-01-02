@@ -114,6 +114,51 @@ def test_si_la_revision_se_cae_otra_pasada_solo_repite_la_revision(monkeypatch, 
     assert (len(api.painted), len(api.scene_calls), len(api.review_calls)) == (3, 1, 1)
 
 
+def _old_style(directory):
+    """Como lo dejó la versión anterior, que no apuntaba el estilo."""
+    state = json.loads((directory / "estado.json").read_text(encoding="utf-8"))
+    state.pop("style")
+    (directory / "estado.json").write_text(json.dumps(state), encoding="utf-8")
+
+
+def test_lo_guardado_con_otro_estilo_no_se_reutiliza_y_sus_intentos_cuentan(monkeypatch, tmp_path):
+    _generate(monkeypatch, OpenAI(), job=CoverJob(tmp_path))  # elegida, sin llegar a publicarse
+    _old_style(tmp_path)
+    assert set(CoverJob(tmp_path).covers) == set(KINDS), "`apply` sí publica un plan ya revisado"
+
+    api = OpenAI()
+    assert _generate(monkeypatch, api, job=CoverJob(tmp_path)).best
+    assert (len(api.painted), len(api.scene_calls), len(api.review_calls)) == (3, 1, 1)
+    job = CoverJob(tmp_path)
+    assert set(job.paints.values()) == {2} and len(list(tmp_path.glob("*-descartada-*.webp"))) == 3
+    _generate(monkeypatch, api, job=job)
+    assert len(api.painted) == 3, "con el mismo estilo se reutiliza"
+
+    _old_style(tmp_path)  # otro cambio, ya sin intentos
+    with pytest.raises(CoverGenerationError, match="otro estilo"):
+        _generate(monkeypatch, api, job=CoverJob(tmp_path))
+    assert len(api.painted) == 3
+
+
+def test_una_escena_de_otro_estilo_no_se_pinta(monkeypatch, tmp_path):
+    job = CoverJob(tmp_path)
+    job.scenes = {kind: ["a rainy city", "alt"] for kind in KINDS}
+    job.save()
+    api = OpenAI()
+    _generate(monkeypatch, api, job=CoverJob(tmp_path))
+    assert len(api.scene_calls) == 1 and not any("city" in call["json"]["prompt"] for call in api.painted)
+
+
+def test_sin_revisiones_disponibles_no_se_paga_otro_estilo(monkeypatch, tmp_path):
+    with pytest.raises(CoverGenerationError):
+        _generate(monkeypatch, OpenAI([{}, {}]), job=CoverJob(tmp_path))
+    _old_style(tmp_path)
+    api = OpenAI()
+    with pytest.raises(CoverGenerationError, match="otro estilo"):
+        _generate(monkeypatch, api, job=CoverJob(tmp_path))
+    assert api.painted == api.scene_calls == []
+
+
 def test_los_intentos_suman_entre_pasadas(monkeypatch, tmp_path):
     api = OpenAI([NONE_VALID] * 10)
     for _pass in range(3):
@@ -223,7 +268,7 @@ def test_tras_un_corte_no_se_recupera_una_imagen_ilegible_ni_la_de_otro_intento(
 
 def test_una_vuelta_que_no_avanza_termina(monkeypatch):
     api = OpenAI()
-    monkeypatch.setattr(openai_cover_generator, "paint_prompt", lambda scene: 1 / 0)
+    monkeypatch.setattr(openai_cover_generator, "paint_prompt", lambda *_args: 1 / 0)
     monkeypatch.setattr(CoverJob, "spend", lambda self, kind, amount=1: 1 / 0)
     with pytest.raises(CoverGenerationError, match="ZeroDivisionError"):
         _generate(monkeypatch, api)
@@ -322,7 +367,14 @@ def test_una_revision_contradictoria_se_pide_otra_vez_sin_repintar(monkeypatch):
              {"scene": "s" * 3001, "alt": "a"}, {"scene": 1, "alt": "a"}],
 )
 def test_una_escena_o_un_alt_fuera_de_medida_no_valen(item):
-    assert read_scene(item) is None
+    assert read_scene(item, "detalle") is None
+
+
+@pytest.mark.parametrize("person", [None, "false", 0])
+def test_la_variante_persona_tiene_que_decir_si_sale_alguien(person):
+    item = {"scene": "s", "alt": "a", "person": person}
+    assert read_scene(item, "persona") is None
+    assert read_scene(item, "detalle") == ("s", "a", False)
 
 
 # ── descargas, rutas y HTML ───────────────────────────────────────────────────

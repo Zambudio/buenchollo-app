@@ -98,7 +98,7 @@ otra a tiempo para ese día.
     sobre el color de fondo) y `persona` (alguien usándolo solo si ayuda a entenderlo; si no, el producto solo desde otro ángulo). La IA
     de texto mira las fotos de los productos y escribe las tres escenas con su alt; la de imagen las pinta a 1536 × 864 (16:9) solo con
     ese texto. No se le da ninguna imagen: con las fotos copiaba los logotipos y, con la cabecera de la web de referencia, su ciudad y su exceso de detalle.
-    Las personas y las manos solo se nombran si la escena las lleva: si no, las pintaba en todas.
+    Las personas y las manos solo se nombran en la variante `persona`, y si la IA dice que sale alguien (`person`): si no, las pintaba en todas.
   - **Cuál se publica**: la IA las revisa (estilo, textos o logotipos, producto reconocible y entero, manos), rechaza las recargadas y las que llevan ciudad
     o paisaje, y elige la más simple; a igualdad, de tipo distinto al de las dos últimas portadas. Las otras se suben también y su dirección queda en `notes` de `blog_drive_imports`, con el motivo si las rechazó.
     Puede haber menos de tres si OpenAI se niega a pintar alguna. Una respuesta que no es la pedida o se contradice (elige una que ella misma
@@ -110,6 +110,8 @@ otra a tiempo para ese día.
     después falla Storage, la revisión o la base de datos, la siguiente pasada sigue desde ahí. El tope es de **dos imágenes por variante (seis por
     artículo) entre todas las pasadas**; al agotarse, borrador con aviso. Una petición sin respuesta clara (plazo agotado, corte, error 5xx) no se reenvía y
     cuenta; un rechazo que no se cobra (sin saldo, demasiadas peticiones, modelo retirado) no cuenta. Con OpenAI dando errores 5xx, a la tercera pasada el artículo queda en borrador. `requeue` devuelve los intentos y aprovecha lo pagado.
+    Si entre medias cambian los textos de `cover_style.py`, lo guardado con los anteriores se aparta y se pide otra vez con los intentos que queden; sin
+    ellos, borrador con aviso. Aplicar un plan de `covers` ya revisado sí lo publica, aunque sea de otro estilo.
     Las carpetas de artículos ya publicados se pueden borrar.
   - **Programados antes de este cambio**: uno del publicador que aún lleve la portada antigua **no sale** a su hora. Se retiene, llega un aviso a
     Admin (y un recordatorio al día) y los demás salen igual. Al cambiarle la portada con `covers`, sale en los 5 minutos siguientes. Deshacer la portada de uno programado también lo retiene.
