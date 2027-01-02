@@ -338,6 +338,30 @@ y la imagen para compartir. Elige uno cuya variante `contexto` lleve varios prod
 - **Artículo abierto en el panel** desde antes de aplicar o deshacer: al guardar solo se envía lo editado, así que la portada se respeta. Si lo editado es la portada,
   su alt o la imagen para compartir, no se guarda y pide recargar.
 
+#### Copias del cambio del 2027-01-02
+
+En el share, en `buenchollo-api/backups/` (fuera de git; **no las borres**: sin ellas no funciona `--undo`). Cada carpeta lleva `plan.json`, `revision.html` y, por
+artículo, la portada anterior (`anterior.webp`) y las tres variantes.
+
+| Carpeta | Artículos |
+|---|---|
+| `portadas-20270102-piloto` | `mejores-nas-domesticos-2027` |
+| `portadas-20270102` | 38 aplicados; los 4 de las dos siguientes están en el plan, pero sin aplicar |
+| `portadas-20270102-repetidas` | `mejores-monitores-gaming-27-240hz-2026`, `mejores-enchufes-inteligentes-matter-2026`, `mejores-camaras-para-coche-de-2026---guia-de-dash-cams` |
+| `portadas-20270102-repetidas2` | `estaciones-meteorologicas-wifi-2026` |
+| `portadas-20270102-capturas` | Capturas de la web y estado de los artículos antes y después |
+
+Volver a las anteriores (todas; con `--slug <slug>`, solo esas, en la carpeta que le toca). Las antiguas siguen en Storage:
+
+```bash
+for d in portadas-20270102 portadas-20270102-repetidas portadas-20270102-repetidas2 portadas-20270102-piloto; do
+  sudo -n /volume1/@appstore/ContainerManager/usr/bin/docker exec buenchollo-scheduler \
+    python scripts/blog_autopublish.py covers --dir backups/$d --undo
+done
+```
+
+Antes de que salga el artículo del piloto (2-ene a las 21:00), deshacer el suyo lo retiene.
+
 ## Problemas conocidos
 
 - **Nombres que pueden quedar cortos**: «Xperia 1 V» y «5 V» (la V se lee como voltios), «Smart Band 9 Pack», «70mai» y otros dos casos. Detalle en la TD-123

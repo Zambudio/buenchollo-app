@@ -54,7 +54,7 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
   después de las optimizaciones del 2026-12-13: con los dos proyectos debe quedar por debajo de
   ~150 MB/día (5 GB al mes). Si no, siguiente paso acordado con el propietario: mover la base de
   datos al NAS. La publicación automática (PR #188) sumará hasta ~26 MB/día y está en marcha desde el 2026-12-23: tenerla en cuenta al mirar. Las portadas
-  ilustradas del blog pesan ~250 KB, frente a ~70 KB de media de las anteriores: mirarlo también tras aplicarlas. Ver [ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md).
+  ilustradas del blog, en producción desde el 2027-01-02, pesan 203 KB de media, frente a 88 KB las anteriores: mirar también su efecto. Ver [ADR-028](../adr/ADR-028-presupuesto-transferencia-supabase.md).
 
 ## 🟠 Media — auditoría técnica 2026-11-18 (pendiente)
 
