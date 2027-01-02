@@ -97,7 +97,8 @@ otra a tiempo para ese día.
   - **Paleta**: fondo `#1E66DC` donde da la luz y `#0E3F98` en los bordes (el azul de las letras del logo), sombra `#0A2C70`. El producto, en blanco y
     grafito con detalles en cian y uno pequeño en ámbar, aunque el real sea de otro color: así combinan todas y ninguno se pierde en el azul.
   - **El fondo no lo pinta la IA**: entrega el producto en PNG sin fondo y `cover_canvas.py` lo limpia (quita velos y resplandores), lo escala por superficie, lo centra y le pone el
-    azul, la luz y la sombra, iguales en todas. Si la imagen no viene recortada, cuenta como fallida y se repite.
+    azul, la luz y la sombra, iguales en todas. Si la imagen no viene recortada, trae el producto cortado
+    por el borde o lo mete en un recuadro, cuenta como fallida y se repite.
   - **Tres variantes** por artículo: `frontal`, `angulo` (de tres cuartos) y `uso` (con la pieza suya que mejor explica para qué sirve). La IA
     de texto mira las fotos de los productos y escribe las tres escenas con su alt; la de imagen las pinta solo con ese texto: con las fotos copiaba los logotipos.
     Nunca llevan personas. Las publicadas con estilos anteriores son `contexto`, `detalle` y `persona`, y se siguen reconociendo.
@@ -110,7 +111,7 @@ otra a tiempo para ese día.
     después falla Storage, la revisión o la base de datos, la siguiente pasada sigue desde ahí. El tope es de **dos imágenes por variante (seis por
     artículo) entre todas las pasadas**; al agotarse, borrador con aviso. Una petición sin respuesta clara (plazo agotado, corte, error 5xx) no se reenvía y
     cuenta; un rechazo que no se cobra (sin saldo, demasiadas peticiones, modelo retirado) no cuenta. Con OpenAI dando errores 5xx, a la tercera pasada el artículo queda en borrador. `requeue` devuelve los intentos y aprovecha lo pagado.
-    Si entre medias cambian los textos o la paleta de `cover_style.py`, lo guardado con los anteriores se aparta y se pide otra vez con los intentos que queden; sin
+    Si entre medias cambian los textos o la paleta de `cover_style.py`, lo guardado con los anteriores se aparta y se pide otra vez con los intentos que queden (seis por artículo en total, también si las variantes cambian de nombre); sin
     ellos, borrador con aviso. Aplicar un plan de `covers` ya revisado sí lo publica, aunque sea de otro estilo.
     Las carpetas de artículos ya publicados se pueden borrar.
   - **Programados antes de este cambio**: uno del publicador que aún lleve la portada antigua **no sale** a su hora. Se retiene, llega un aviso a

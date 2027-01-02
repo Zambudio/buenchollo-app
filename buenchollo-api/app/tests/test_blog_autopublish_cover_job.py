@@ -2,6 +2,7 @@
 después, los intentos suman entre pasadas, una carpeta es de un solo proceso y nada que
 venga de la IA o de la base de datos se usa sin comprobar. Sin servicios reales."""
 
+import hashlib
 import io
 import json
 import subprocess
@@ -138,6 +139,44 @@ def test_lo_guardado_con_otro_estilo_no_se_reutiliza_y_sus_intentos_cuentan(monk
     with pytest.raises(CoverGenerationError, match="otro estilo"):
         _generate(monkeypatch, api, job=CoverJob(tmp_path))
     assert len(api.painted) == 3
+
+
+def _urban_job(directory, paints, painting=()):
+    """`estado.json` como lo escribía la versión desplegada el 2027-01-02, con sus tres variantes."""
+    covers = {}
+    for kind in ("contexto", "detalle", "persona"):
+        (directory / f"{kind}.webp").write_bytes(image := _webp())
+        if kind not in painting:
+            covers[kind] = {"alt": f"Ciudad, {kind}", "sha256": hashlib.sha256(image).hexdigest()}
+    (directory / "estado.json").write_text(json.dumps({
+        "paints": paints, "scenes": {kind: ["a rainy city", f"Ciudad, {kind}"] for kind in painting}, "bad_scenes": 0,
+        "bad_reviews": 0, "best": None if painting else "detalle", "rejected": {}, "discarded": [], "reasons": [],
+        "painting": list(painting), "covers": covers,
+    }), encoding="utf-8")
+
+
+@pytest.mark.parametrize(("paints", "left"), [
+    ({"contexto": 2, "detalle": 2, "persona": 2}, 0), ({"contexto": 2, "detalle": 2, "persona": 1}, 1),
+    ({"contexto": 2, "detalle": 1}, 3), ({"persona": 1}, 5),
+])
+def test_los_intentos_de_las_variantes_de_antes_cuentan_en_las_de_ahora(monkeypatch, tmp_path, paints, left):
+    _urban_job(tmp_path, paints)
+    api = OpenAI()
+    monkeypatch.setattr(openai_cover_generator, "read_review", lambda _answer, kinds: (None, dict.fromkeys(kinds, "no vale")))
+    api.reviews = [NONE_VALID] * 6
+    for _pass in range(3):
+        with pytest.raises(CoverGenerationError):
+            _generate(monkeypatch, api, job=CoverJob(tmp_path))
+    assert len(api.painted) == left, "seis por artículo, sumando las de antes"
+
+
+def test_las_portadas_de_antes_se_apartan_enteras_aunque_una_quedara_sin_apuntar(monkeypatch, tmp_path):
+    _urban_job(tmp_path, {"contexto": 1, "detalle": 1, "persona": 1}, painting=("persona",))
+    assert set(CoverJob(tmp_path).covers) == {"contexto", "detalle", "persona"}
+    result = _generate(monkeypatch, OpenAI(), job=CoverJob(tmp_path))
+    assert {cover.kind for cover in (result.best, *result.others)} == set(KINDS)
+    assert {old["kind"] for old in CoverJob(tmp_path).discarded} == {"contexto", "detalle", "persona"}
+    assert len(list(tmp_path.glob("*-descartada-*.webp"))) == 3
 
 
 def test_una_escena_de_otro_estilo_no_se_pinta(monkeypatch, tmp_path):

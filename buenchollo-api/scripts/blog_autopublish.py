@@ -456,7 +456,7 @@ def main() -> None:
                         help="Con --dry-run: también los que ya tienen portada ilustrada")
     covers.add_argument("--skip", nargs="+", default=[], help="Al aplicar: artículos que se dejan como están")
     covers.add_argument("--choose", nargs="+", default=[], metavar="SLUG=VARIANTE", type=_choice,
-                        help="Al aplicar: publica otra variante (frontal, angulo o uso; en un plan anterior, las suyas)")
+                        help="Al aplicar: publica otra variante (frontal, angulo o uso)")
 
     sub.add_parser("run-job")
     sub.add_parser("status")

@@ -112,11 +112,14 @@ def test_ninguna_variante_pide_personas_aunque_la_pieza_se_llame_igual(monkeypat
 # ── lienzo ────────────────────────────────────────────────────────────────────
 
 
-def _cut(size=(300, 300), box=(100, 100, 200, 200), colour=(255, 255, 255, 254), veil=None):
+def _cut(size=(300, 300), box=(100, 100, 200, 200), colour=(255, 255, 255, 254), veil=None, ink=(0, 0, 0), rest=None):
     picture = Image.new("RGBA", size, (0, 0, 0, 0))
     if veil:
         picture.paste((200, 220, 255, veil), (0, 0, size[0], size[1]))
-    picture.paste(colour, box)
+    picture.paste((*ink, colour[3]), box)  # el contorno de tinta
+    picture.paste(colour, (box[0] + 5, box[1] + 5, box[2] - 5, box[3] - 5))
+    if rest:
+        picture.paste((255, 255, 255, 254), rest)
     out = io.BytesIO()
     picture.save(out, "PNG")
     return out.getvalue()
@@ -129,7 +132,7 @@ def _cover(image):
 
 
 def _product_box(cover):
-    return cover.convert("L").point(lambda value: 255 if value > 200 else 0).getbbox()
+    return cover.convert("L").point(lambda value: 255 if value > 200 or value < 8 else 0).getbbox()
 
 
 def test_el_fondo_es_el_mismo_azul_pinte_lo_que_pinte_la_ia():
@@ -155,9 +158,19 @@ def test_un_velo_alrededor_no_llega_a_la_portada():
         assert veiled.crop(area).tobytes() == clean.crop(area).tobytes()
 
 
+@pytest.mark.parametrize("rest", [(0, 0, 1, 1), (290, 10, 296, 16)])
+def test_un_resto_suelto_ni_descentra_el_producto_ni_sale(rest):
+    assert _cover(_cut(rest=rest)).tobytes() == _cover(_cut()).tobytes()
+
+
+def test_una_segunda_pieza_del_producto_se_conserva():
+    assert _cover(_cut(rest=(220, 130, 250, 160))).tobytes() != _cover(_cut()).tobytes()
+
+
 @pytest.mark.parametrize("image", [
-    _cut(box=(0, 0, 300, 300)), _cut(box=(0, 0, 5, 5)), _cut(colour=(255, 255, 255, 60)),
-], ids=["con fondo", "casi vacia", "borrada"])
+    _cut(box=(0, 0, 300, 300)), _cut(box=(100, 100, 111, 111)), _cut(colour=(255, 255, 255, 60)),
+    _cut(box=(0, 100, 120, 200)), _cut(box=(100, 180, 200, 300)), _cut(box=(20, 20, 280, 280), ink=(200, 220, 255)),
+], ids=["con fondo", "casi vacia", "borrada", "cortado a la izquierda", "cortado por abajo", "fondo con margen transparente"])
 def test_sin_producto_recortado_no_hay_portada(image):
     with pytest.raises(ImageProcessingError):
         compose_cover(image)

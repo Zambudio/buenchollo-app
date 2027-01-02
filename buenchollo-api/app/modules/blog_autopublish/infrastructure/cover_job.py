@@ -110,12 +110,15 @@ class CoverJob:
             self.best = None
 
     def use_style(self, style: str) -> None:
-        """Lo hecho con otro estilo se aparta y no se publica. Los intentos gastados siguen contando."""
+        """Lo hecho con otro estilo se aparta y no se publica. Los intentos gastados siguen contando,
+        repartidos entre las variantes de ahora: las de antes podían llamarse de otra forma."""
         if self.style == style:
             return
         if self.covers or self.scenes:
             self.reasons.append("lo guardado era de otro estilo de portada")
         self.rejected = {kind: "de otro estilo de portada" for kind in self.covers}
+        each, extra = divmod(sum(self.paints.values()), len(KINDS))
+        self.paints = {kind: each + (index < extra) for index, kind in enumerate(KINDS)}
         self.style, self.best, self.scenes, self.painting = style, None, {}, []
         self.discard_all()
 
@@ -156,7 +159,8 @@ class CoverJob:
 
     def _confirm(self, cover: GeneratedCover) -> None:
         found = {**self.covers, cover.kind: cover}
-        self.covers = {kind: found[kind] for kind in KINDS if kind in found}  # terminan en cualquier orden
+        # Terminan en cualquier orden. Las de otro estilo, al final: hay que apartarlas, no perderlas.
+        self.covers = {kind: found[kind] for kind in (*KINDS, *found) if kind in found}
         self.scenes.pop(cover.kind, None)
         if cover.kind in self.painting:
             self.painting.remove(cover.kind)

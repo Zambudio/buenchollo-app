@@ -18,22 +18,46 @@ from app.modules.blog_autopublish.domain.cover_style import (
     SHADOW,
     SHADOW_OFFSET,
 )
+from app.modules.blog_autopublish.infrastructure.cutout import label
 from app.modules.blog_autopublish.infrastructure.image_tools import ImageProcessingError
 
 SIZE = (1536, 864)  # 16:9
 _SOLID = 200  # opacidad desde la que es producto; por debajo, borde suavizado o humo
 _MIN_AREA = 0.01  # de lo que pintó la IA
 _MAX_AREA = 0.95
+_SPECK = 0.005  # de la pieza mayor: un trozo suelto más pequeño es un resto
+_MARGIN = 2  # px libres hasta el borde; con menos, el producto está cortado
+_DARK, _MIN_INK = 70, 0.5  # el contorno es de tinta (las muestras buenas pasan de 0,75); el de un recuadro de fondo, no
+
+
+def _without_specks(solid: np.ndarray) -> tuple[Image.Image, np.ndarray]:
+    """La silueta sin los restos sueltos, que descentrarían el producto, y esos restos."""
+    labels, _count = label(solid)
+    sizes = np.bincount(labels.ravel())
+    sizes[0] = 0  # el fondo
+    specks = solid & (sizes < _SPECK * sizes.max())[labels]
+    return Image.fromarray(np.where(solid & ~specks, 255, 0).astype(np.uint8)), specks
+
+
+def _check(picture: Image.Image, solid: Image.Image) -> None:
+    """Lo que el lienzo escondería a quien revisa la portada."""
+    mask = np.asarray(solid) > 0
+    if not _MIN_AREA <= mask.mean() <= _MAX_AREA:
+        raise ImageProcessingError("la imagen no trae el producto recortado, sin fondo")
+    left, top, right, bottom = solid.getbbox()
+    if min(left, top, picture.width - right, picture.height - bottom) < _MARGIN:
+        raise ImageProcessingError("el producto está cortado por el borde")
+    contour = mask & (np.asarray(solid.filter(ImageFilter.MinFilter(9))) == 0)
+    if (np.asarray(picture.convert("RGB").convert("L"))[contour] < _DARK).mean() < _MIN_INK:
+        raise ImageProcessingError("el producto viene dentro de un recuadro de fondo o sin contorno")
 
 
 def _cut_out(image: bytes) -> Image.Image:
     """El producto, recortado a su contorno. Fuera de él, la IA deja a veces un velo o un resplandor: se quita."""
     picture = Image.open(io.BytesIO(image)).convert("RGBA")
     alpha = picture.getchannel("A")
-    solid = alpha.point(lambda value: 255 if value >= _SOLID else 0)
-    covered = np.count_nonzero(np.asarray(solid)) / (picture.width * picture.height)
-    if not _MIN_AREA <= covered <= _MAX_AREA:
-        raise ImageProcessingError("la imagen no trae el producto recortado, sin fondo")
+    solid, specks = _without_specks(np.asarray(alpha) >= _SOLID)
+    _check(picture, solid)
     # Lo que se alcanza desde fuera sin cruzar el producto. Dentro, un cristal puede ser translúcido.
     outside = Image.new("L", (picture.width + 2, picture.height + 2), 0)
     outside.paste(solid, (1, 1))
@@ -45,7 +69,7 @@ def _cut_out(image: bytes) -> Image.Image:
     ink = Image.new("RGB", picture.size, "white")
     ink.paste(picture, mask=solid)
     picture.paste(ink.filter(ImageFilter.MinFilter(5)), mask=outside)
-    clean = np.where(dirty, 0, np.asarray(alpha))
+    clean = np.where(dirty | specks, 0, np.asarray(alpha))
     # El modelo no pasa de 254: sin esto, el fondo se transparenta.
     clean = np.where(clean >= 250, 255, clean).astype(np.uint8)
     picture.putalpha(Image.fromarray(clean))

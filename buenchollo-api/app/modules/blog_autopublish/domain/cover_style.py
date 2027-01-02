@@ -106,7 +106,7 @@ def review_request(title: str, kinds: tuple[str, ...], recent_kinds: tuple[str, 
         "parece una ilustración de cómic con línea de tinta (parece una foto o un render 3D); hay algo más que el producto y "
         "sus piezas (personas, manos, muebles o un lugar; en una pantalla o una foto suya puede haber un dibujo simple); se lee algún texto, número o logotipo; el producto no es del tipo del "
         "artículo, no se reconoce, está cortado, deformado o no podría funcionar así (conectores o cables imposibles); se "
-        "pierde en el fondo azul o lleva colores vivos que no son cian o un detalle ámbar; o el contorno está sucio, con halo, "
+        "pierde en el fondo azul o lleva colores vivos que no son cian o un detalle ámbar; o viene dentro de un recuadro o con el contorno sucio, con halo, "
         "restos o trozos borrados. El fondo azul liso y la sombra plana son iguales en todas y están bien. Entre las válidas elige la "
         "que mejor explica el artículo a primera vista en una tarjeta pequeña."
         f"{variety} Responde solo JSON: {{\"best\": <número, o 0 si ninguna vale>, \"rejected\": "
