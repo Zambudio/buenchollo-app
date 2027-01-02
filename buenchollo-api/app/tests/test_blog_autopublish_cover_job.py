@@ -2,6 +2,7 @@
 después, los intentos suman entre pasadas, una carpeta es de un solo proceso y nada que
 venga de la IA o de la base de datos se usa sin comprobar. Sin servicios reales."""
 
+import hashlib
 import io
 import json
 import subprocess
@@ -110,8 +111,91 @@ def test_si_la_revision_se_cae_otra_pasada_solo_repite_la_revision(monkeypatch, 
 
     with pytest.raises(AIUnavailableError):
         _generate(monkeypatch, no_review, job=CoverJob(tmp_path))
-    assert _generate(monkeypatch, api, job=CoverJob(tmp_path)).best.kind == "contexto"
+    assert _generate(monkeypatch, api, job=CoverJob(tmp_path)).best.kind == "frontal"
     assert (len(api.painted), len(api.scene_calls), len(api.review_calls)) == (3, 1, 1)
+
+
+def _old_style(directory):
+    """Como lo dejó la versión anterior, que no apuntaba el estilo."""
+    state = json.loads((directory / "estado.json").read_text(encoding="utf-8"))
+    state.pop("style")
+    (directory / "estado.json").write_text(json.dumps(state), encoding="utf-8")
+
+
+def test_lo_guardado_con_otro_estilo_no_se_reutiliza_y_sus_intentos_cuentan(monkeypatch, tmp_path):
+    _generate(monkeypatch, OpenAI(), job=CoverJob(tmp_path))  # elegida, sin llegar a publicarse
+    _old_style(tmp_path)
+    assert set(CoverJob(tmp_path).covers) == set(KINDS), "`apply` sí publica un plan ya revisado"
+
+    api = OpenAI()
+    assert _generate(monkeypatch, api, job=CoverJob(tmp_path)).best
+    assert (len(api.painted), len(api.scene_calls), len(api.review_calls)) == (3, 1, 1)
+    job = CoverJob(tmp_path)
+    assert set(job.paints.values()) == {2} and len(list(tmp_path.glob("*-descartada-*.webp"))) == 3
+    _generate(monkeypatch, api, job=job)
+    assert len(api.painted) == 3, "con el mismo estilo se reutiliza"
+
+    _old_style(tmp_path)  # otro cambio, ya sin intentos
+    with pytest.raises(CoverGenerationError, match="otro estilo"):
+        _generate(monkeypatch, api, job=CoverJob(tmp_path))
+    assert len(api.painted) == 3
+
+
+def _urban_job(directory, paints, painting=()):
+    """`estado.json` como lo escribía la versión desplegada el 2027-01-02, con sus tres variantes."""
+    covers = {}
+    for kind in ("contexto", "detalle", "persona"):
+        (directory / f"{kind}.webp").write_bytes(image := _webp())
+        if kind not in painting:
+            covers[kind] = {"alt": f"Ciudad, {kind}", "sha256": hashlib.sha256(image).hexdigest()}
+    (directory / "estado.json").write_text(json.dumps({
+        "paints": paints, "scenes": {kind: ["a rainy city", f"Ciudad, {kind}"] for kind in painting}, "bad_scenes": 0,
+        "bad_reviews": 0, "best": None if painting else "detalle", "rejected": {}, "discarded": [], "reasons": [],
+        "painting": list(painting), "covers": covers,
+    }), encoding="utf-8")
+
+
+@pytest.mark.parametrize(("paints", "left"), [
+    ({"contexto": 2, "detalle": 2, "persona": 2}, 0), ({"contexto": 2, "detalle": 2, "persona": 1}, 1),
+    ({"contexto": 2, "detalle": 1}, 3), ({"persona": 1}, 5),
+])
+def test_los_intentos_de_las_variantes_de_antes_cuentan_en_las_de_ahora(monkeypatch, tmp_path, paints, left):
+    _urban_job(tmp_path, paints)
+    api = OpenAI()
+    monkeypatch.setattr(openai_cover_generator, "read_review", lambda _answer, kinds: (None, dict.fromkeys(kinds, "no vale")))
+    api.reviews = [NONE_VALID] * 6
+    for _pass in range(3):
+        with pytest.raises(CoverGenerationError):
+            _generate(monkeypatch, api, job=CoverJob(tmp_path))
+    assert len(api.painted) == left, "seis por artículo, sumando las de antes"
+
+
+def test_las_portadas_de_antes_se_apartan_enteras_aunque_una_quedara_sin_apuntar(monkeypatch, tmp_path):
+    _urban_job(tmp_path, {"contexto": 1, "detalle": 1, "persona": 1}, painting=("persona",))
+    assert set(CoverJob(tmp_path).covers) == {"contexto", "detalle", "persona"}
+    result = _generate(monkeypatch, OpenAI(), job=CoverJob(tmp_path))
+    assert {cover.kind for cover in (result.best, *result.others)} == set(KINDS)
+    assert {old["kind"] for old in CoverJob(tmp_path).discarded} == {"contexto", "detalle", "persona"}
+    assert len(list(tmp_path.glob("*-descartada-*.webp"))) == 3
+
+
+def test_una_escena_de_otro_estilo_no_se_pinta(monkeypatch, tmp_path):
+    job = CoverJob(tmp_path)
+    job.scenes = {kind: ["a rainy city", "alt"] for kind in KINDS}
+    job.save()
+    api = OpenAI()
+    _generate(monkeypatch, api, job=CoverJob(tmp_path))
+    assert len(api.scene_calls) == 1 and not any("city" in call["json"]["prompt"] for call in api.painted)
+
+
+def test_sin_revisiones_disponibles_no_se_paga_otro_estilo(monkeypatch, tmp_path):
+    with pytest.raises(CoverGenerationError):
+        _generate(monkeypatch, OpenAI([{}, {}]), job=CoverJob(tmp_path))
+    _old_style(tmp_path)
+    api = OpenAI()
+    with pytest.raises(CoverGenerationError, match="otro estilo"):
+        _generate(monkeypatch, api, job=CoverJob(tmp_path))
+    assert api.painted == api.scene_calls == []
 
 
 def test_los_intentos_suman_entre_pasadas(monkeypatch, tmp_path):
@@ -134,7 +218,7 @@ def _image_api(answer):
     api, sent = OpenAI(), []
 
     def post(url, **kwargs):
-        if not url.endswith("/images/edits"):
+        if not url.endswith("/images/generations"):
             return api(url, **kwargs)
         sent.append(url)
         if isinstance(answer, Exception):
@@ -179,7 +263,7 @@ def test_sin_poder_guardar_no_se_gasta(monkeypatch, tmp_path):
 @pytest.mark.parametrize("damage", [b"RIFF", b"", None], ids=["a medias", "vacio", "borrado"])
 def test_una_portada_danada_no_se_da_por_buena(monkeypatch, tmp_path, damage):
     _generate(monkeypatch, OpenAI(), job=CoverJob(tmp_path))
-    file = tmp_path / "contexto.webp"  # la elegida
+    file = tmp_path / "frontal.webp"  # la elegida
     file.unlink() if damage is None else file.write_bytes(damage)
     api = OpenAI()
     result = _generate(monkeypatch, api, job=CoverJob(tmp_path))
@@ -188,13 +272,13 @@ def test_una_portada_danada_no_se_da_por_buena(monkeypatch, tmp_path, damage):
 
 
 def _cut_before_state(monkeypatch, tmp_path, image_written):
-    """El proceso muere al guardar «persona», su segundo y último intento."""
+    """El proceso muere al guardar «uso», su segundo y último intento."""
     job = CoverJob(tmp_path)
-    job.spend("persona")
+    job.spend("uso")
     write = CoverJob._write
 
     def dies(self, name, data):
-        if name == "persona.webp":
+        if name == "uso.webp":
             if image_written is not None:
                 (self._directory / name).write_bytes(image_written or data)
             raise KeyboardInterrupt
@@ -210,28 +294,20 @@ def test_un_corte_tras_guardar_la_imagen_y_antes_de_apuntarla_no_la_pierde(monke
     api = OpenAI()
     result = _generate(monkeypatch, api, job=CoverJob(tmp_path))
     assert api.painted == api.scene_calls == []
-    assert {cover.kind: cover.alt for cover in (result.best, *result.others)}["persona"] == "Ilustración de persona"
+    assert {cover.kind: cover.alt for cover in (result.best, *result.others)}["uso"] == "Ilustración de uso"
     assert set(CoverJob(tmp_path).covers) == set(KINDS), "queda apuntada"
 
 
 @pytest.mark.parametrize("left", [b"RIFF", None], ids=["a medias", "ninguna"])
 def test_tras_un_corte_no_se_recupera_una_imagen_ilegible_ni_la_de_otro_intento(monkeypatch, tmp_path, left):
-    (tmp_path / "persona.webp").write_bytes(_webp())  # de un intento anterior
+    (tmp_path / "uso.webp").write_bytes(_webp())  # de un intento anterior
     _cut_before_state(monkeypatch, tmp_path, left)
-    assert set(CoverJob(tmp_path).covers) == {"contexto", "detalle"}
-
-
-def test_sin_la_imagen_de_referencia_se_para_sin_gastar(monkeypatch, tmp_path):
-    api = OpenAI()
-    monkeypatch.setattr(openai_cover_generator, "STYLE_REFERENCE", tmp_path / "no-esta.jpg")
-    with pytest.raises(CoverWorkspaceError, match="no-esta.jpg"):
-        _generate(monkeypatch, api, job=CoverJob(tmp_path))
-    assert api.scene_calls == api.painted == []
+    assert set(CoverJob(tmp_path).covers) == {"frontal", "angulo"}
 
 
 def test_una_vuelta_que_no_avanza_termina(monkeypatch):
     api = OpenAI()
-    monkeypatch.setattr(openai_cover_generator, "paint_prompt", lambda scene: 1 / 0)
+    monkeypatch.setattr(openai_cover_generator, "paint_prompt", lambda *_args: 1 / 0)
     monkeypatch.setattr(CoverJob, "spend", lambda self, kind, amount=1: 1 / 0)
     with pytest.raises(CoverGenerationError, match="ZeroDivisionError"):
         _generate(monkeypatch, api)
@@ -285,8 +361,8 @@ async def test_los_tres_modos_ocupan_la_carpeta(tmp_path):
 
 
 def test_la_ruta_de_storage_depende_solo_de_la_imagen():
-    assert cover_path("a", "persona", b"1") == cover_path("a", "persona", b"1") != cover_path("a", "persona", b"2")
-    assert ".." not in cover_path("../../otro", "persona", b"1")
+    assert cover_path("a", "uso", b"1") == cover_path("a", "uso", b"1") != cover_path("a", "uso", b"2")
+    assert ".." not in cover_path("../../otro", "uso", b"1")
 
 
 def test_storage_solo_da_por_subida_la_que_ya_existe():
@@ -314,14 +390,14 @@ def test_una_revision_mal_hecha_o_contradictoria_no_elige(answer):
 
 
 def test_una_revision_valida_conserva_los_rechazos():
-    assert read_review({"best": 2, "rejected": {"1": " un\nlogo "}}, KINDS) == ("detalle", {"contexto": "un logo"})
+    assert read_review({"best": 2, "rejected": {"1": " un\nlogo "}}, KINDS) == ("angulo", {"frontal": "un logo"})
     assert read_review(NONE_VALID, KINDS)[0] is None
 
 
 def test_una_revision_contradictoria_se_pide_otra_vez_sin_repintar(monkeypatch):
     api = OpenAI([{"best": 1, "rejected": {"1": "texto"}}, {"best": 2, "rejected": {"1": "texto"}}])
     result = _generate(monkeypatch, api)
-    assert (result.best.kind, result.rejected) == ("detalle", {"contexto": "texto"})
+    assert (result.best.kind, result.rejected) == ("angulo", {"frontal": "texto"})
     assert len(api.painted) == 3
 
 
@@ -403,22 +479,23 @@ def test_un_slug_raro_no_sale_de_la_carpeta_ni_mete_html(tmp_path):
     assert safe_name(slug) != slug and "/" not in safe_name(slug)
     assert safe_name("..") != ".." and safe_name("mejores-nas") == "mejores-nas"
     item = cover_refresh.Item(
-        "1", slug, "<b>t</b>", None, None, None, kind="detalle", alts={"detalle": "<i>", "persona": "p"},
-        rejected={"persona": "<u>logo"},
-        discarded=[{"kind": "contexto", "alt": "", "reason": "<s>texto", "file": "contexto-descartada-1.webp"}],
+        "1", slug, "<b>t</b>", None, None, None, kind="angulo", alts={"angulo": "<i>", "uso": "p"},
+        rejected={"uso": "<u>logo"},
+        discarded=[{"kind": "frontal", "alt": "", "reason": "<s>texto", "file": "frontal-descartada-1.webp"}],
     )
     cover_refresh._write_sheet(tmp_path, [item])
     sheet = (tmp_path / "revision.html").read_text(encoding="utf-8")
     assert not any(raw in sheet for raw in ("<b>", "<i>", "<u>", "<s>", "<img src=x", 'src="..'))
-    assert "RECHAZADA: &lt;u&gt;logo" in sheet and "contexto-descartada-1.webp" in sheet
+    assert "RECHAZADA: &lt;u&gt;logo" in sheet and "frontal-descartada-1.webp" in sheet
 
 
 # ── argumentos de `covers` que no harían nada ─────────────────────────────────
 
 
 @pytest.mark.parametrize("extra", [
-    ["--slug", "a"], ["--limit", "1"], ["--dry-run", "--skip", "a"], ["--dry-run", "--choose", "a=persona"],
+    ["--slug", "a"], ["--limit", "1"], ["--dry-run", "--skip", "a"], ["--dry-run", "--choose", "a=uso"],
     ["--dry-run", "--limit", "0"], ["--undo", "--limit", "1"], ["--undo", "--skip", "a"],
+    ["--again"], ["--undo", "--again"], ["--dry-run", "--again", "--slug", "a"],
 ])
 def test_covers_rechaza_los_argumentos_sin_efecto_antes_de_empezar(monkeypatch, capsys, extra):
     monkeypatch.setattr(cli, "_covers", lambda args: pytest.fail("no debía empezar"))
@@ -437,7 +514,7 @@ async def test_aplicar_con_un_slug_que_no_esta_en_el_plan_no_hace_nada(tmp_path)
 
 def test_requeue_devuelve_los_intentos_y_conserva_lo_pagado(tmp_path):
     with cover_job.open_cover_job(tmp_path, "carpeta", "articulo") as job:
-        job.spend("persona", 2)
+        job.spend("uso", 2)
         job.bad_scenes = 2
         job.save()
     cover_job.allow_retry(tmp_path, "carpeta")

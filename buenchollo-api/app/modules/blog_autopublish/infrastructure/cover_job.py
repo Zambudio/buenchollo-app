@@ -85,6 +85,7 @@ class CoverJob:
         if directory and (directory / _STATE).exists():
             state = json.loads((directory / _STATE).read_text(encoding="utf-8"))
         self.paints: dict[str, int] = state.get("paints", {})
+        self.style: str | None = state.get("style")  # con el que se hizo lo guardado
         self.scenes: dict[str, list[str]] = state.get("scenes", {})  # escena y alt, pendientes de pintar
         self.bad_scenes: int = state.get("bad_scenes", 0)
         self.bad_reviews: int = state.get("bad_reviews", 0)
@@ -108,13 +109,26 @@ class CoverJob:
         if self.best not in self.covers:
             self.best = None
 
+    def use_style(self, style: str) -> None:
+        """Lo hecho con otro estilo se aparta y no se publica. Los intentos gastados siguen contando,
+        repartidos entre las variantes de ahora: las de antes podían llamarse de otra forma."""
+        if self.style == style:
+            return
+        if self.covers or self.scenes:
+            self.reasons.append("lo guardado era de otro estilo de portada")
+        self.rejected = {kind: "de otro estilo de portada" for kind in self.covers}
+        each, extra = divmod(sum(self.paints.values()), len(KINDS))
+        self.paints = {kind: each + (index < extra) for index, kind in enumerate(KINDS)}
+        self.style, self.best, self.scenes, self.painting = style, None, {}, []
+        self.discard_all()
+
     def spent(self) -> int:
         """Lo que se ha avanzado hacia los topes."""
         return sum(self.paints.values()) + self.bad_scenes
 
     def missing(self) -> tuple[str, ...]:
         """Variantes que faltan y aún se pueden pedir."""
-        if self.bad_scenes >= MAX_BAD_ANSWERS:
+        if max(self.bad_scenes, self.bad_reviews) >= MAX_BAD_ANSWERS:  # sin escena o sin revisión, no sirve pintar
             return ()
         return tuple(kind for kind in KINDS if kind not in self.covers and self.paints.get(kind, 0) < MAX_PAINTS)
 
@@ -145,7 +159,8 @@ class CoverJob:
 
     def _confirm(self, cover: GeneratedCover) -> None:
         found = {**self.covers, cover.kind: cover}
-        self.covers = {kind: found[kind] for kind in KINDS if kind in found}  # terminan en cualquier orden
+        # Terminan en cualquier orden. Las de otro estilo, al final: hay que apartarlas, no perderlas.
+        self.covers = {kind: found[kind] for kind in (*KINDS, *found) if kind in found}
         self.scenes.pop(cover.kind, None)
         if cover.kind in self.painting:
             self.painting.remove(cover.kind)
@@ -173,8 +188,8 @@ class CoverJob:
         if not self._directory:
             return
         state = {
-            "paints": self.paints, "scenes": self.scenes, "bad_scenes": self.bad_scenes,
-            "bad_reviews": self.bad_reviews, "best": self.best, "rejected": self.rejected,
+            "style": self.style, "paints": self.paints, "scenes": self.scenes,
+            "bad_scenes": self.bad_scenes, "bad_reviews": self.bad_reviews, "best": self.best, "rejected": self.rejected,
             "discarded": self.discarded, "reasons": self.reasons, "painting": self.painting,
             "covers": {
                 kind: {"alt": cover.alt, "sha256": _digest(cover.image)} for kind, cover in self.covers.items()

@@ -635,7 +635,7 @@ async def test_requeue_solo_devuelve_los_intentos_de_portada_si_vuelve_a_la_cola
             await session.commit()
     covers, backups = tmp_path / "portadas", tmp_path / "copias"
     with cover_job.open_cover_job(covers, folder_id, "articulo") as paid:
-        paid.spend("persona", 2)
+        paid.spend("uso", 2)
     if case == "copia fallida":
         backups.write_text("no es una carpeta", encoding="utf-8")
     if case == "disco":
@@ -648,7 +648,7 @@ async def test_requeue_solo_devuelve_los_intentos_de_portada_si_vuelve_a_la_cola
 
     assert code == (1 if case in ("copia fallida", "disco") else 0)
     with cover_job.open_cover_job(covers, folder_id, "articulo") as paid:
-        assert paid.paints == ({} if case == "valido" else {"persona": 2})
+        assert paid.paints == ({} if case == "valido" else {"uso": 2})
     assert await _rows(engine, folder_id) == ((None, None) if case == "valido" else before)
 
 
