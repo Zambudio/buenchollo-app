@@ -1,8 +1,8 @@
 """Portada ilustrada con la API de imágenes de OpenAI, con el estilo de `domain/cover_style.py`.
 
 Pasos: el modelo de texto mira las fotos de los productos y describe tres escenas y sus
-alt; el de imagen las pinta solo con ese texto (con las fotos copiaba los logotipos, y con la
-cabecera de la web de referencia, su ciudad y su exceso de detalle); el de texto las revisa y elige la mejor. Lo que
+alt; el de imagen pinta el producto sin fondo, solo con ese texto (con las fotos copiaba los
+logotipos), y `cover_canvas.py` lo pone sobre el azul de la marca; el de texto las revisa y elige la mejor. Lo que
 OpenAI rechaza o no pasa la revisión se repite una vez. Cada paso queda guardado en el
 `CoverJob`, que también lleva la cuenta de los intentos: otra pasada sigue desde ahí. Si aun así no hay ninguna publicable, `CoverGenerationError` con el motivo (saneado); si la IA está caída,
 `AIUnavailableError` y el publicador para la pasada.
@@ -31,8 +31,9 @@ from app.modules.blog_autopublish.domain.ports import (
     GeneratedCover,
     ServiceUnavailableError,
 )
+from app.modules.blog_autopublish.infrastructure.cover_canvas import compose_cover
 from app.modules.blog_autopublish.infrastructure.cover_job import CoverJob
-from app.modules.blog_autopublish.infrastructure.image_tools import crop_to_cover, preview_jpeg, to_cover_webp
+from app.modules.blog_autopublish.infrastructure.image_tools import preview_jpeg, to_cover_webp
 from app.modules.blog_autopublish.infrastructure.openai_chat import (
     OpenAIChat,
     describe,
@@ -44,7 +45,7 @@ from app.modules.blog_autopublish.infrastructure.openai_chat import (
 logger = logging.getLogger(__name__)
 
 _IMAGES_URL = "https://api.openai.com/v1/images/generations"
-IMAGE_SIZE = "1536x864"  # 16:9: no hay que recortar nada
+IMAGE_SIZE = "1024x1024"  # el producto solo: el lienzo 16:9 lo pone `compose_cover`
 # Rechazos por el contenido de una portada concreta: no son una caída.
 _CONTENT_CODES = {"moderation_blocked", "content_policy_violation"}
 MAX_PRODUCT_PHOTOS = 4
@@ -96,10 +97,10 @@ class OpenAICoverGenerator:
             return
 
         def paint(kind: str) -> str | None:
-            scene, alt, person = job.scenes[kind]
+            scene, alt = job.scenes[kind]
             try:
-                image = self._paint(scene, person, kind, job)
-                job.add(GeneratedCover(kind, to_cover_webp(crop_to_cover(image)), alt))
+                image = self._paint(scene, kind, job)
+                job.add(GeneratedCover(kind, to_cover_webp(compose_cover(image)), alt))
             except ServiceUnavailableError:
                 raise
             except Exception as exc:
@@ -122,10 +123,10 @@ class OpenAICoverGenerator:
     def _scenes(self, brief: CoverBrief, job: CoverJob, kinds: tuple[str, ...]) -> None:
         if not kinds:
             return
-        request = scene_request(brief.title, brief.slug, brief.context, kinds, brief.recent_alts)
+        request = scene_request(brief.title, brief.context, kinds, brief.recent_alts)
         photos = [_image_part(preview_jpeg(photo), "low") for photo in brief.photos[:MAX_PRODUCT_PHOTOS]]
         answer = self._chat.ask(self._text_model, [{"type": "text", "text": request}, *photos]) or {}
-        scenes = {kind: read_scene(answer.get(kind), kind) for kind in kinds}
+        scenes = {kind: read_scene(answer.get(kind)) for kind in kinds}
         if bad := [kind for kind, scene in scenes.items() if scene is None]:
             raise ValueError(f"respuesta sin escena o sin alt válidos para «{'», «'.join(bad)}»")
         job.scenes.update({kind: list(scene) for kind, scene in scenes.items()})
@@ -151,7 +152,7 @@ class OpenAICoverGenerator:
             job.discard_all()
         job.save()
 
-    def _paint(self, scene: str, person: bool, kind: str, job: CoverJob) -> bytes:
+    def _paint(self, scene: str, kind: str, job: CoverJob) -> bytes:
         def send() -> requests.Response:
             job.spend(kind)
             return requests.post(
@@ -159,9 +160,11 @@ class OpenAICoverGenerator:
                 headers={"Authorization": f"Bearer {self._api_key}"},
                 json={
                     "model": self._image_model,
-                    "prompt": paint_prompt(scene, person),
+                    "prompt": paint_prompt(scene),
                     "size": IMAGE_SIZE,
                     "quality": self._quality,
+                    "background": "transparent",
+                    "output_format": "png",
                     "n": 1,
                 },
                 timeout=self._timeout,

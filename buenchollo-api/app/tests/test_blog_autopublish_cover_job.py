@@ -110,7 +110,7 @@ def test_si_la_revision_se_cae_otra_pasada_solo_repite_la_revision(monkeypatch, 
 
     with pytest.raises(AIUnavailableError):
         _generate(monkeypatch, no_review, job=CoverJob(tmp_path))
-    assert _generate(monkeypatch, api, job=CoverJob(tmp_path)).best.kind == "contexto"
+    assert _generate(monkeypatch, api, job=CoverJob(tmp_path)).best.kind == "frontal"
     assert (len(api.painted), len(api.scene_calls), len(api.review_calls)) == (3, 1, 1)
 
 
@@ -224,7 +224,7 @@ def test_sin_poder_guardar_no_se_gasta(monkeypatch, tmp_path):
 @pytest.mark.parametrize("damage", [b"RIFF", b"", None], ids=["a medias", "vacio", "borrado"])
 def test_una_portada_danada_no_se_da_por_buena(monkeypatch, tmp_path, damage):
     _generate(monkeypatch, OpenAI(), job=CoverJob(tmp_path))
-    file = tmp_path / "contexto.webp"  # la elegida
+    file = tmp_path / "frontal.webp"  # la elegida
     file.unlink() if damage is None else file.write_bytes(damage)
     api = OpenAI()
     result = _generate(monkeypatch, api, job=CoverJob(tmp_path))
@@ -233,13 +233,13 @@ def test_una_portada_danada_no_se_da_por_buena(monkeypatch, tmp_path, damage):
 
 
 def _cut_before_state(monkeypatch, tmp_path, image_written):
-    """El proceso muere al guardar «persona», su segundo y último intento."""
+    """El proceso muere al guardar «uso», su segundo y último intento."""
     job = CoverJob(tmp_path)
-    job.spend("persona")
+    job.spend("uso")
     write = CoverJob._write
 
     def dies(self, name, data):
-        if name == "persona.webp":
+        if name == "uso.webp":
             if image_written is not None:
                 (self._directory / name).write_bytes(image_written or data)
             raise KeyboardInterrupt
@@ -255,15 +255,15 @@ def test_un_corte_tras_guardar_la_imagen_y_antes_de_apuntarla_no_la_pierde(monke
     api = OpenAI()
     result = _generate(monkeypatch, api, job=CoverJob(tmp_path))
     assert api.painted == api.scene_calls == []
-    assert {cover.kind: cover.alt for cover in (result.best, *result.others)}["persona"] == "Ilustración de persona"
+    assert {cover.kind: cover.alt for cover in (result.best, *result.others)}["uso"] == "Ilustración de uso"
     assert set(CoverJob(tmp_path).covers) == set(KINDS), "queda apuntada"
 
 
 @pytest.mark.parametrize("left", [b"RIFF", None], ids=["a medias", "ninguna"])
 def test_tras_un_corte_no_se_recupera_una_imagen_ilegible_ni_la_de_otro_intento(monkeypatch, tmp_path, left):
-    (tmp_path / "persona.webp").write_bytes(_webp())  # de un intento anterior
+    (tmp_path / "uso.webp").write_bytes(_webp())  # de un intento anterior
     _cut_before_state(monkeypatch, tmp_path, left)
-    assert set(CoverJob(tmp_path).covers) == {"contexto", "detalle"}
+    assert set(CoverJob(tmp_path).covers) == {"frontal", "angulo"}
 
 
 def test_una_vuelta_que_no_avanza_termina(monkeypatch):
@@ -322,8 +322,8 @@ async def test_los_tres_modos_ocupan_la_carpeta(tmp_path):
 
 
 def test_la_ruta_de_storage_depende_solo_de_la_imagen():
-    assert cover_path("a", "persona", b"1") == cover_path("a", "persona", b"1") != cover_path("a", "persona", b"2")
-    assert ".." not in cover_path("../../otro", "persona", b"1")
+    assert cover_path("a", "uso", b"1") == cover_path("a", "uso", b"1") != cover_path("a", "uso", b"2")
+    assert ".." not in cover_path("../../otro", "uso", b"1")
 
 
 def test_storage_solo_da_por_subida_la_que_ya_existe():
@@ -351,14 +351,14 @@ def test_una_revision_mal_hecha_o_contradictoria_no_elige(answer):
 
 
 def test_una_revision_valida_conserva_los_rechazos():
-    assert read_review({"best": 2, "rejected": {"1": " un\nlogo "}}, KINDS) == ("detalle", {"contexto": "un logo"})
+    assert read_review({"best": 2, "rejected": {"1": " un\nlogo "}}, KINDS) == ("angulo", {"frontal": "un logo"})
     assert read_review(NONE_VALID, KINDS)[0] is None
 
 
 def test_una_revision_contradictoria_se_pide_otra_vez_sin_repintar(monkeypatch):
     api = OpenAI([{"best": 1, "rejected": {"1": "texto"}}, {"best": 2, "rejected": {"1": "texto"}}])
     result = _generate(monkeypatch, api)
-    assert (result.best.kind, result.rejected) == ("detalle", {"contexto": "texto"})
+    assert (result.best.kind, result.rejected) == ("angulo", {"frontal": "texto"})
     assert len(api.painted) == 3
 
 
@@ -367,14 +367,7 @@ def test_una_revision_contradictoria_se_pide_otra_vez_sin_repintar(monkeypatch):
              {"scene": "s" * 3001, "alt": "a"}, {"scene": 1, "alt": "a"}],
 )
 def test_una_escena_o_un_alt_fuera_de_medida_no_valen(item):
-    assert read_scene(item, "detalle") is None
-
-
-@pytest.mark.parametrize("person", [None, "false", 0])
-def test_la_variante_persona_tiene_que_decir_si_sale_alguien(person):
-    item = {"scene": "s", "alt": "a", "person": person}
-    assert read_scene(item, "persona") is None
-    assert read_scene(item, "detalle") == ("s", "a", False)
+    assert read_scene(item) is None
 
 
 # ── descargas, rutas y HTML ───────────────────────────────────────────────────
@@ -447,21 +440,21 @@ def test_un_slug_raro_no_sale_de_la_carpeta_ni_mete_html(tmp_path):
     assert safe_name(slug) != slug and "/" not in safe_name(slug)
     assert safe_name("..") != ".." and safe_name("mejores-nas") == "mejores-nas"
     item = cover_refresh.Item(
-        "1", slug, "<b>t</b>", None, None, None, kind="detalle", alts={"detalle": "<i>", "persona": "p"},
-        rejected={"persona": "<u>logo"},
-        discarded=[{"kind": "contexto", "alt": "", "reason": "<s>texto", "file": "contexto-descartada-1.webp"}],
+        "1", slug, "<b>t</b>", None, None, None, kind="angulo", alts={"angulo": "<i>", "uso": "p"},
+        rejected={"uso": "<u>logo"},
+        discarded=[{"kind": "frontal", "alt": "", "reason": "<s>texto", "file": "frontal-descartada-1.webp"}],
     )
     cover_refresh._write_sheet(tmp_path, [item])
     sheet = (tmp_path / "revision.html").read_text(encoding="utf-8")
     assert not any(raw in sheet for raw in ("<b>", "<i>", "<u>", "<s>", "<img src=x", 'src="..'))
-    assert "RECHAZADA: &lt;u&gt;logo" in sheet and "contexto-descartada-1.webp" in sheet
+    assert "RECHAZADA: &lt;u&gt;logo" in sheet and "frontal-descartada-1.webp" in sheet
 
 
 # ── argumentos de `covers` que no harían nada ─────────────────────────────────
 
 
 @pytest.mark.parametrize("extra", [
-    ["--slug", "a"], ["--limit", "1"], ["--dry-run", "--skip", "a"], ["--dry-run", "--choose", "a=persona"],
+    ["--slug", "a"], ["--limit", "1"], ["--dry-run", "--skip", "a"], ["--dry-run", "--choose", "a=uso"],
     ["--dry-run", "--limit", "0"], ["--undo", "--limit", "1"], ["--undo", "--skip", "a"],
     ["--again"], ["--undo", "--again"], ["--dry-run", "--again", "--slug", "a"],
 ])
@@ -482,7 +475,7 @@ async def test_aplicar_con_un_slug_que_no_esta_en_el_plan_no_hace_nada(tmp_path)
 
 def test_requeue_devuelve_los_intentos_y_conserva_lo_pagado(tmp_path):
     with cover_job.open_cover_job(tmp_path, "carpeta", "articulo") as job:
-        job.spend("persona", 2)
+        job.spend("uso", 2)
         job.bad_scenes = 2
         job.save()
     cover_job.allow_retry(tmp_path, "carpeta")

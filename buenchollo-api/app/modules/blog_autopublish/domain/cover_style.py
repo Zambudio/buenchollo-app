@@ -1,6 +1,7 @@
-"""Estilo de las portadas del blog (decisión del dueño, 2027-01-02): ilustración de
-cómic minimalista, con un solo foco (el producto) y el fondo casi vacío. Lógica pura: los
-textos que reciben la IA que describe la escena y la que pinta."""
+"""Estilo de las portadas del blog (decisión del dueño, 2027-01-02): un solo producto en dibujo de
+cómic sobre el azul de la marca, igual en todas. La IA pinta el producto sin fondo; el fondo, la
+sombra y el tamaño los pone `infrastructure/cover_canvas.py`. Lógica pura: los textos que reciben la IA
+que describe la escena y la que pinta."""
 
 from __future__ import annotations
 
@@ -8,88 +9,54 @@ import hashlib
 import json
 from collections.abc import Mapping
 
-CONTEXT, DETAIL, PERSON = "contexto", "detalle", "persona"
-KINDS = (CONTEXT, DETAIL, PERSON)
+FRONT, ANGLE, IN_USE = "frontal", "angulo", "uso"
+KINDS = (FRONT, ANGLE, IN_USE)
+_OLD_KINDS = ("contexto", "detalle", "persona")  # las de las portadas ya publicadas con los estilos anteriores
 # Lo que se acepta de la IA. El alt, hasta lo que admite el artículo.
 MAX_SCENE, MAX_ALT, MAX_REASON = 3000, 300, 200
 
-_KIND_RULES = {
-    CONTEXT: (
-        "el producto (uno; dos o tres modelos solo si enseñarlos juntos explica mejor el artículo) con UNA sola "
-        "insinuación del lugar donde se usa (una mesa, una puerta, un suelo o césped liso que ocupa todo el tercio de "
-        "abajo), sin nada más encima ni detrás y sin personas ni manos"
-    ),
-    DETAIL: (
-        "un solo producto, enorme y de tres cuartos, apoyado sobre el color de fondo (o montado en él, si va montado), "
-        "con su sombra; ni lugar, ni personas, ni manos"
-    ),
-    PERSON: (
-        "solo si ver a alguien usándolo ayuda a entender el producto: una persona adulta ficticia, de medio cuerpo, con "
-        "el fondo liso y el producto entero, grande y sin tapar. Si no ayuda, el producto solo, sin nadie, desde un "
-        "ángulo distinto al de las otras"
-    ),
-}
+# Lienzo: el azul de las letras del logo, más claro donde da la luz, y su sombra marino.
+BACKGROUND_LIGHT, BACKGROUND_EDGE, SHADOW = "#1E66DC", "#0E3F98", "#0A2C70"
+SHADOW_OFFSET = 22  # px, abajo a la derecha
+PRODUCT_WIDTH, PRODUCT_HEIGHT, PRODUCT_AREA = 0.62, 0.78, 0.36  # máximos, sobre el lienzo
 
-# Se reparten según el slug para que la cuadrícula del blog no salga de un solo color; las sombras
-# azul marino y el filo de neón son comunes. El nombre va en el alt («fondo amarillo»): así se
-# sabe cuáles llevan las portadas de al lado.
-_PALETTES = {
-    "azul marino": "deep navy blue background, cyan neon line on the product",
-    "amarillo": "golden yellow background, cyan neon line on the product",
-    "cian": "bright cyan background, magenta neon line on the product",
-    "azul noche": "very dark midnight blue background, orange neon line on the product",
-    "coral": "coral red background, cyan neon line on the product",
-    "verde azulado": "deep teal green background, lime neon line on the product",
-    "azul eléctrico": "vivid cobalt blue background, yellow neon line on the product",
-    "magenta": "deep magenta background, cyan neon line on the product",
-    "celeste": "pale sky blue background, hot pink neon line on the product",
-    "naranja": "warm orange background, cyan neon line on the product",
+_KIND_RULES = {
+    FRONT: "el producto visto de frente, o desde arriba si es plano, a la altura de los ojos",
+    ANGLE: "el producto de tres cuartos, un poco desde arriba, enseñando la cara que mejor lo identifica",
+    IN_USE: (
+        "el producto haciendo lo suyo, con la única pieza suya que lo explica mejor (la foto que sale de la cámara, la tapa "
+        "abierta, su cable), pegada a él y formando una sola silueta, sin nada proyectado ni flotando. Si no hay ninguna clara, el producto girado hacia el otro lado"
+    ),
 }
-_PEOPLE = (
-    "a woman around 30 with short black bob hair and a plain teal jacket",
-    "a man around 35 with a trimmed beard, glasses and a plain mustard overshirt",
-    "a Black woman around 28 with long braids and a plain magenta sweatshirt",
-    "a man around 30 with a shaved fade haircut and a plain cream hoodie",
-    "a red-haired woman around 35 with freckles and a plain dark green jacket",
-    "an East Asian man around 27 with messy hair and a plain purple sweatshirt",
-    "a woman around 40 with silver-streaked hair tied back and a plain burgundy sweater",
-    "a South Asian man around 32 with wavy hair and a plain orange jacket",
-    "a blonde woman around 27 with a side braid and a plain white sweatshirt",
-    "a Black man around 38 with short dreadlocks and a plain cobalt blue jacket",
-)
 
 HOUSE_STYLE = (
-    "Hand-drawn comic book illustration, minimalist. The ink does the work: bold, visibly hand-inked black brush "
-    "outlines of varying width around every shape, solid black spot shadows, a few short ink strokes on the darkest "
-    "side of the product, and cel shading in two flat tones with hard edges, like a printed comic. Saturated flat "
-    "colour, the product in its own real colours, a navy shadow on the surface, a few sharp white highlights and one "
-    "thin neon-coloured line along one side of the product only, never all around it nor anywhere else, without blur or"
-    " glow. It must clearly look drawn by a comic artist: NOT a 3D render, NOT a product photo, NOT a smooth airbrushed"
-    " or corporate vector picture; no soft gradients on the product. Two or three dominant colours in the whole "
-    "picture. "
+    "Hand-drawn comic book illustration of one single product, isolated on a fully transparent background. The ink does the "
+    "work: a bold, visibly hand-inked black brush outline around the whole silhouette, always equally thick, lively thinner ink "
+    "lines inside, solid black spot shadows in the recesses and on the shaded side with a few short brush strokes, flat cel "
+    "shading in two tones with hard edges, and a few sharp white highlights. The light always comes from the upper left, so the "
+    "shaded side is always the lower right. It must clearly look drawn and inked by a comic artist: NOT a 3D render, NOT a "
+    "photograph, NOT an icon or corporate vector picture. "
+)
+# La gama es fija para que todas combinen con el mismo azul y entre ellas.
+_COLOURS = (
+    "Strict colour range, the same for the whole collection: clean bright white for the main body, its shaded planes in pale "
+    "icy blue-grey; slate graphite with a cool tint for the dark parts; luminous cyan for lenses, lights, screens and trims; and "
+    "one small warm amber accent. No other hues, no dull neutral grey, and no blue or navy body, because the picture goes on a "
+    "blue background. If the product is known for being dark, its body is slate graphite, clearly lighter than black, with pale "
+    "icy edges and sharp highlights, so that it stands out and every part is readable. "
 )
 _FRAMING = (
-    "Wide landscape composition with a single focal point: the product, centred, large and instantly recognisable in a "
-    "small thumbnail, filling about 60% of the height with clear space above and below. Everything around it is empty: "
-    "one plain flat colour and plenty of free space, without border or frame. If the scene has a table, floor or grass,"
-    " it fills the whole lower part of the picture. Draw only what the scene names and nothing else: no scenery, "
-    "furniture, decoration or extra objects. Keep everything that matters inside the central 75% of the width and the "
-    "central 80% of the height, because the image is cropped. The product is built as in real life, in one piece, "
-    "resting on a surface or fixed where it belongs, and its colour stands out clearly from the background. Unbranded "
-    "generic design: no text, letters, numbers, logos, emblems or watermarks anywhere; a screen shows one or two simple"
-    " shapes, and keys and buttons are blank. "
+    "The product is large, centred and complete, with an empty transparent margin on every side; nothing touches the edge. "
+    "Draw only the product: no ground, table, wall, scenery, people, hands, decoration or extra objects, and no cast shadow, "
+    "reflection, glow, halo, light beam, smoke, sticker border, frame or background shape. Every part is fully opaque, glass included. It is built as in real life, in one piece and in "
+    "correct perspective. Unbranded generic design: no text, letters, numbers, logos, emblems or watermarks anywhere; a "
+    "screen shows one or two simple shapes, and keys and buttons are blank. "
 )
-# Solo si la escena lleva a alguien: nombrar las manos hace que las pinte en todas.
-_WITH_PERSON = (
-    "Exactly one person, a fictional adult, not a real or famous one, with correct anatomy, five fingers per hand and "
-    "free space above the head. "
-)
-_WITHOUT_PERSON = "Still life: the product alone, nobody in the picture. "
 
 
 def kind_of(url: str | None) -> str | None:
     """Variante de una portada nuestra, por el nombre del archivo (`portada-<variante>-…`)."""
-    return next((kind for kind in KINDS if f"/portada-{kind}-" in (url or "")), None)
+    return next((kind for kind in KINDS + _OLD_KINDS if f"/portada-{kind}-" in (url or "")), None)
 
 
 def is_old_cover(url: str | None) -> bool:
@@ -97,57 +64,33 @@ def is_old_cover(url: str | None) -> bool:
     return "/blog-images/autopublish/" in (url or "") and kind_of(url) is None
 
 
-def _seed(slug: str, salt: str) -> int:
-    return int(hashlib.sha256(f"{salt}:{slug}".encode()).hexdigest(), 16)
-
-
-def _palettes(slug: str, count: int, recent: tuple[str, ...]) -> list[str]:
-    """Una por variante, sin las de las portadas de al lado."""
-    names = list(_PALETTES)
-    start = _seed(slug, "fondo") % len(names)
-    used = [name for name in names if any(f"fondo {name}" in alt.lower() for alt in recent)]
-    return sorted(names[start:] + names[:start], key=lambda name: name in used)[:count]
-
-
-def scene_request(title: str, slug: str, context: str, kinds: tuple[str, ...], recent: tuple[str, ...]) -> str:
+def scene_request(title: str, context: str, kinds: tuple[str, ...], recent: tuple[str, ...]) -> str:
     """Petición a la IA de texto: una escena y su alt por variante."""
-    palettes = _palettes(slug, len(kinds), recent)
-    rules = "\n".join(
-        f"- {kind}: {_KIND_RULES[kind]}. Color: «fondo {name}» ({_PALETTES[name]})." for kind, name in zip(kinds, palettes)
-    )
+    rules = "\n".join(f"- {kind}: {_KIND_RULES[kind]}." for kind in kinds)
     avoid = "\n".join(f"- {alt}" for alt in recent)
-    avoid = f"Portadas que salen al lado: no repitas su composición ni su personaje.\n{avoid}\n\n" if avoid else ""
-    shape = json.dumps(
-        {kind: {"scene": "…", "alt": "…", **({"person": True} if kind == PERSON else {})} for kind in kinds},
-        ensure_ascii=False,
-    )
-    person = f" «person», solo en «{PERSON}»: true si sale alguien, false si va el producto solo." if PERSON in kinds else ""
+    avoid = f"Portadas que salen al lado: no repitas el mismo dibujo.\n{avoid}\n\n" if avoid else ""
+    shape = json.dumps({kind: {"scene": "…", "alt": "…"} for kind in kinds}, ensure_ascii=False)
     return (
         f"Artículo de un blog de tecnología: «{title}».\n{context[:1500]}\n\n"
-        "Eres el director de arte del blog. Las portadas son ilustraciones de cómic MINIMALISTAS: se ven en una tarjeta "
-        "pequeña y en medio segundo hay que saber de qué va el artículo. Un solo foco, el producto, grande; el resto, vacío. "
-        f"Describe {len(kinds)} portadas distintas para este artículo:\n{rules}\n\n"
-        "No añadas nada que no sea imprescindible: ni ciudad, edificios, ventanas con vistas, plantas, lámparas, muebles, "
-        "tazas, libros, cables sueltos, accesorios, carteles, reflejos ni lluvia. Si dudas de un objeto, quítalo. "
-        "El producto se usa como en la realidad (colocado, enchufado y orientado bien). Lo que va montado se ve montado: el "
-        "fondo liso es la propia pared o puerta, y una cerradura lleva debajo la manilla de la puerta. Las fotos adjuntas, si las hay, son "
-        "de los productos reales: quédate con la forma, las proporciones, el color y las dos o tres piezas que lo hacen reconocible, "
-        "simplificadas y sin marca. Nombra el tipo exacto de producto y lo que lo distingue de otros parecidos (un robot "
-        "cortacésped va solo, sin manillar; unos auriculares gaming llevan micrófono). Si su color se confunde con el fondo, "
-        "dale otro de los suyos reales.\n"
-        f"Si hay una persona, es {_PEOPLE[_seed(slug, 'persona') % len(_PEOPLE)]}.\n\n"
+        "Eres el director de arte del blog. Todas las portadas son de la misma colección: un solo producto en dibujo de "
+        "cómic, sobre el mismo azul. Se ven en una tarjeta pequeña y en medio segundo hay que saber de qué va el artículo. "
+        f"Describe {len(kinds)} dibujos distintos del producto de este artículo:\n{rules}\n\n"
+        "Solo el producto: ni superficie, ni lugar, ni personas, ni manos, ni otros objetos. Si va montado, sale la pieza entera "
+        "sin la pared ni la puerta. Una cerradura lleva siempre la manilla larga de la puerta, en horizontal, en su misma placa: sin ella parece un mando. Las fotos adjuntas, si las hay, son de los productos reales: "
+        "quédate con la forma, las proporciones y las dos o tres piezas que lo hacen reconocible, simplificadas y sin marca. "
+        "Nombra el tipo exacto de producto y lo que lo distingue de otros parecidos (un robot cortacésped va solo, sin manillar; "
+        "unos auriculares gaming llevan micrófono). Colores: cuerpo blanco con piezas en grafito, o cuerpo en grafito con piezas blancas si el producto se "
+        "conoce por ser oscuro; detalles en cian y uno pequeño en ámbar; nunca azul, negro puro ni otro color vivo.\n\n"
         f"{avoid}"
-        f"Responde solo JSON con esta forma: {shape}. «scene»: en inglés, dos o tres frases cortas: el producto, su forma y su color, "
-        "cómo está colocado, y el fondo con su color. Describe solo lo que se ve, no lo que falta. No menciones marcas, "
+        f"Responde solo JSON con esta forma: {shape}. «scene»: en inglés, dos o tres frases cortas: el producto, su forma, "
+        "sus colores y desde dónde se ve. Describe solo lo que se ve, no lo que falta, sin mencionar fondo. No menciones marcas, "
         "modelos, logotipos ni textos. «alt»: texto alternativo en español de lo que se ve, una frase de 60-140 caracteres, "
-        "sin marcas, que empieza por «Ilustración de» y acaba con el color de esa portada, escrito igual que arriba y en español "
-        f"(«… sobre fondo <color>»).{person}"
+        "sin marcas, que empieza por «Ilustración de» y acaba en «sobre fondo azul»."
     )
 
 
-def paint_prompt(scene: str, person: bool) -> str:
-    people = _WITH_PERSON if person else _WITHOUT_PERSON
-    return f"{HOUSE_STYLE}{_FRAMING}{people}Scene: {scene}"
+def paint_prompt(scene: str) -> str:
+    return f"{HOUSE_STYLE}{_COLOURS}{_FRAMING}Product: {scene}"
 
 
 def review_request(title: str, kinds: tuple[str, ...], recent_kinds: tuple[str, ...]) -> str:
@@ -160,37 +103,34 @@ def review_request(title: str, kinds: tuple[str, ...], recent_kinds: tuple[str, 
     )
     return (
         f"Portadas candidatas para el artículo «{title}», en orden ({listed}). Revisa cada una. Recházala si: no "
-        "parece una ilustración de cómic con línea de tinta (parece una foto o un render 3D); está recargada: hay objetos "
-        "que no son el producto ni hacen falta para entenderlo, el fondo no está casi vacío o no se sabe dónde mirar; se "
-        "ve una ciudad, edificios o un paisaje; se lee algún texto, número o logotipo; el producto no es del tipo del "
-        "artículo, no se reconoce, está cortado por el borde o tapado, flota, está deformado o no podría funcionar así "
-        "(conectores o cables imposibles; lo que va en una pared o una puerta puede estar montado sobre el fondo liso); o "
-        "hay manos, caras u objetos mal dibujados. Entre las válidas elige la más simple y la que mejor explica el artículo a primera vista en una tarjeta pequeña."
+        "parece una ilustración de cómic con línea de tinta (parece una foto o un render 3D); hay algo más que el producto y "
+        "sus piezas (personas, manos, muebles o un lugar; en una pantalla o una foto suya puede haber un dibujo simple); se lee algún texto, número o logotipo; el producto no es del tipo del "
+        "artículo, no se reconoce, está cortado, deformado o no podría funcionar así (conectores o cables imposibles); se "
+        "pierde en el fondo azul o lleva colores vivos que no son cian o un detalle ámbar; o el contorno está sucio, con halo, "
+        "restos o trozos borrados. El fondo azul liso y la sombra plana son iguales en todas y están bien. Entre las válidas elige la "
+        "que mejor explica el artículo a primera vista en una tarjeta pequeña."
         f"{variety} Responde solo JSON: {{\"best\": <número, o 0 si ninguna vale>, \"rejected\": "
         "{\"<número>\": \"<motivo breve>\"}}. «rejected» lleva todas las que no valen y solo esas: la elegida nunca está, "
         "y si «best» es 0 están todas."
     )
 
 
-# Cambia sola con cualquiera de los textos: lo guardado con otros no se reutiliza (`CoverJob.use_style`).
+# Cambia sola con cualquiera de los textos o con el lienzo: lo guardado con otros no se reutiliza (`CoverJob.use_style`).
 STYLE_VERSION = hashlib.sha256(
-    "".join((
-        scene_request("", "", "", KINDS, ()), *_PALETTES.values(), *_PEOPLE,
-        paint_prompt("", True), paint_prompt("", False), review_request("", KINDS, ()),
-    )).encode()
+    "".join((scene_request("", "", KINDS, ()), paint_prompt(""), review_request("", KINDS, ()),
+             BACKGROUND_LIGHT, BACKGROUND_EDGE, SHADOW, str((SHADOW_OFFSET, PRODUCT_WIDTH, PRODUCT_HEIGHT, PRODUCT_AREA)))).encode()
 ).hexdigest()[:12]
 
 
-def read_scene(item: object, kind: str) -> tuple[str, str, bool] | None:
-    """Escena, alt y si sale alguien (solo puede en «persona»), o `None` si no sirven."""
+def read_scene(item: object) -> tuple[str, str] | None:
+    """Escena y alt de una variante, o `None` si no sirven."""
     if not isinstance(item, Mapping):
         return None
     scene, alt = item.get("scene"), item.get("alt")
-    person = item.get("person") if kind == PERSON else False
-    if not isinstance(scene, str) or not isinstance(alt, str) or not isinstance(person, bool):
+    if not isinstance(scene, str) or not isinstance(alt, str):
         return None
     scene, alt = " ".join(scene.split()), " ".join(alt.split())
-    return (scene, alt, person) if 0 < len(scene) <= MAX_SCENE and 0 < len(alt) <= MAX_ALT else None
+    return (scene, alt) if 0 < len(scene) <= MAX_SCENE and 0 < len(alt) <= MAX_ALT else None
 
 
 def read_review(answer: Mapping, kinds: tuple[str, ...]) -> tuple[str | None, dict[str, str]] | None:

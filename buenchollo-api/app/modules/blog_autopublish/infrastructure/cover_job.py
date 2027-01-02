@@ -86,7 +86,7 @@ class CoverJob:
             state = json.loads((directory / _STATE).read_text(encoding="utf-8"))
         self.paints: dict[str, int] = state.get("paints", {})
         self.style: str | None = state.get("style")  # con el que se hizo lo guardado
-        self.scenes: dict[str, list] = state.get("scenes", {})  # escena, alt y si sale alguien, sin pintar
+        self.scenes: dict[str, list[str]] = state.get("scenes", {})  # escena y alt, pendientes de pintar
         self.bad_scenes: int = state.get("bad_scenes", 0)
         self.bad_reviews: int = state.get("bad_reviews", 0)
         self.best: str | None = state.get("best")

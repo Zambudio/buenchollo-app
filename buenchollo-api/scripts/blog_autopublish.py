@@ -32,7 +32,7 @@ Uso (desde buenchollo-api/, con el .env cargado):
     # Cambiar las portadas publicadas por ilustradas: generar (deja revision.html en la
     # carpeta), publicar lo revisado y volver a la portada anterior
     python scripts/blog_autopublish.py covers --dir backups/<nombre> --dry-run [--limit N] [--again | --slug <slug> ...]
-    python scripts/blog_autopublish.py covers --dir backups/<nombre> [--skip <slug> ...] [--choose <slug>=persona ...]
+    python scripts/blog_autopublish.py covers --dir backups/<nombre> [--skip <slug> ...] [--choose <slug>=uso ...]
     python scripts/blog_autopublish.py covers --dir backups/<nombre> --undo [--slug <slug> ...]
 
     # Estado de las carpetas procesadas
@@ -456,7 +456,7 @@ def main() -> None:
                         help="Con --dry-run: también los que ya tienen portada ilustrada")
     covers.add_argument("--skip", nargs="+", default=[], help="Al aplicar: artículos que se dejan como están")
     covers.add_argument("--choose", nargs="+", default=[], metavar="SLUG=VARIANTE", type=_choice,
-                        help="Al aplicar: publica otra variante (contexto, detalle o persona)")
+                        help="Al aplicar: publica otra variante (frontal, angulo o uso; en un plan anterior, las suyas)")
 
     sub.add_parser("run-job")
     sub.add_parser("status")

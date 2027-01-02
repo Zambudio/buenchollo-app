@@ -138,7 +138,7 @@ def test_la_clave_no_sale_en_el_motivo_ni_en_el_log(openai, caplog):
     ],
 )
 def test_la_api_de_imagenes_distingue_su_caida_de_una_portada_rechazada(monkeypatch, status, payload, expected):
-    monkeypatch.setattr(OpenAICoverGenerator, "_scenes", lambda self, brief, job, kinds: job.scenes.update({k: ["s", "a", False] for k in kinds}))
+    monkeypatch.setattr(OpenAICoverGenerator, "_scenes", lambda self, brief, job, kinds: job.scenes.update({k: ["s", "a"] for k in kinds}))
     monkeypatch.setattr(openai_cover_generator.requests, "post", lambda url, **kw: _response(status, payload))
     monkeypatch.setattr(openai_chat.time, "sleep", lambda _s: None)
     with pytest.raises(expected):

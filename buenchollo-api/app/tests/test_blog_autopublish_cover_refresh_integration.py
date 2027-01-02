@@ -113,15 +113,15 @@ async def test_simular_aplicar_y_deshacer(session, posts, tmp_path):
     assert [await _row(session, post) for post in posts] == before, "simular no escribe"
     folder = tmp_path / posts[0].slug
     assert (folder / "anterior.webp").read_bytes() == _download(OLD.format(0))
-    assert all((folder / f"{kind}.webp").exists() for kind in ("contexto", "detalle", "persona"))
+    assert all((folder / f"{kind}.webp").exists() for kind in ("frontal", "angulo", "uso"))
     assert "Cámara X" in covers.briefs[0].context and len(covers.briefs[0].photos) == 1
-    assert covers.briefs[1].recent_kinds[0] == "detalle", "sabe qué sale al lado"
+    assert covers.briefs[1].recent_kinds[0] == "angulo", "sabe qué sale al lado"
     assert posts[2].slug in (tmp_path / "revision.html").read_text(encoding="utf-8")
 
-    await cover_refresh.apply(session, store, tmp_path, skip=[posts[2].slug], choose={posts[0].slug: "persona"})
+    await cover_refresh.apply(session, store, tmp_path, skip=[posts[2].slug], choose={posts[0].slug: "uso"})
     after = [await _row(session, post) for post in posts]
-    assert [kind_of(row["cover_image_url"]) for row in after] == ["persona", "detalle", None]
-    assert after[0]["cover_image_alt"] == "Ilustración de persona"
+    assert [kind_of(row["cover_image_url"]) for row in after] == ["uso", "angulo", None]
+    assert after[0]["cover_image_alt"] == "Ilustración de uso"
     assert after[1]["og_image_url"] is None, "para compartir se usa la portada nueva"
     changed = {"cover_image_url", "cover_image_alt", "og_image_url"}
     for old, new in zip(before, after):
@@ -130,8 +130,8 @@ async def test_simular_aplicar_y_deshacer(session, posts, tmp_path):
 
     report = await cover_refresh.apply(session, store, tmp_path, skip=[posts[2].slug])
     assert all(outcome.detail == "nada que cambiar" for outcome in report) and len(store.uploads) == 6
-    await cover_refresh.apply(session, store, tmp_path, skip=[posts[2].slug], choose={posts[1].slug: "contexto"})
-    assert kind_of((await _row(session, posts[1]))["cover_image_url"]) == "contexto"
+    await cover_refresh.apply(session, store, tmp_path, skip=[posts[2].slug], choose={posts[1].slug: "frontal"})
+    assert kind_of((await _row(session, posts[1]))["cover_image_url"]) == "frontal"
     assert len(store.uploads) == 6
 
     await cover_refresh.undo(session, tmp_path)
@@ -162,7 +162,7 @@ async def test_el_que_falla_no_se_aplica_y_se_reintenta(session, posts, tmp_path
     assert outcome.conflict and "rechazada" in outcome.detail
     assert await cover_refresh.apply(session, Store(), tmp_path, skip=[posts[0].slug]) == []
     items = await _plan(session, posts[:1], tmp_path, FakeCovers())
-    assert (len(items), items[0].error, items[0].kind) == (1, None, "detalle")
+    assert (len(items), items[0].error, items[0].kind) == (1, None, "angulo")
 
 
 async def test_no_pisa_una_portada_cambiada_a_mano(session, posts, tmp_path):
@@ -175,7 +175,7 @@ async def test_no_pisa_una_portada_cambiada_a_mano(session, posts, tmp_path):
 
 
 async def test_sin_slug_solo_entran_los_que_no_tienen_portada_ilustrada(session, posts, tmp_path):
-    await _edit(session, posts[0], cover_image_url="https://cdn/blog-images/autopublish/x/portada-persona-ab.webp")
+    await _edit(session, posts[0], cover_image_url="https://cdn/blog-images/autopublish/x/portada-uso-ab.webp")
     await _edit(session, posts[1], status="draft")
     items = await cover_refresh.plan(session, FakeCovers(), _download, tmp_path, limit=1)
     assert [item.slug for item in items] == [posts[2].slug]
@@ -184,9 +184,9 @@ async def test_sin_slug_solo_entran_los_que_no_tienen_portada_ilustrada(session,
 
 
 async def test_el_publicador_sabe_que_portadas_hay_al_lado(session, posts):
-    await _edit(session, posts[0], cover_image_url="https://cdn/blog-images/autopublish/x/portada-persona-ab.webp")
+    await _edit(session, posts[0], cover_image_url="https://cdn/blog-images/autopublish/x/portada-uso-ab.webp")
     recent = await DriveImportRepository(session).recent_covers()
-    assert [(cover.kind, cover.alt) for cover in recent[:2]] == [("persona", "vieja 0"), (None, "vieja 1")]
+    assert [(cover.kind, cover.alt) for cover in recent[:2]] == [("uso", "vieja 0"), (None, "vieja 1")]
 
 
 # ── revisión de la #268 ───────────────────────────────────────────────────────
@@ -269,7 +269,7 @@ async def test_el_programado_con_la_portada_antigua_espera_y_los_demas_salen(ses
     """`posts`: [0] del publicador con la antigua, [1] del publicador ya ilustrada, [2] hecho a mano."""
     base = "https://cdn/blog-images/autopublish/x/"
     past = datetime.now(timezone.utc) - timedelta(minutes=1)
-    for post, cover in zip(posts, ("portada-ab12cd34ef.webp", "portada-persona-ab.webp", "portada-ab12cd34ef.webp")):
+    for post, cover in zip(posts, ("portada-ab12cd34ef.webp", "portada-uso-ab.webp", "portada-ab12cd34ef.webp")):
         await _edit(session, post, status="scheduled", scheduled_for=past, published_at=None, cover_image_url=base + cover)
     records = [
         BlogDriveImport(drive_folder_id=f"{post.slug}-dir", folder_name="x", status="scheduled", post_id=post.id,
@@ -296,7 +296,7 @@ async def test_el_programado_con_la_portada_antigua_espera_y_los_demas_salen(ses
         assert await run() == ["scheduled", "published", "published"]
         assert await run() == ["scheduled", "published", "published"]
         assert len(alerts) == 1 and posts[0].slug in alerts[0], "un aviso, no uno cada cinco minutos"
-        await _edit(session, posts[0], cover_image_url=base + "portada-detalle-ab.webp")
+        await _edit(session, posts[0], cover_image_url=base + "portada-angulo-ab.webp")
         assert await run() == ["published"] * 3
     finally:
         await session.execute(delete(BlogDriveImport).where(BlogDriveImport.id.in_([record.id for record in records])))
@@ -316,7 +316,7 @@ async def _publisher_post(session, post, cover):
 async def test_lo_que_cambia_tras_leerlo_el_worker_se_respeta(session, posts, alerts, meanwhile):
     """Un `covers --undo` (o el panel) confirma entre la lectura de los programados y la publicación."""
     base, post = "https://cdn/blog-images/autopublish/x/", posts[0]
-    await _publisher_post(session, post, base + "portada-persona-ab.webp")
+    await _publisher_post(session, post, base + "portada-uso-ab.webp")
     repo = BlogPostRepository(session)
     due = repo.get_due_scheduled
     other_engine = create_async_engine(_DB_URL, connect_args={"statement_cache_size": 0})
@@ -344,7 +344,7 @@ async def test_lo_que_cambia_tras_leerlo_el_worker_se_respeta(session, posts, al
 
 async def test_la_portada_no_cambia_entre_la_comprobacion_y_la_publicacion(session, posts, alerts):
     base, post = "https://cdn/blog-images/autopublish/x/", posts[0]
-    await _publisher_post(session, post, base + "portada-persona-ab.webp")
+    await _publisher_post(session, post, base + "portada-uso-ab.webp")
     other_engine = create_async_engine(_DB_URL, connect_args={"statement_cache_size": 0})
 
     class Meanwhile(publish_guard.OldCoverGuard):
@@ -376,12 +376,12 @@ async def test_la_portada_no_cambia_entre_la_comprobacion_y_la_publicacion(sessi
 async def test_un_archivo_a_medias_no_se_publica(session, posts, tmp_path, monkeypatch, when):
     post, store = posts[0], Store()
     before = await _row(session, post)
-    file = tmp_path / post.slug / "detalle.webp"
+    file = tmp_path / post.slug / "angulo.webp"
     if when == "despues":
         await _plan(session, [post], tmp_path, FakeCovers())
         file.write_bytes(b"RIFF")
         (outcome,) = await cover_refresh.apply(session, store, tmp_path)
-        assert outcome.conflict and "detalle" in outcome.detail
+        assert outcome.conflict and "angulo" in outcome.detail
         assert store.uploads == [] and await _row(session, post) == before
         return
 
