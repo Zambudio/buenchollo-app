@@ -97,8 +97,8 @@ otra a tiempo para ese día.
   - **Paleta**: fondo `#1E66DC` donde da la luz y `#0E3F98` en los bordes (el azul de las letras del logo), sombra `#0A2C70`. El producto, en blanco y
     grafito con detalles en cian y uno pequeño en ámbar, aunque el real sea de otro color: así combinan todas y ninguno se pierde en el azul.
   - **El fondo no lo pinta la IA**: entrega el producto en PNG sin fondo y `cover_canvas.py` lo limpia (quita velos y resplandores), lo escala por superficie, lo centra y le pone el
-    azul, la luz y la sombra, iguales en todas. Si la imagen no viene recortada, trae el producto cortado
-    por el borde o lo mete en un recuadro, cuenta como fallida y se repite.
+    azul, la luz y la sombra, iguales en todas. Si la imagen no viene recortada o trae el producto cortado
+    por el borde, cuenta como fallida y se repite; si lo mete en un recuadro, la rechaza la revisión.
   - **Tres variantes** por artículo: `frontal`, `angulo` (de tres cuartos) y `uso` (con la pieza suya que mejor explica para qué sirve). La IA
     de texto mira las fotos de los productos y escribe las tres escenas con su alt; la de imagen las pinta solo con ese texto: con las fotos copiaba los logotipos.
     Nunca llevan personas. Las publicadas con estilos anteriores son `contexto`, `detalle` y `persona`, y se siguen reconociendo.

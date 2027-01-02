@@ -112,12 +112,12 @@ def test_ninguna_variante_pide_personas_aunque_la_pieza_se_llame_igual(monkeypat
 # ── lienzo ────────────────────────────────────────────────────────────────────
 
 
-def _cut(size=(300, 300), box=(100, 100, 200, 200), colour=(255, 255, 255, 254), veil=None, ink=(0, 0, 0), rest=None):
+def _cut(size=(300, 300), box=(100, 100, 200, 200), colour=(255, 255, 255, 254), veil=None, rest=None, line=5):
     picture = Image.new("RGBA", size, (0, 0, 0, 0))
     if veil:
         picture.paste((200, 220, 255, veil), (0, 0, size[0], size[1]))
-    picture.paste((*ink, colour[3]), box)  # el contorno de tinta
-    picture.paste(colour, (box[0] + 5, box[1] + 5, box[2] - 5, box[3] - 5))
+    picture.paste((0, 0, 0, colour[3]), box)  # el contorno de tinta
+    picture.paste(colour, (box[0] + line, box[1] + line, box[2] - line, box[3] - line))
     if rest:
         picture.paste((255, 255, 255, 254), rest)
     out = io.BytesIO()
@@ -167,10 +167,32 @@ def test_una_segunda_pieza_del_producto_se_conserva():
     assert _cover(_cut(rest=(220, 130, 250, 160))).tobytes() != _cover(_cut()).tobytes()
 
 
+@pytest.mark.parametrize("scale", [1, 0.5, 0.3, 0.2])
+def test_el_mismo_producto_vale_a_cualquier_tamano(scale):
+    """La IA lo dibuja más grande o más pequeño; el lienzo lo iguala."""
+    size = round(700 * scale)
+    start = (1024 - size) // 2
+    cover = _cover(_cut((1024, 1024), (start, start, start + size, start + size), line=round(10 * scale)))
+    expected = _product_box(_cover(_cut((1024, 1024), (162, 162, 862, 862), line=10)))
+    assert all(abs(a - b) <= 2 for a, b in zip(_product_box(cover), expected))
+
+
+def test_un_trazo_fino_llega_a_la_revision_sin_gastar_otro_intento(monkeypatch):
+    image = base64.b64encode(_cut((1024, 1024), (200, 300, 800, 700), colour=(120, 130, 140, 254), line=2)).decode()
+    api = OpenAI()
+
+    def thin(url, **kwargs):
+        answer = api(url, **kwargs)
+        return FakeResponse({"data": [{"b64_json": image}]}) if url.endswith("/images/generations") else answer
+
+    assert _generate(monkeypatch, thin).best
+    assert (len(api.painted), len(api.review_calls)) == (3, 1)
+
+
 @pytest.mark.parametrize("image", [
     _cut(box=(0, 0, 300, 300)), _cut(box=(100, 100, 111, 111)), _cut(colour=(255, 255, 255, 60)),
-    _cut(box=(0, 100, 120, 200)), _cut(box=(100, 180, 200, 300)), _cut(box=(20, 20, 280, 280), ink=(200, 220, 255)),
-], ids=["con fondo", "casi vacia", "borrada", "cortado a la izquierda", "cortado por abajo", "fondo con margen transparente"])
+    _cut(box=(0, 100, 120, 200)), _cut(box=(100, 180, 200, 300)),
+], ids=["con fondo", "casi vacia", "borrada", "cortado a la izquierda", "cortado por abajo"])
 def test_sin_producto_recortado_no_hay_portada(image):
     with pytest.raises(ImageProcessingError):
         compose_cover(image)

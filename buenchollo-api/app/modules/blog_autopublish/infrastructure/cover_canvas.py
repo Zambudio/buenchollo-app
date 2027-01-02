@@ -23,11 +23,10 @@ from app.modules.blog_autopublish.infrastructure.image_tools import ImageProcess
 
 SIZE = (1536, 864)  # 16:9
 _SOLID = 200  # opacidad desde la que es producto; por debajo, borde suavizado o humo
-_MIN_AREA = 0.01  # de lo que pintó la IA
+_MIN_AREA = 0.002  # de lo que pintó la IA: solo descarta una imagen casi vacía
 _MAX_AREA = 0.95
 _SPECK = 0.005  # de la pieza mayor: un trozo suelto más pequeño es un resto
 _MARGIN = 2  # px libres hasta el borde; con menos, el producto está cortado
-_DARK, _MIN_INK = 70, 0.5  # el contorno es de tinta (las muestras buenas pasan de 0,75); el de un recuadro de fondo, no
 
 
 def _without_specks(solid: np.ndarray) -> tuple[Image.Image, np.ndarray]:
@@ -40,16 +39,14 @@ def _without_specks(solid: np.ndarray) -> tuple[Image.Image, np.ndarray]:
 
 
 def _check(picture: Image.Image, solid: Image.Image) -> None:
-    """Lo que el lienzo escondería a quien revisa la portada."""
+    """Lo que el lienzo escondería a quien revisa la portada. Un recuadro de fondo se ve, y lo rechaza la revisión:
+    medir la tinta del contorno descartaba productos buenos dibujados más pequeños o con el trazo fino."""
     mask = np.asarray(solid) > 0
     if not _MIN_AREA <= mask.mean() <= _MAX_AREA:
         raise ImageProcessingError("la imagen no trae el producto recortado, sin fondo")
     left, top, right, bottom = solid.getbbox()
     if min(left, top, picture.width - right, picture.height - bottom) < _MARGIN:
         raise ImageProcessingError("el producto está cortado por el borde")
-    contour = mask & (np.asarray(solid.filter(ImageFilter.MinFilter(9))) == 0)
-    if (np.asarray(picture.convert("RGB").convert("L"))[contour] < _DARK).mean() < _MIN_INK:
-        raise ImageProcessingError("el producto viene dentro de un recuadro de fondo o sin contorno")
 
 
 def _cut_out(image: bytes) -> Image.Image:
