@@ -301,7 +301,6 @@ Lo que no se puede cerrar sin que el dueño elija. Si ya tiene TD, el detalle es
   `.agents`. `scripts/manuals_to_main.py` y su prueba: borrar después del 2026-12-25 a las 14:00, cuando hayan salido las manuales pasadas al
   canal principal. `scripts/backfill_canonical_urls.py`: borrar cuando se confirme que se ejecutó en producción (con TD-32). `public/email/` (5
   imágenes) no se usa en el repositorio, pero puede estar enlazada desde correos enviados o plantillas de Supabase: comprobarlo y borrar.
-  `home-hero-neon.jpg` (544 KB): pasar a WebP.
 - **TD-113 — Revisiones de seguridad periódicas.** gitleaks solo mira los commits de cada push o PR: añadir una pasada semanal de todo el
   historial. Repasar la configuración de producción con el informe de la revisión general, que tiene el dueño.
 

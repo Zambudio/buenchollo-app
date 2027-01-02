@@ -34,4 +34,24 @@ test.describe("Home pública", () => {
     await page.goto("/");
     await expect(page.getByRole("button", { name: /abrir menú de categorías/i })).toBeVisible();
   });
+
+  test("el dibujo del hero no pisa el texto ni desborda de 320 a 1920 px", async ({ page }) => {
+    await page.goto("/");
+    const art = page.locator(".home-hero-art");
+    await expect(art).toHaveJSProperty("complete", true);
+    for (const width of [320, 360, 390, 420, 421, 640, 767, 768, 1024, 1280, 1920]) {
+      await page.setViewportSize({ width, height: 900 });
+      const overlap = await page.evaluate(() => {
+        const a = document.querySelector(".home-hero-art")!.getBoundingClientRect();
+        return [...document.querySelectorAll(".home-hero-copy > *")].some((el) => {
+          const b = el.getBoundingClientRect();
+          return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        });
+      });
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect({ width, overlap, overflow }).toEqual({ width, overlap: false, overflow: 0 });
+    }
+  });
 });

@@ -914,11 +914,15 @@
 }
 /* Número centrado con line-height 1: cabe entero en el cajón más bajo (box-sizing: border-box). */
 
-/* Hero editorial de portada: la imagen lleva la atmósfera y el HTML conserva
-   el mensaje nítido, accesible y adaptable a cualquier recorte. */
+/* Hero de portada: fondo en CSS con los azules de la marca y el dibujo aparte
+   (a la derecha; en móvil, encima del texto). Igual en tema claro y oscuro. */
 .home-hero {
   --hero-ink: #eafcff;
   --hero-cyan: #3ce8ff;
+  --hero-light: #1e66dc;
+  --hero-mid: #1450b4;
+  --hero-edge: #0e3f98;
+  --hero-navy: #0a2c70;
   position: relative;
   isolation: isolate;
   overflow: hidden;
@@ -926,30 +930,28 @@
   align-items: center;
   min-height: clamp(18rem, 27vw, 21.5rem);
   margin-bottom: 1.5rem;
-  border: 1px solid #2edcf055;
+  border: 1px solid #3ce8ff40;
   border-radius: 24px;
-  background: #04152b;
+  background: radial-gradient(
+    ellipse 62% 105% at 74% 40%,
+    var(--hero-light) 0%,
+    var(--hero-mid) 45%,
+    var(--hero-edge) 75%,
+    var(--hero-navy) 100%
+  );
   box-shadow:
     0 24px 60px #03122536,
     inset 0 0 0 1px #ffffff0a;
 }
-.home-hero-art,
-.home-hero-shade {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
 .home-hero-art {
-  z-index: -2;
-  object-fit: cover;
-  object-position: center;
-}
-.home-hero-shade {
+  position: absolute;
   z-index: -1;
-  background:
-    linear-gradient(90deg, #020b19f7 0%, #04152be8 27%, #04152b8f 45%, transparent 68%),
-    linear-gradient(0deg, #020a16b8 0%, transparent 42%);
+  top: 7%;
+  right: 5%;
+  width: 42%;
+  height: 86%;
+  object-fit: contain;
+  filter: drop-shadow(10px 10px 0 var(--hero-navy));
 }
 .home-hero-copy {
   width: min(52%, 38rem);
@@ -978,18 +980,15 @@
   font-weight: 780;
   letter-spacing: -0.055em;
   line-height: 0.98;
-  text-shadow: 0 3px 24px #000b1f;
 }
 .home-hero h2 span {
   color: var(--hero-cyan);
-  text-shadow: 0 0 28px #20dfff55;
 }
 .home-hero p {
   max-width: 33rem;
   color: #d5e8f4;
   font-size: clamp(0.94rem, 1.4vw, 1.08rem);
   line-height: 1.55;
-  text-shadow: 0 2px 12px #020915;
 }
 .home-hero-actions {
   display: flex;
@@ -1044,18 +1043,25 @@
     align-items: flex-end;
     min-height: 29rem;
     border-radius: 20px;
+    background: radial-gradient(
+      ellipse 95% 48% at 50% 22%,
+      var(--hero-light) 0%,
+      var(--hero-mid) 50%,
+      var(--hero-edge) 80%,
+      var(--hero-navy) 100%
+    );
   }
   .home-hero-art {
-    object-position: 63% center;
+    top: 1.2rem;
+    right: 0;
+    width: 100%;
+    height: 9.8rem;
+    filter: drop-shadow(6px 6px 0 var(--hero-navy));
   }
-  .home-hero-shade {
-    background:
-      linear-gradient(0deg, #020a16fd 0%, #031226f2 34%, #03122680 58%, transparent 78%),
-      linear-gradient(90deg, #0312269e 0%, transparent 70%);
-  }
+  /* El relleno superior reserva el sitio del dibujo. */
   .home-hero-copy {
     width: 100%;
-    padding: 1.35rem;
+    padding: 11.6rem 1.35rem 1.35rem;
   }
   .home-hero h2 {
     max-width: 16ch;
