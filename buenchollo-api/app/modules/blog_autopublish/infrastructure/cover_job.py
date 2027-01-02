@@ -5,6 +5,7 @@ cuenta los intentos para que sumen entre pasadas."""
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
@@ -12,6 +13,8 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+
+from PIL import Image
 
 from app.modules.blog_autopublish.domain.cover_style import KINDS
 from app.modules.blog_autopublish.domain.ports import GeneratedCover, ServiceUnavailableError
@@ -63,6 +66,15 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _readable(data: bytes) -> bool:
+    try:
+        with Image.open(io.BytesIO(data)) as picture:
+            picture.load()
+    except Exception:  # Pillow lanza de todo con un archivo dañado
+        return False
+    return True
+
+
 class CoverJob:
     """Sin carpeta, solo en memoria."""
 
@@ -80,12 +92,19 @@ class CoverJob:
         self.rejected: dict[str, str] = state.get("rejected", {})  # de las actuales, por variante
         self.discarded: list[dict[str, str]] = state.get("discarded", [])  # kind, alt, reason y file
         self.reasons: list[str] = state.get("reasons", [])
+        self.painting: list[str] = state.get("painting", [])  # pedidas y sin confirmar
         self.covers: dict[str, GeneratedCover] = {}
         for kind, saved in state.get("covers", {}).items():
             file = directory / f"{kind}.webp"
             image = file.read_bytes() if file.exists() else b""
             if _digest(image) == saved["sha256"]:  # si no, está a medias o no es la que se revisó
                 self.covers[kind] = GeneratedCover(kind, image, saved["alt"])
+        for kind in list(self.painting):
+            # Se cortó entre guardar la imagen y apuntarla: `spend` borró la que hubiera, así
+            # que es la de ese intento.
+            file = directory / f"{kind}.webp"
+            if kind in self.scenes and file.exists() and _readable(image := file.read_bytes()):
+                self._confirm(GeneratedCover(kind, image, self.scenes[kind][1]))
         if self.best not in self.covers:
             self.best = None
 
@@ -105,6 +124,11 @@ class CoverJob:
     def spend(self, kind: str, amount: int = 1) -> None:
         """Se apunta antes de pedir la imagen: si el proceso muere, cuenta como gastada."""
         with self._mutex:
+            if kind in self.painting:
+                self.painting.remove(kind)
+            if amount > 0:
+                self._remove(f"{kind}.webp")
+                self.painting.append(kind)
             self.paints[kind] = self.paints.get(kind, 0) + amount
             self._save()
 
@@ -116,10 +140,15 @@ class CoverJob:
         with self._mutex:
             if self._directory:
                 self._write(f"{cover.kind}.webp", cover.image)
-            found = {**self.covers, cover.kind: cover}
-            self.covers = {kind: found[kind] for kind in KINDS if kind in found}  # terminan en cualquier orden
-            self.scenes.pop(cover.kind, None)
+            self._confirm(cover)
             self._save()
+
+    def _confirm(self, cover: GeneratedCover) -> None:
+        found = {**self.covers, cover.kind: cover}
+        self.covers = {kind: found[kind] for kind in KINDS if kind in found}  # terminan en cualquier orden
+        self.scenes.pop(cover.kind, None)
+        if cover.kind in self.painting:
+            self.painting.remove(cover.kind)
 
     def discard_all(self) -> None:
         """Ninguna vale: se apartan, con su motivo, para pedir otras."""
@@ -146,12 +175,20 @@ class CoverJob:
         state = {
             "paints": self.paints, "scenes": self.scenes, "bad_scenes": self.bad_scenes,
             "bad_reviews": self.bad_reviews, "best": self.best, "rejected": self.rejected,
-            "discarded": self.discarded, "reasons": self.reasons,
+            "discarded": self.discarded, "reasons": self.reasons, "painting": self.painting,
             "covers": {
                 kind: {"alt": cover.alt, "sha256": _digest(cover.image)} for kind, cover in self.covers.items()
             },
         }
         self._write(_STATE, json.dumps(state, ensure_ascii=False, indent=2).encode())
+
+    def _remove(self, name: str) -> None:
+        if not self._directory:
+            return
+        try:
+            (self._directory / name).unlink(missing_ok=True)
+        except OSError as exc:
+            raise CoverWorkspaceError(f"no se puede escribir en {self._directory} ({type(exc).__name__})") from exc
 
     def _write(self, name: str, data: bytes) -> None:
         """Entero o nada."""

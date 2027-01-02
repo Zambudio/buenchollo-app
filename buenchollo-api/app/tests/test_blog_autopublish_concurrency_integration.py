@@ -16,6 +16,7 @@ import threading
 import uuid
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 import pytest
@@ -39,6 +40,7 @@ from app.modules.blog_autopublish.domain.article import Article, ArticleMeta
 from app.modules.blog_autopublish.domain.calendar import TIMEZONE, publish_at
 from app.modules.blog_autopublish.domain.models import ALERT_KEY, IMPORT_STATUSES, BlogDriveImport
 from app.modules.blog_autopublish.domain.ports import AIUnavailableError, AmazonCandidate, FolderRef
+from app.modules.blog_autopublish.infrastructure import cover_job, factory
 from app.modules.blog_autopublish.infrastructure.repository import DriveImportRepository
 from app.modules.users.domain.models import Profile
 from app.tests import test_blog_autopublish_builder as fakes
@@ -615,6 +617,39 @@ async def test_una_copia_que_no_coincide_para_el_borrado(engine, ctx, tmp_path):
     assert (await _rows(engine, folder_id))[1] is not None
     with pytest.raises(BackupError):
         await _restore(engine, backup)
+
+
+@pytest.mark.parametrize("case", ["valido", "ausente", "no elegible", "copia fallida", "ensayo", "disco"])
+async def test_requeue_solo_devuelve_los_intentos_de_portada_si_vuelve_a_la_cola(
+    engine, ctx, tmp_path, monkeypatch, case
+):
+    tag, user_id = ctx
+    folder_id = f"it-{tag}-ausente"
+    if case != "ausente":
+        folder_id, _ = await _draft(engine, tag, user_id)
+    if case == "no elegible":
+        async with AsyncSession(engine) as session:
+            await session.execute(
+                update(BlogDriveImport).where(BlogDriveImport.drive_folder_id == folder_id).values(status="scheduled")
+            )
+            await session.commit()
+    covers, backups = tmp_path / "portadas", tmp_path / "copias"
+    with cover_job.open_cover_job(covers, folder_id, "articulo") as paid:
+        paid.spend("persona", 2)
+    if case == "copia fallida":
+        backups.write_text("no es una carpeta", encoding="utf-8")
+    if case == "disco":
+        monkeypatch.setattr(cover_job.CoverJob, "allow_retry", lambda self: (_ for _ in ()).throw(OSError("disco")))
+    monkeypatch.setattr(factory, "COVER_DIR", covers)
+    before = await _rows(engine, folder_id)
+
+    args = SimpleNamespace(drive_folder_id=[folder_id], backup_dir=str(backups), dry_run=case == "ensayo")
+    code = await cli._requeue(args)
+
+    assert code == (1 if case in ("copia fallida", "disco") else 0)
+    with cover_job.open_cover_job(covers, folder_id, "articulo") as paid:
+        assert paid.paints == ({} if case == "valido" else {"persona": 2})
+    assert await _rows(engine, folder_id) == ((None, None) if case == "valido" else before)
 
 
 async def test_una_edicion_inmediata_no_se_confunde_con_un_borrador_intacto(engine, ctx, tmp_path):

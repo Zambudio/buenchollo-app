@@ -187,6 +187,40 @@ def test_una_portada_danada_no_se_da_por_buena(monkeypatch, tmp_path, damage):
     assert result.best.image == file.read_bytes() != damage
 
 
+def _cut_before_state(monkeypatch, tmp_path, image_written):
+    """El proceso muere al guardar «persona», su segundo y último intento."""
+    job = CoverJob(tmp_path)
+    job.spend("persona")
+    write = CoverJob._write
+
+    def dies(self, name, data):
+        if name == "persona.webp":
+            if image_written is not None:
+                (self._directory / name).write_bytes(image_written or data)
+            raise KeyboardInterrupt
+        write(self, name, data)
+
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(CoverJob, "_write", dies)
+        _generate(patch, OpenAI(), job=job)
+
+
+def test_un_corte_tras_guardar_la_imagen_y_antes_de_apuntarla_no_la_pierde(monkeypatch, tmp_path):
+    _cut_before_state(monkeypatch, tmp_path, b"")
+    api = OpenAI()
+    result = _generate(monkeypatch, api, job=CoverJob(tmp_path))
+    assert api.painted == api.scene_calls == []
+    assert {cover.kind: cover.alt for cover in (result.best, *result.others)}["persona"] == "Ilustración de persona"
+    assert set(CoverJob(tmp_path).covers) == set(KINDS), "queda apuntada"
+
+
+@pytest.mark.parametrize("left", [b"RIFF", None], ids=["a medias", "ninguna"])
+def test_tras_un_corte_no_se_recupera_una_imagen_ilegible_ni_la_de_otro_intento(monkeypatch, tmp_path, left):
+    (tmp_path / "persona.webp").write_bytes(_webp())  # de un intento anterior
+    _cut_before_state(monkeypatch, tmp_path, left)
+    assert set(CoverJob(tmp_path).covers) == {"contexto", "detalle"}
+
+
 def test_sin_la_imagen_de_referencia_se_para_sin_gastar(monkeypatch, tmp_path):
     api = OpenAI()
     monkeypatch.setattr(openai_cover_generator, "STYLE_REFERENCE", tmp_path / "no-esta.jpg")
